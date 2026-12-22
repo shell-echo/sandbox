@@ -18,6 +18,8 @@ Launch a real Docker sandbox paired with a clean shadcn/ui Interactive Workbench
 ```bash
 ./examples/demo/run-workbench.sh
 # Open http://127.0.0.1:18888 in your browser
+# Optional: customize virtual display resolution (default 1920x1080, bounds 800..3840 x 600..2160):
+# SANDBOX_WB_GEOMETRY=1280x720 ./examples/demo/run-workbench.sh
 ```
 
 ### Live Preview (6-Scene Interactive Workbench Walkthrough, Capability Slots, Real VS Code & Task Outputs)

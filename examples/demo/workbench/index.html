@@ -1708,6 +1708,7 @@ function renderState(st) {
     const vncUrl = new URL(st.vnc_embed_url, window.location.href);
     vncEmbedOrigin = vncUrl.origin;
     vncUrl.searchParams.set('parent_origin', window.location.origin);
+    vncUrl.searchParams.set('v', String(Date.now()));
     document.getElementById('vnc-frame').src = vncUrl.toString();
     vncLoaded = true;
   }

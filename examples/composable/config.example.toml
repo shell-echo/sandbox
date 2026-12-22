@@ -57,9 +57,9 @@ default_workload_user = "1000:1000"
 # plugins_dir = "/opt/sandbox/plugins"
 # enabled_plugins = ["flutter"]
 max_total_slots = 8
-max_total_memory_bytes = 8589934592
+max_total_memory_bytes = 12884901888
 max_workspace_slots = 4
-max_workspace_memory_bytes = 4294967296
+max_workspace_memory_bytes = 8589934592
 # Automatically reclaim idle on-demand plugin slots (e.g. vscode/jupyter)
 # after 10 minutes of inactivity while keeping base coding/full slots intact.
 slot_idle_ttl_seconds = 600

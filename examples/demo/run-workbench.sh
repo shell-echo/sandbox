@@ -22,12 +22,24 @@ CDP_PORT="${SANDBOX_WB_CDP_PORT:-19226}"
 VNC_PORT="${SANDBOX_WB_VNC_PORT:-16080}"
 PTY_PORT="${SANDBOX_WB_PTY_PORT:-17681}"
 UI_PORT="${SANDBOX_WB_UI_PORT:-18888}"
+WB_GEOMETRY="${SANDBOX_WB_GEOMETRY:-1920x1080}"
 GO_BIN="${GO_BIN:-go}"
 VOL_NAME="sandbox-wb-vol-$$"
 WB_CONTAINER="sandbox-wb-$$"
 TMP_DIR="$(mktemp -d)"
 SERVER_PID=""
 CODING_ID=""
+
+if [[ ! "${WB_GEOMETRY}" =~ ^([0-9]{3,4})x([0-9]{3,4})$ ]]; then
+  echo "ERROR: SANDBOX_WB_GEOMETRY must be WIDTHxHEIGHT (e.g. 1920x1080 or 1280x720), got '${WB_GEOMETRY}'." >&2
+  exit 2
+fi
+WB_WIDTH="${BASH_REMATCH[1]}"
+WB_HEIGHT="${BASH_REMATCH[2]}"
+if (( WB_WIDTH < 800 || WB_WIDTH > 3840 || WB_HEIGHT < 600 || WB_HEIGHT > 2160 )); then
+  echo "ERROR: SANDBOX_WB_GEOMETRY out of safe bounds (800..3840 x 600..2160): '${WB_GEOMETRY}'." >&2
+  exit 2
+fi
 
 if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
   echo "ERROR: Docker daemon is required to run the interactive workbench." >&2
@@ -147,7 +159,7 @@ echo "==> Coding slot live: ${CODING_ID} (non-root 1000:1000, read-only rootfs)"
 SECCOMP="${REPO_ROOT}/profiles/browser/image/chromium-seccomp.json"
 PTY_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
 PTY_ALLOWED_ORIGINS="http://127.0.0.1:${UI_PORT},http://localhost:${UI_PORT},http://[::1]:${UI_PORT}"
-echo "==> Starting hardened Workbench container (${WB_CONTAINER}, 30fps TigerVNC + XFCE4 + Full Chromium + PTY)..."
+echo "==> Starting hardened Workbench container (${WB_CONTAINER}, 30fps TigerVNC ${WB_GEOMETRY} + XFCE4 + Full Chromium + PTY)..."
 docker run -d --name "${WB_CONTAINER}" \
   --user 1000:1000 \
   --cap-drop ALL \
@@ -163,6 +175,7 @@ docker run -d --name "${WB_CONTAINER}" \
   -p "127.0.0.1:${PTY_PORT}:7681" \
   -e HOME=/home/sandbox \
   -e DISPLAY=:99 \
+  -e WORKBENCH_GEOMETRY="${WB_GEOMETRY}" \
   -e XDG_RUNTIME_DIR=/tmp/xdg-runtime \
   -e PTY_TOKEN="${PTY_TOKEN}" \
   -e PTY_ALLOWED_ORIGINS="${PTY_ALLOWED_ORIGINS}" \
@@ -181,7 +194,7 @@ docker run -d --name "${WB_CONTAINER}" \
       #    Disable SetDesktopSize (-AcceptSetDesktopSize=0) to avoid TigerVNC 1.15
       #    getRenderedCursor() segfault on concurrent/dock resize events; noVNC uses
       #    smooth client-side scaleViewport instead.
-      Xvnc :99 -geometry 1366x768 -depth 24 -rfbport 5900 -SecurityTypes None \
+      Xvnc :99 -geometry "${WORKBENCH_GEOMETRY:-1920x1080}" -depth 24 -rfbport 5900 -SecurityTypes None \
         -localhost yes -AlwaysShared=1 -AcceptSetDesktopSize=0 -nolisten tcp >/tmp/xvnc.log 2>&1 &
       XVNC_PID=$!
       sleep 1.0

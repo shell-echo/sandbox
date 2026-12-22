@@ -211,7 +211,8 @@
       background: #09090b;
       overflow: hidden;
     }
-    .video-shell.control-active { cursor: crosshair; }
+    .video-shell.desktop-control,
+    .video-shell.desktop-control video { cursor: none !important; }
     .video-shell:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring-soft); }
     video {
       width: 100%; aspect-ratio: 16/9; background: #09090b;
@@ -420,13 +421,68 @@
       stateBadge.textContent = `state: ${state}${reason ? " (" + reason + ")" : ""}`;
     }
 
+    const cursorCanvas = document.createElement("canvas");
+
+    function updateScaledVideoCursor() {
+      if (!isInteractiveVideoActive()) {
+        videoShell.classList.remove("desktop-control");
+        videoEl.style.cursor = "";
+        return;
+      }
+      if (activeSession.mode === "desktop") {
+        // X11 x11grab (-draw_mouse 1) already paints the real remote cursor proportionally inside the video;
+        // hide the host OS cursor inside <video> so only the single remote cursor appears.
+        videoShell.classList.add("desktop-control");
+        videoEl.style.cursor = "none";
+        return;
+      }
+      videoShell.classList.remove("desktop-control");
+      const rect = videoEl.getBoundingClientRect();
+      const sourceW = activeSession?.sourceWidth || activeSession?.videoWidth || videoEl.videoWidth || 1280;
+      const sourceH = activeSession?.sourceHeight || activeSession?.videoHeight || videoEl.videoHeight || 720;
+      if (!rect.width || !rect.height || !sourceW || !sourceH) return;
+
+      const boxAspect = rect.width / rect.height;
+      const srcAspect = sourceW / sourceH;
+      const renderW = boxAspect > srcAspect ? rect.height * srcAspect : rect.width;
+      const scale = Math.max(0.5, Math.min(1.0, renderW / sourceW));
+
+      // CDP headless screencast does not paint a cursor in the stream; replace the OS cursor natively
+      // via a <= 24px PNG data URI (single hardware cursor, zero overlay overlap).
+      const sz = Math.max(12, Math.min(24, Math.round(22 * scale)));
+      cursorCanvas.width = sz;
+      cursorCanvas.height = sz;
+      const ctx = cursorCanvas.getContext("2d");
+      ctx.setTransform(sz / 22, 0, 0, sz / 22, 0, 0);
+      ctx.clearRect(0, 0, 22, 22);
+      ctx.beginPath();
+      ctx.moveTo(3, 2);
+      ctx.lineTo(3, 18);
+      ctx.lineTo(7.5, 14);
+      ctx.lineTo(10.8, 20);
+      ctx.lineTo(13.1, 18.8);
+      ctx.lineTo(9.8, 12.8);
+      ctx.lineTo(16, 12.8);
+      ctx.closePath();
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#09090b";
+      ctx.lineWidth = 1.6;
+      ctx.lineJoin = "round";
+      ctx.fill();
+      ctx.stroke();
+      const hotX = Math.max(1, Math.round((3 * sz) / 22));
+      const hotY = Math.max(1, Math.round((2 * sz) / 22));
+      videoEl.style.cursor = `url("${cursorCanvas.toDataURL("image/png")}") ${hotX} ${hotY}, default`;
+    }
+
     function resetMeta() {
       metaVideo.textContent = "—";
       metaSource.textContent = "—";
       metaCoord.textContent = "—";
       metaAccess.textContent = "—";
       metaRtt.textContent = "—";
-      videoShell.classList.remove("control-active");
+      videoShell.classList.remove("control-active", "desktop-control");
+      videoEl.style.cursor = "";
       pendingSentAt.clear();
     }
 
@@ -445,6 +501,7 @@
       metaAccess.textContent = session.accessMode || "—";
       const interactive = (session.mode === "desktop" || session.mode === "browser") && session.accessMode === "control";
       videoShell.classList.toggle("control-active", interactive);
+      updateScaledVideoCursor();
     }
 
     function isInteractiveVideoActive() {
@@ -502,6 +559,9 @@
     }
 
     videoEl.addEventListener("loadedmetadata", () => updateSessionMeta(activeSession));
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(() => updateScaledVideoCursor()).observe(videoEl);
+    }
     videoEl.addEventListener("contextmenu", (evt) => {
       if (isInteractiveVideoActive()) evt.preventDefault();
     });

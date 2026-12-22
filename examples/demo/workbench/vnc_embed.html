@@ -87,6 +87,7 @@
     let viewOnly = false;
     let reconnectTimer = null;
     let reconnectDelay = 1200;
+    let reapplyNativeCursor = null;
 
     function resolveTrustedParentOrigin() {
       const candidates = [];
@@ -148,6 +149,126 @@
         return;
       }
 
+      // Replace the host OS cursor natively via CSS `cursor: url("data:image/png;...")`
+      // strictly bounded to <= 32x32 px (required by Chromium for cross-origin iframes,
+      // where `cursor: none` + DOM overlays are blocked and cause dual-cursor overlap).
+      // Because native CSS `cursor: url(...)` swaps the OS hardware cursor directly,
+      // only ONE cursor ever exists on screen and scales cleanly with `rfb._display.scale`.
+      if (rfb && rfb._cursor) {
+        const srcCanvas = document.createElement('canvas');
+        const dstCanvas = document.createElement('canvas');
+        let lastCursor = null;
+
+        const setTargetCursorCSS = (cssValue) => {
+          if (rfb._canvas) rfb._canvas.style.cursor = cssValue;
+          screen.style.cursor = cssValue;
+        };
+
+        const buildFallbackArrowCSS = (scale) => {
+          const sz = Math.max(12, Math.min(24, Math.round(22 * scale)));
+          dstCanvas.width = sz;
+          dstCanvas.height = sz;
+          const ctx = dstCanvas.getContext('2d');
+          ctx.setTransform(sz / 22, 0, 0, sz / 22, 0, 0);
+          ctx.clearRect(0, 0, 22, 22);
+          ctx.beginPath();
+          ctx.moveTo(3, 2);
+          ctx.lineTo(3, 18);
+          ctx.lineTo(7.5, 14);
+          ctx.lineTo(10.8, 20);
+          ctx.lineTo(13.1, 18.8);
+          ctx.lineTo(9.8, 12.8);
+          ctx.lineTo(16, 12.8);
+          ctx.closePath();
+          ctx.fillStyle = '#ffffff';
+          ctx.strokeStyle = '#09090b';
+          ctx.lineWidth = 1.6;
+          ctx.lineJoin = 'round';
+          ctx.fill();
+          ctx.stroke();
+          const hx = Math.max(1, Math.round((3 * sz) / 22));
+          const hy = Math.max(1, Math.round((2 * sz) / 22));
+          return `url("${dstCanvas.toDataURL('image/png')}") ${hx} ${hy}, default`;
+        };
+
+        const applyNativeScaledCursor = (rgba, hotx, hoty, w, h) => {
+          if (viewOnly) {
+            setTargetCursorCSS('default');
+            return;
+          }
+          const rawScale = Number(rfb._display?.scale) || 1;
+          const scale = Math.max(0.5, Math.min(1.0, rawScale));
+          if (!w || !h || !rgba || rgba.length < w * h * 4) {
+            lastCursor = null;
+            setTargetCursorCSS(buildFallbackArrowCSS(scale));
+            return;
+          }
+          const copy = new Uint8ClampedArray(rgba);
+          let hasOpaque = false;
+          for (let i = 3; i < copy.length; i += 4) {
+            if (copy[i] > 16) { hasOpaque = true; break; }
+          }
+          if (!hasOpaque) {
+            lastCursor = null;
+            setTargetCursorCSS(buildFallbackArrowCSS(scale));
+            return;
+          }
+          lastCursor = { rgba: copy, hotx, hoty, w, h };
+
+          // Keep strictly within 12..32 px so Chromium cross-origin iframe cursor policy accepts it.
+          const sw = Math.max(12, Math.min(32, Math.round(w * scale)));
+          const sh = Math.max(12, Math.min(32, Math.round(h * scale)));
+          const shotx = Math.min(sw - 1, Math.max(0, Math.round((hotx * sw) / w)));
+          const shoty = Math.min(sh - 1, Math.max(0, Math.round((hoty * sh) / h)));
+
+          srcCanvas.width = w;
+          srcCanvas.height = h;
+          const sctx = srcCanvas.getContext('2d');
+          sctx.clearRect(0, 0, w, h);
+          sctx.putImageData(new ImageData(copy, w, h), 0, 0);
+
+          dstCanvas.width = sw;
+          dstCanvas.height = sh;
+          const dctx = dstCanvas.getContext('2d');
+          dctx.setTransform(1, 0, 0, 1, 0, 0);
+          dctx.clearRect(0, 0, sw, sh);
+          dctx.imageSmoothingEnabled = true;
+          dctx.imageSmoothingQuality = 'high';
+          dctx.drawImage(srcCanvas, 0, 0, w, h, 0, 0, sw, sh);
+
+          setTargetCursorCSS(`url("${dstCanvas.toDataURL('image/png')}") ${shotx} ${shoty}, default`);
+        };
+
+        // Bypass noVNC's internal fallback canvas cursor completely so no DOM cursor ever
+        // sits under the OS pointer.
+        rfb._cursor.attach = () => {};
+        rfb._cursor.detach = () => {};
+        rfb._cursor.move = () => {};
+        rfb._cursor.change = applyNativeScaledCursor;
+        rfb._cursor.clear = () => applyNativeScaledCursor(null, 0, 0, 0, 0);
+
+        reapplyNativeCursor = () => {
+          if (lastCursor) {
+            applyNativeScaledCursor(lastCursor.rgba, lastCursor.hotx, lastCursor.hoty, lastCursor.w, lastCursor.h);
+          } else {
+            applyNativeScaledCursor(null, 0, 0, 0, 0);
+          }
+        };
+        reapplyNativeCursor();
+
+        if (typeof ResizeObserver !== 'undefined') {
+          let lastAppliedScale = 0;
+          const ro = new ResizeObserver(() => {
+            const nextScale = Math.max(0.5, Math.min(1.0, Number(rfb._display?.scale) || 1));
+            if (Math.abs(nextScale - lastAppliedScale) < 0.03) return;
+            lastAppliedScale = nextScale;
+            reapplyNativeCursor();
+          });
+          ro.observe(screen);
+          rfb.addEventListener('disconnect', () => ro.disconnect(), { once: true });
+        }
+      }
+
       // Use smooth client-side viewport scaling (resizeSession=false avoids
       // TigerVNC 1.15 SetDesktopSize cursor-sprite segfaults on dock/window resize).
       rfb.scaleViewport = true;
@@ -194,6 +315,7 @@
           }
         }
         lockedBanner.style.display = viewOnly ? 'block' : 'none';
+        if (reapplyNativeCursor) reapplyNativeCursor();
       } else if (msg.type === 'clearClipboard' && rfb) {
         try { rfb.clipboardPasteFrom(''); } catch (_) {}
       } else if (msg.type === 'clipboard' && rfb && !viewOnly && typeof msg.text === 'string') {

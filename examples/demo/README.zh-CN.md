@@ -18,6 +18,8 @@
 ```bash
 ./examples/demo/run-workbench.sh
 # 然后在浏览器打开 http://127.0.0.1:18888
+# 可选：自定义虚拟桌面分辨率（默认 1920x1080，安全范围 800..3840 x 600..2160）：
+# SANDBOX_WB_GEOMETRY=1280x720 ./examples/demo/run-workbench.sh
 ```
 
 ### 实拍效果预览（6 场景交互工作台动图、能力槽位、真实 VS Code 与任务产物）
