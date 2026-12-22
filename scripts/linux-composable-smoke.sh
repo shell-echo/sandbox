@@ -284,7 +284,7 @@ try:
         prev_gen = ws.generation
         restored = tenant.restore_snapshot(ws.id, snap.snapshot_id, if_match=ws.etag)
         assert restored.workspace_generation == prev_gen + 1, (restored, prev_gen)
-        ws = tenant.get_workspace(ws.id)
+        ws = tenant.inspect_workspace(ws.id)
         assert ws.generation == restored.workspace_generation, (ws, restored)
         chk = tenant.exec_in_workspace(ws.id, "cat /mnt/user-data/hello.txt", if_match=ws.etag)
         assert chk.result.stdout == "hello-from-coding", chk

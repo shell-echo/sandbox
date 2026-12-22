@@ -341,8 +341,11 @@ class _MockComposableHandler(http.server.BaseHTTPRequestHandler):
             ws = self.workspaces[parts[2]]
             if not self._check_gen(ws, parsed, body.get("expected_generation")):
                 return
-            snap = self.snapshots[parts[4]]
-            self._send(200, {"success": True, "data": snap})
+            snap = dict(self.snapshots[parts[4]])
+            ws["generation"] += 1
+            _MockComposableHandler.gen_seq = max(_MockComposableHandler.gen_seq, ws["generation"])
+            snap["workspace_generation"] = ws["generation"]
+            self._send(200, {"success": True, "data": snap}, {"ETag": f'"{ws["generation"]}"'})
             return
 
         self._send(404, {"success": False, "code": "not_found"})
@@ -473,7 +476,7 @@ def run_walkthrough(endpoint: str, token: str, workspace_id: str, capability: st
                 expected_generation=ws.generation,
                 if_match=ws.etag,
             )
-            ws = client.get_workspace(ws.id)
+            ws = client.inspect_workspace(ws.id)
             print(
                 f"[7/8] Workspace snapshot {snap.snapshot_id} (sha256={snap.sha256[:12]}..., "
                 f"entries={snap.entry_count}) restored cleanly -> {restored.snapshot_id} (generation={ws.generation})"
