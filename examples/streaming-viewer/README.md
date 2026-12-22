@@ -4,6 +4,8 @@
 
 Standalone zero-dependency browser demo wired directly to [`sdk/typescript/dist/index.js`](../../sdk/typescript/dist/index.js) (`SandboxViewer`) via a strict allowlist loopback server (`serve.py`, exposing only `index.html` and compiled `sdk/typescript/dist/*.js`).
 
+![Zero-Dependency WebRTC Live Control (SandboxViewer)](../../docs/assets/demos/webrtc-live-viewer.png)
+
 ## What It Demonstrates
 
 - **`SandboxViewer.fromGrant()` auto-dispatch**: Automatically binds `desktop` (`product-desktop.v1`), `browser` (`product-browser-live.v1`) live WebRTC streams, or `terminal` (`product-terminal.v1`) WebSocket sessions from one Product Gateway or Local Composable Live Authority connection grant payload.

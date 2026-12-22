@@ -38,6 +38,10 @@
 | :---: | :---: |
 | ![统一可组合能力槽位面板实拍](docs/assets/demos/capability-slots.zh-CN.png) | ![真实按需 VS Code Web IDE（code-server）](docs/assets/demos/vscode-live.png) |
 
+| 真实按需 JupyterLab（`jupyter` UDS 隔离槽位 · UID 1000） | 零依赖 WebRTC 实时接管（`1920×1080` 原生 CDP + 中文直投） |
+| :---: | :---: |
+| ![真实按需 JupyterLab UDS 隔离运行实拍](docs/assets/demos/jupyter-live.png) | ![零依赖 WebRTC 实时接管（SandboxViewer）](docs/assets/demos/webrtc-live-viewer.png) |
+
 `sandbox` 是一个基于 Go 构建的容器沙箱运行时服务，在架构上严格分离三个控制面边界：
 
 - **Provider API（`contract/`）**：仓库自有、契约锁定的生产执行面，面向持有业务真相、期望状态与终端用户鉴权的调用方（`coding`、`browser`、`desktop`）。

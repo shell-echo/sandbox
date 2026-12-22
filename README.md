@@ -38,6 +38,10 @@
 | :---: | :---: |
 | ![Unified Composable Capability Slots Panel](docs/assets/demos/capability-slots.png) | ![Real On-Demand VS Code Web IDE (code-server)](docs/assets/demos/vscode-live.png) |
 
+| Real On-Demand JupyterLab (`jupyter` UDS Slot · UID 1000) | Zero-Dependency WebRTC Live Control (`1920×1080` Native CDP) |
+| :---: | :---: |
+| ![Real On-Demand JupyterLab over Isolated UDS](docs/assets/demos/jupyter-live.png) | ![Zero-Dependency WebRTC Live Control (SandboxViewer)](docs/assets/demos/webrtc-live-viewer.png) |
+
 `sandbox` is a Go service for managing isolated container-backed sandboxes with strict separation between three control-plane surfaces:
 
 - **Provider API (`contract/`)** — a repository-owned, contract-locked execution surface for callers that own business truth, desired state, and end-user authorization (`coding`, `browser`, `desktop`).

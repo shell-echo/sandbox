@@ -4,6 +4,8 @@
 
 零第三方构建工具依赖的纯浏览器演示页，通过严格白名单回环服务（`serve.py`，仅暴露 `index.html` 与 `sdk/typescript/dist/*.js`，绝不暴露仓库根目录或 `.git`）直接引用 [`sdk/typescript/dist/index.js`](../../sdk/typescript/dist/index.js) 中的 `SandboxViewer`。
 
+![零依赖 WebRTC 实时接管（SandboxViewer）](../../docs/assets/demos/webrtc-live-viewer.png)
+
 ## 演示内容
 
 - **`SandboxViewer.fromGrant()` 自动分发**：根据 Product Gateway 或 Local Composable Live Authority 下发的连接授权，一键适配 `desktop`（`product-desktop.v1`）、`browser`（`product-browser-live.v1`）WebRTC 实时流或 `terminal`（`product-terminal.v1`）WebSocket 终端会话。
