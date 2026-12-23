@@ -19,6 +19,7 @@ Configure in DeerFlow's ``config.yaml``::
 """
 
 import atexit
+import base64
 import hashlib
 import logging
 import math
@@ -26,35 +27,182 @@ import os
 import posixpath
 import re
 import shlex
+import stat
+import tempfile
 import threading
 import time
+import unicodedata
 import uuid
 from collections.abc import Sequence
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 try:
     from deerflow.config import get_app_config
     from deerflow.config.paths import VIRTUAL_PATH_PREFIX
-    from deerflow.sandbox.download import DEFAULT_DOWNLOAD_LIMIT, download_limit
-    from deerflow.sandbox.exceptions import SandboxCapacityExceededError
-    from deerflow.sandbox.identity import derive_sandbox_scope_token
-    from deerflow.sandbox.read_failure import ReadFailureText
-    from deerflow.sandbox.read_file_contract import split_file_lines
-    from deerflow.sandbox.remote_list_dir import parse_remote_list_dir_output, remote_list_dir_command
-    from deerflow.sandbox.remote_search import parse_remote_search_output, remote_search_command
-    from deerflow.sandbox.sandbox import CommandOutput, Sandbox, _validate_extra_env
+    from deerflow.sandbox.sandbox import Sandbox
     from deerflow.sandbox.sandbox_provider import SandboxProvider
-    from deerflow.sandbox.search import (
-        GrepMatch,
-        is_user_data_path,
-        path_matches,
-        should_ignore_path_under_root,
-        truncate_line,
-    )
+    from deerflow.sandbox.search import GrepMatch, path_matches, truncate_line
 except ImportError as exc:  # pragma: no cover - requires deerflow-harness
     raise ImportError(
         "sandbox.deerflow requires DeerFlow's harness package ('deerflow-harness') to be installed."
     ) from exc
+
+# Optional helpers introduced in newer DeerFlow harness releases; fall back cleanly
+# when running against DeerFlow 2.0 harness checkouts that omit these submodules.
+try:
+    from deerflow.sandbox.download import DEFAULT_DOWNLOAD_LIMIT, download_limit
+except ImportError:
+    DEFAULT_DOWNLOAD_LIMIT = 50 * 1024 * 1024
+
+    def download_limit(max_bytes: int | None, default_limit: int) -> int:
+        if max_bytes is None:
+            return default_limit
+        if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 0:
+            raise ValueError("max_bytes must be a non-negative integer or None")
+        return min(max_bytes, default_limit)
+
+try:
+    from deerflow.sandbox.exceptions import SandboxCapacityExceededError
+except ImportError:
+    try:
+        from deerflow.sandbox.exceptions import SandboxError as _DeerFlowSandboxError
+    except ImportError:
+        _DeerFlowSandboxError = RuntimeError  # type: ignore[misc,assignment]
+
+    class SandboxCapacityExceededError(_DeerFlowSandboxError):  # type: ignore[valid-type,misc]
+        def __init__(self, message: str, **details: Any) -> None:
+            if _DeerFlowSandboxError is not RuntimeError:
+                super().__init__(message, details or None)
+            else:
+                super().__init__(message)
+            self.details = details
+
+try:
+    from deerflow.sandbox.identity import derive_sandbox_scope_token
+except ImportError:
+    def derive_sandbox_scope_token(*, user_id: str, thread_id: str) -> str:
+        digest = hashlib.sha256(
+            f"{len(user_id)}:{user_id}:{len(thread_id)}:{thread_id}".encode("utf-8")
+        ).hexdigest()[:16]
+        return f"df-{digest}"
+
+try:
+    from deerflow.sandbox.read_failure import ReadFailureText
+except ImportError:
+    class ReadFailureText(str):
+        pass
+
+try:
+    from deerflow.sandbox.read_file_contract import split_file_lines
+except ImportError:
+    def split_file_lines(content: str) -> list[str]:
+        return content.splitlines()
+
+try:
+    from deerflow.sandbox.remote_list_dir import parse_remote_list_dir_output, remote_list_dir_command
+except ImportError:
+    def remote_list_dir_command(path: str, max_depth: int, *, user_data: bool = False) -> str:
+        del user_data
+        q = shlex.quote(path)
+        return (
+            f"if [ ! -e {q} ]; then echo __DF_MISSING__; exit 2; fi; "
+            f"if [ ! -d {q} ]; then echo __DF_NOTDIR__; exit 3; fi; "
+            f"find {q} -maxdepth {int(max_depth)} -mindepth 1 2>/dev/null | sort"
+        )
+
+    def parse_remote_list_dir_output(raw: str, *, root_path: str = "", user_data: bool = False) -> list[str]:
+        del root_path, user_data
+        lines = [ln for ln in raw.splitlines() if ln]
+        if "__DF_MISSING__" in lines:
+            raise FileNotFoundError("directory not found")
+        if "__DF_NOTDIR__" in lines:
+            raise NotADirectoryError("not a directory")
+        return lines
+
+try:
+    from deerflow.sandbox.remote_search import parse_remote_search_output, remote_search_command
+except ImportError:
+    def remote_search_command(
+        mode: str,
+        path: str,
+        pattern: str | None = None,
+        *,
+        include_dirs: bool = False,
+        glob: str | None = None,
+        literal: bool = False,
+        case_sensitive: bool = True,
+        max_results: int = 200,
+    ) -> str:
+        del include_dirs, glob, max_results
+        q_path = shlex.quote(path)
+        if mode == "glob":
+            return f"find {q_path} -mindepth 1 2>/dev/null | sort"
+        flags = "-rn"
+        if literal:
+            flags += "F"
+        if not case_sensitive:
+            flags += "i"
+        q_pat = shlex.quote(pattern or "")
+        return f"grep {flags} -- {q_pat} {q_path} 2>/dev/null || true"
+
+    def parse_remote_search_output(raw: str, *, mode: str, max_results: int = 200) -> Any:
+        lines = [ln for ln in raw.splitlines() if ln]
+        truncated = len(lines) > max_results
+        if mode == "glob":
+            return type("_GlobOut", (), {"paths": lines[:max_results], "truncated": truncated})()
+        items: list[tuple[str, int, str]] = []
+        for ln in lines[:max_results]:
+            parts = ln.split(":", 2)
+            if len(parts) == 3 and parts[1].isdigit():
+                items.append((parts[0], int(parts[1]), parts[2]))
+        return type("_GrepOut", (), {"matches": items, "truncated": truncated})()
+
+try:
+    from deerflow.sandbox.sandbox import CommandOutput
+except ImportError:
+    class CommandOutput(str):
+        exit_code: int
+
+        def __new__(cls, text: str, *, exit_code: int = 0) -> "CommandOutput":
+            obj = super().__new__(cls, text)
+            obj.exit_code = exit_code
+            return obj
+
+try:
+    from deerflow.sandbox.sandbox import _validate_extra_env
+except ImportError:
+    _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+    def _validate_extra_env(env: dict[str, str] | None) -> None:
+        if env is None:
+            return
+        for k, v in env.items():
+            if not isinstance(k, str) or not _ENV_KEY_RE.fullmatch(k):
+                raise ValueError(f"invalid env key: {k!r}")
+            if not isinstance(v, str) or "\x00" in v:
+                raise ValueError(f"invalid env value for {k!r}")
+
+try:
+    from deerflow.sandbox.search import is_user_data_path
+except ImportError:
+    def is_user_data_path(path: str) -> bool:
+        prefix = VIRTUAL_PATH_PREFIX.rstrip("/")
+        return path == prefix or path.startswith(f"{prefix}/")
+
+try:
+    from deerflow.sandbox.search import should_ignore_path_under_root
+except ImportError:
+    try:
+        from deerflow.sandbox.search import should_ignore_path as _should_ignore_path
+    except ImportError:
+        _should_ignore_path = None
+
+    def should_ignore_path_under_root(path: str, root: str) -> bool:
+        rel = path[len(root) :].lstrip("/") if path.startswith(root) else path
+        if _should_ignore_path is not None:
+            return bool(_should_ignore_path(rel))
+        return any(seg in {".git", "node_modules", "__pycache__"} for seg in rel.split("/"))
 
 from .client import (
     MAX_EXEC_TIMEOUT_SECONDS,
@@ -92,6 +240,130 @@ _BOOTSTRAP_COMMAND = (
 )
 _VOLUME_PREFIX_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
 _VALID_VOLUME_KEY_VERSIONS = frozenset({"v1", "v2"})
+_MAX_SYNC_FILES = 256
+_MAX_SYNC_FILE_BYTES = 20 * 1024 * 1024
+_MAX_SYNC_TOTAL_BYTES = 64 * 1024 * 1024
+_MAX_SYNC_LISTING_BYTES = 256 * 1024
+_SYNC_DEADLINE_SECONDS = 30.0
+_WORKSPACE_SYNC_IGNORED_DIRS = frozenset(
+    {".git", "node_modules", "__pycache__", ".venv", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
+)
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+    }
+)
+_SKILL_CATEGORIES = ("public", "custom", "user")
+
+
+def _get_deerflow_paths() -> Any | None:
+    try:
+        from deerflow.config.paths import get_paths
+
+        return get_paths()
+    except Exception:
+        return None
+
+
+def _resolve_host_thread_dir(
+    paths: Any, method_name: str, thread_id: str, user_id: str
+) -> Path | None:
+    fn = getattr(paths, method_name, None)
+    if not callable(fn):
+        return None
+    try:
+        res = fn(thread_id, user_id=user_id or None)
+    except TypeError:
+        res = fn(thread_id)
+    except Exception:
+        return None
+    return Path(res) if res is not None else None
+
+
+def _validate_sync_rel_parts(rel_posix: str) -> tuple[str, ...]:
+    if not rel_posix or rel_posix.startswith("/") or "\\" in rel_posix or "\x00" in rel_posix:
+        raise ValueError(f"Unsafe relative sync path: {rel_posix!r}")
+    parts = rel_posix.split("/")
+    for part in parts:
+        if (
+            part in {"", ".", ".."}
+            or ":" in part
+            or part.partition(".")[0].rstrip(" ").upper() in _WINDOWS_RESERVED_NAMES
+            or part.endswith((" ", "."))
+        ):
+            raise ValueError(f"Unsafe sync path component: {part!r}")
+    return tuple(parts)
+
+
+def _sync_name_key(name: str) -> str:
+    return unicodedata.normalize("NFC", name.casefold())
+
+
+def _is_link_or_junction(p: Path) -> bool:
+    if p.is_symlink():
+        return True
+    is_junc = getattr(p, "is_junction", None)
+    if callable(is_junc):
+        try:
+            return bool(is_junc())
+        except OSError:
+            return True
+    return False
+
+
+def _ambiguous_rel_paths(rel_paths: Sequence[str | None]) -> set[str]:
+    components: dict[tuple[int, str], tuple[str, int]] = {}
+    ambiguous: set[int] = set()
+    path_nodes: dict[str, list[int]] = {}
+    for rel in rel_paths:
+        if rel is None:
+            continue
+        try:
+            parts = _validate_sync_rel_parts(rel)
+        except ValueError:
+            continue
+        parent = 0
+        nodes = path_nodes.setdefault(rel, [])
+        for part in parts:
+            key = (parent, _sync_name_key(part))
+            spelling, node = components.setdefault(key, (part, len(components) + 1))
+            if spelling != part:
+                ambiguous.add(node)
+            nodes.append(node)
+            parent = node
+    return {p for p, nodes in path_nodes.items() if ambiguous.intersection(nodes)}
+
+
+def _safe_host_destination(root: Path, parts: tuple[str, ...]) -> Path:
+    if _is_link_or_junction(root):
+        raise ValueError(f"Symlinked destination root: {root}")
+    resolved_root = root.resolve()
+    target = resolved_root.joinpath(*PurePosixPath(*parts).parts)
+    # Check every component strictly below the trusted resolved root for symlinks/junctions
+    # (so OS-level root aliases like /var -> /private/var on macOS remain valid while
+    # symlinks inside the thread directory are strictly blocked).
+    cur = resolved_root
+    for part in parts:
+        if cur.is_dir():
+            key = _sync_name_key(part)
+            with os.scandir(cur) as entries:
+                if any(entry.name != part and _sync_name_key(entry.name) == key for entry in entries):
+                    raise ValueError(f"Destination aliases existing path under {cur}")
+        cur = cur / part
+        if cur.exists() or _is_link_or_junction(cur):
+            if _is_link_or_junction(cur):
+                raise ValueError(f"Symlinked destination component: {cur}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        st = target.lstat()
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(f"Destination is not a regular file: {target}")
+    return target
 
 
 def _resolve_abs_path(path: str) -> str:
@@ -537,6 +809,8 @@ class DeerFlowSandboxProvider(SandboxProvider):
     uses_thread_data_mounts = False
     supports_instance_recovery = False
     needs_upload_permission_adjustment = False
+    supports_isolated_bash = True
+    supports_agent_skill_isolation = False
 
     def __init__(
         self,
@@ -562,6 +836,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
         auto_snapshot_on_release: bool | None = None,
         adopt_existing_workspace: bool | None = None,
         network_policy_ref: str | None = None,
+        sync_thread_data: bool | None = None,
     ) -> None:
         cfg = self._load_sandbox_config()
         resolved_backend = str(
@@ -710,6 +985,11 @@ class DeerFlowSandboxProvider(SandboxProvider):
             resolved_net_policy = _validate_capability_id(
                 str(raw_net_policy).strip(), "network_policy_ref"
             )
+        resolved_sync_thread_data = (
+            bool(sync_thread_data)
+            if sync_thread_data is not None
+            else bool(getattr(cfg, "sync_thread_data", True))
+        )
 
         self._client = client or SandboxClient(
             endpoint=resolved_endpoint,
@@ -724,6 +1004,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
         self._auto_snapshot_on_release = resolved_auto_snapshot
         self._adopt_existing_workspace = resolved_adopt_existing
         self._network_policy_ref = resolved_net_policy
+        self._sync_thread_data = resolved_sync_thread_data
         self._command_timeout = resolved_cmd_timeout
         self._default_env = resolved_env
         self._use_workspace_volume = resolved_use_volume
@@ -1089,6 +1370,11 @@ class DeerFlowSandboxProvider(SandboxProvider):
                     f"workspace bootstrap failed ({detail}); ensure the configured Docker image pre-creates /mnt/user-data owned by runtime.docker.user"
                 )
 
+            if self._sync_thread_data and normalized_thread_id is not None:
+                self._restore_thread_files_from_host(
+                    sb, thread_id=normalized_thread_id, user_id=user_id or ""
+                )
+
             with self._lock:
                 self._reserved -= 1
                 reservation_held = False
@@ -1236,6 +1522,20 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 return None
             return self._sandboxes.get(sandbox_id)
 
+    def owns_thread_sandbox(self, sandbox_id: str, thread_id: str) -> bool:
+        with self._lock:
+            if sandbox_id not in self._sandboxes:
+                return False
+            actual_scope = self._id_to_scope.get(sandbox_id)
+            return actual_scope is not None and actual_scope[1] == thread_id
+
+    def thread_sandbox_id(self, thread_id: str) -> str | None:
+        with self._lock:
+            for scope, sid in self._scope_to_id.items():
+                if scope[1] == thread_id and sid in self._sandboxes:
+                    return sid
+            return None
+
     def _require_composable_provider(self, action: str) -> None:
         if self._backend != "composable":
             raise RuntimeError(f"{action} requires backend='composable'")
@@ -1314,9 +1614,322 @@ class DeerFlowSandboxProvider(SandboxProvider):
         self._require_composable_provider("delete_snapshot")
         return self._client.delete_snapshot(snapshot_id)
 
+    def _upload_host_dir_to_sandbox(
+        self,
+        sb: DeerFlowSandbox,
+        *,
+        host_root: Path,
+        remote_root: str,
+        ignore_dirs: frozenset[str] = frozenset(),
+        file_count: int = 0,
+        total_bytes: int = 0,
+        deadline: float,
+    ) -> tuple[int, int]:
+        if not host_root.exists() or not host_root.is_dir():
+            return file_count, total_bytes
+        if _is_link_or_junction(host_root):
+            logger.warning("Skipping symlinked host directory during sandbox restore: %s", host_root)
+            return file_count, total_bytes
+        host_root = host_root.resolve()
+
+        open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        for dirpath, dirnames, filenames in os.walk(host_root, followlinks=False):
+            if time.monotonic() >= deadline:
+                logger.warning("Host-to-sandbox sync reached deadline for %s", remote_root)
+                break
+            current = Path(dirpath)
+            kept_dirs: list[str] = []
+            for dname in sorted(dirnames):
+                if dname in ignore_dirs:
+                    continue
+                if _is_link_or_junction(current / dname):
+                    continue
+                kept_dirs.append(dname)
+            dirnames[:] = kept_dirs
+
+            for fname in sorted(filenames):
+                if time.monotonic() >= deadline or file_count >= _MAX_SYNC_FILES or total_bytes >= _MAX_SYNC_TOTAL_BYTES:
+                    logger.warning("Host-to-sandbox sync stopped at limit for %s", remote_root)
+                    return file_count, total_bytes
+                fpath = current / fname
+                if _is_link_or_junction(fpath):
+                    continue
+                try:
+                    st = fpath.lstat()
+                except OSError:
+                    continue
+                if not stat.S_ISREG(st.st_mode):
+                    continue
+                if st.st_size > _MAX_SYNC_FILE_BYTES or total_bytes + st.st_size > _MAX_SYNC_TOTAL_BYTES:
+                    logger.warning(
+                        "Skipping oversized host file %s (%d bytes) during sandbox restore",
+                        fpath.name,
+                        st.st_size,
+                    )
+                    continue
+                rel_posix = fpath.relative_to(host_root).as_posix()
+                try:
+                    parts = _validate_sync_rel_parts(rel_posix)
+                except ValueError:
+                    continue
+                try:
+                    fd = os.open(fpath, open_flags)
+                    with os.fdopen(fd, "rb") as fh:
+                        opened_st = os.fstat(fh.fileno())
+                        if not stat.S_ISREG(opened_st.st_mode):
+                            continue
+                        data = fh.read(_MAX_SYNC_FILE_BYTES + 1)
+                    if len(data) > _MAX_SYNC_FILE_BYTES or total_bytes + len(data) > _MAX_SYNC_TOTAL_BYTES:
+                        continue
+                except OSError as exc:
+                    logger.warning("Could not read host file %s for sandbox restore: %s", fpath, exc)
+                    continue
+                remote_path = posixpath.join(remote_root, *parts)
+                sb.update_file(remote_path, data)
+                file_count += 1
+                total_bytes += len(data)
+        return file_count, total_bytes
+
+    def _restore_thread_files_from_host(
+        self, sb: DeerFlowSandbox, *, thread_id: str, user_id: str
+    ) -> None:
+        paths = _get_deerflow_paths()
+        if paths is None:
+            return
+        deadline = time.monotonic() + _SYNC_DEADLINE_SECONDS
+        file_count = 0
+        total_bytes = 0
+        base_prefix = VIRTUAL_PATH_PREFIX.rstrip("/")
+        mappings = (
+            ("sandbox_uploads_dir", f"{base_prefix}/uploads", frozenset()),
+            ("sandbox_work_dir", f"{base_prefix}/workspace", _WORKSPACE_SYNC_IGNORED_DIRS),
+            ("sandbox_outputs_dir", f"{base_prefix}/outputs", frozenset()),
+        )
+        for method_name, remote_root, ignore_dirs in mappings:
+            host_dir = _resolve_host_thread_dir(paths, method_name, thread_id, user_id)
+            if host_dir is None:
+                continue
+            file_count, total_bytes = self._upload_host_dir_to_sandbox(
+                sb,
+                host_root=host_dir,
+                remote_root=remote_root,
+                ignore_dirs=ignore_dirs,
+                file_count=file_count,
+                total_bytes=total_bytes,
+                deadline=deadline,
+            )
+
+    def _list_remote_sync_files(
+        self,
+        sb: DeerFlowSandbox,
+        remote_root: str,
+        *,
+        ignore_dirs: frozenset[str],
+    ) -> list[str | None]:
+        q_root = shlex.quote(remote_root)
+        prune_clause = ""
+        if ignore_dirs:
+            prune_names = " -o ".join(f"-name {shlex.quote(d)}" for d in sorted(ignore_dirs))
+            prune_clause = f"\\( -type d \\( {prune_names} \\) -prune \\) -o "
+        cmd = (
+            f"if [ ! -d {q_root} ] || [ -L {q_root} ]; then exit 0; fi; "
+            f"find {q_root} {prune_clause}-type f -print0 2>/dev/null "
+            f"| head -c {_MAX_SYNC_LISTING_BYTES + 1} | base64 | tr -d '\\n'"
+        )
+        res = sb._session.exec_raw(cmd, cwd="/", timeout_seconds=15)
+        if res.exit_code != 0:
+            raise OSError(f"remote listing failed for {remote_root}: exit {res.exit_code}")
+        encoded = res.stdout.strip()
+        if not encoded:
+            return []
+        raw_listing = base64.b64decode(encoded, validate=True)
+        if len(raw_listing) > _MAX_SYNC_LISTING_BYTES:
+            logger.warning(
+                "Remote listing for %s exceeded %d bytes; skipping mirror",
+                remote_root,
+                _MAX_SYNC_LISTING_BYTES,
+            )
+            return []
+        if raw_listing and not raw_listing.endswith(b"\0"):
+            raise OSError(f"remote listing for {remote_root} was truncated")
+        prefix = remote_root.rstrip("/") + "/"
+        rels: list[str | None] = []
+        for record in filter(None, raw_listing.split(b"\0")):
+            try:
+                decoded = record.decode("utf-8")
+            except UnicodeDecodeError:
+                rels.append(None)
+                continue
+            if decoded.startswith(prefix):
+                rels.append(decoded[len(prefix) :])
+            else:
+                rels.append(None)
+        return rels
+
+    def _sync_remote_dir_to_host(
+        self,
+        sb: DeerFlowSandbox,
+        *,
+        remote_root: str,
+        host_root: Path,
+        ignore_dirs: frozenset[str],
+        file_count: int,
+        total_bytes: int,
+        deadline: float,
+    ) -> tuple[int, int]:
+        rels = self._list_remote_sync_files(sb, remote_root, ignore_dirs=ignore_dirs)
+        if not rels:
+            return file_count, total_bytes
+        ambiguous = _ambiguous_rel_paths(rels)
+        for rel in rels:
+            if time.monotonic() >= deadline or file_count >= _MAX_SYNC_FILES or total_bytes >= _MAX_SYNC_TOTAL_BYTES:
+                logger.warning("Sandbox-to-host sync stopped at file, byte, or time limit for %s", remote_root)
+                break
+            if rel is None or rel in ambiguous:
+                continue
+            try:
+                parts = _validate_sync_rel_parts(rel)
+            except ValueError:
+                continue
+            remaining = _MAX_SYNC_TOTAL_BYTES - total_bytes
+            limit = min(_MAX_SYNC_FILE_BYTES, remaining)
+            if limit <= 0:
+                break
+            remote_path = posixpath.join(remote_root, *parts)
+            staged: Path | None = None
+            try:
+                target = _safe_host_destination(host_root, parts)
+                data = sb.download_file(remote_path, max_bytes=limit)
+                total_bytes += len(data)
+                file_count += 1
+                with tempfile.NamedTemporaryFile(
+                    prefix=".sandbox-sync-", dir=target.parent, delete=False
+                ) as tmp:
+                    staged = Path(tmp.name)
+                    tmp.write(data)
+                _safe_host_destination(host_root, parts)
+                staged.replace(target)
+                staged = None
+            except (OSError, ValueError) as exc:
+                logger.warning("Skipping sandbox sync for %s: %s", remote_path, exc)
+            finally:
+                if staged is not None:
+                    try:
+                        staged.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        return file_count, total_bytes
+
+    def _sync_thread_files_to_host(
+        self, sb: DeerFlowSandbox, *, thread_id: str, user_id: str
+    ) -> None:
+        paths = _get_deerflow_paths()
+        if paths is None:
+            return
+        deadline = time.monotonic() + _SYNC_DEADLINE_SECONDS
+        file_count = 0
+        total_bytes = 0
+        base_prefix = VIRTUAL_PATH_PREFIX.rstrip("/")
+        # Mirror outputs first (always prioritized for artifact preview), then workspace.
+        mappings = (
+            ("sandbox_outputs_dir", f"{base_prefix}/outputs", frozenset()),
+            ("sandbox_work_dir", f"{base_prefix}/workspace", _WORKSPACE_SYNC_IGNORED_DIRS),
+        )
+        for method_name, remote_root, ignore_dirs in mappings:
+            host_dir = _resolve_host_thread_dir(paths, method_name, thread_id, user_id)
+            if host_dir is None:
+                continue
+            file_count, total_bytes = self._sync_remote_dir_to_host(
+                sb,
+                remote_root=remote_root,
+                host_root=host_dir,
+                ignore_dirs=ignore_dirs,
+                file_count=file_count,
+                total_bytes=total_bytes,
+                deadline=deadline,
+            )
+
+    def delete_thread_upload(
+        self, thread_id: str, filename: str, *, user_id: str | None = None
+    ) -> None:
+        """Remove a deleted upload file from the active sandbox for this scope, if any."""
+        if not filename or "/" in filename or "\\" in filename or "\x00" in filename or filename in (".", ".."):
+            raise ValueError(f"Invalid upload filename: {filename!r}")
+        scope_key = (user_id or "", thread_id)
+        with self._lock:
+            sid = self._scope_to_id.get(scope_key)
+            sb = self._sandboxes.get(sid) if sid is not None else None
+        if sb is None:
+            return
+        remote_path = f"{VIRTUAL_PATH_PREFIX.rstrip('/')}/uploads/{filename}"
+        res = sb._session.exec_raw(f"rm -f -- {shlex.quote(remote_path)}", cwd="/", timeout_seconds=15)
+        if res.exit_code != 0:
+            raise OSError(
+                f"failed to delete upload {filename!r} from sandbox {sb.id}: {res.stderr.strip() or f'exit {res.exit_code}'}"
+            )
+
+    def delete_thread_storage(
+        self, thread_id: str, *, user_id: str | None = None
+    ) -> None:
+        """Destroy any active sandbox for a deleted thread without mirroring files back."""
+        scope_key = (user_id or "", thread_id)
+        with self._lock:
+            sid = self._scope_to_id.get(scope_key)
+        if sid is not None:
+            self._release_internal(sid, sync_to_host=False)
+
+    def sync_agent_skills(
+        self,
+        sandbox_id: str,
+        *,
+        thread_id: str,
+        user_id: str,
+        projection: Any,
+    ) -> None:
+        """Upload a prepared DeerFlow skill projection into the active sandbox."""
+        sb = self.get_scoped(sandbox_id, thread_id=thread_id, user_id=user_id)
+        if sb is None:
+            raise RuntimeError(f"sandbox {sandbox_id!r} is not active for this skill projection scope")
+        skills_root = "/mnt/skills"
+        try:
+            app_cfg = get_app_config()
+            skills_cfg = getattr(app_cfg, "skills", None)
+            configured_root = getattr(skills_cfg, "container_path", None)
+            if isinstance(configured_root, str) and configured_root.startswith("/"):
+                skills_root = posixpath.normpath(configured_root)
+        except Exception:
+            pass
+
+        deadline = time.monotonic() + _SYNC_DEADLINE_SECONDS
+        file_count = 0
+        total_bytes = 0
+        for category in _SKILL_CATEGORIES:
+            raw_dir = getattr(projection, category, None)
+            if raw_dir is None:
+                continue
+            host_dir = Path(raw_dir)
+            remote_cat_dir = posixpath.join(skills_root, category)
+            sb._session.exec_raw(
+                f"rm -rf -- {shlex.quote(remote_cat_dir)} && mkdir -p -- {shlex.quote(remote_cat_dir)}",
+                cwd="/",
+                timeout_seconds=15,
+            )
+            file_count, total_bytes = self._upload_host_dir_to_sandbox(
+                sb,
+                host_root=host_dir,
+                remote_root=remote_cat_dir,
+                file_count=file_count,
+                total_bytes=total_bytes,
+                deadline=deadline,
+            )
+
     def release(self, sandbox_id: str) -> None:
+        self._release_internal(sandbox_id, sync_to_host=True)
+
+    def _release_internal(self, sandbox_id: str, *, sync_to_host: bool) -> None:
         targets: list[str] = []
         snapshot_target: DeerFlowSandbox | None = None
+        sync_target: tuple[DeerFlowSandbox, tuple[str, str]] | None = None
         with self._lock:
             sb = self._sandboxes.pop(sandbox_id, None)
             scope = self._id_to_scope.pop(sandbox_id, None)
@@ -1326,6 +1939,8 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 self._sync_generation_locked(sb)
                 self._releasing_instances[sb.instance_id] = (sandbox_id, scope)
                 targets.append(sb.instance_id)
+                if sync_to_host and self._sync_thread_data and scope is not None and scope[1]:
+                    sync_target = (sb, scope)
                 if (
                     self._backend == "composable"
                     and self._auto_snapshot_on_release
@@ -1337,6 +1952,17 @@ class DeerFlowSandboxProvider(SandboxProvider):
                     iid
                     for iid, (sid, _sc) in self._releasing_instances.items()
                     if sid == sandbox_id
+                )
+
+        if sync_target is not None:
+            sb_sync, (uid_sync, tid_sync) = sync_target
+            try:
+                self._sync_thread_files_to_host(sb_sync, thread_id=tid_sync, user_id=uid_sync)
+            except Exception as exc:
+                logger.warning(
+                    "Failed to mirror sandbox %s thread files back to host before release: %s",
+                    sandbox_id,
+                    exc,
                 )
 
         if snapshot_target is not None:

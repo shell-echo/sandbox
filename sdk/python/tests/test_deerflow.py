@@ -1824,6 +1824,185 @@ class TestDeerFlowProvider(unittest.TestCase):
         finally:
             provider.shutdown()
 
+    def test_deerflow_23_thread_sync_hooks_and_isolated_bash_declaration(self):
+        import base64
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from sandbox.client import (
+            ComposableSlot,
+            ComposableWorkspace,
+            ComposableWorkspaceExecResult,
+            ExecResult,
+        )
+
+        # In-memory virtual filesystem backing one simulated sandbox container.
+        remote_fs: dict[str, bytes] = {}
+        exec_commands: list[str] = []
+
+        class _SyncClient:
+            def create_workspace(self, wid: str, capabilities):
+                return ComposableWorkspace(
+                    id=wid,
+                    generation=1,
+                    state="ready",
+                    slots=(
+                        ComposableSlot(
+                            capability=capabilities[0],
+                            slot_id=f"slot-{wid}-1",
+                            state="ready",
+                            web_accessible=False,
+                            created_at="2026-12-23T00:00:00Z",
+                        ),
+                    ),
+                    created_at="2026-12-23T00:00:00Z",
+                    updated_at="2026-12-23T00:00:00Z",
+                    etag='"1"',
+                )
+
+            def exec_in_workspace(self, wid: str, command: str, **kwargs):
+                exec_commands.append(command)
+                if "find /mnt/user-data/outputs" in command:
+                    paths = sorted(p for p in remote_fs if p.startswith("/mnt/user-data/outputs/"))
+                    raw = b"".join(p.encode("utf-8") + b"\x00" for p in paths)
+                    out = base64.b64encode(raw).decode("ascii") if raw else ""
+                    return ComposableWorkspaceExecResult(
+                        workspace_id=wid,
+                        workspace_generation=1,
+                        capability="coding-dev",
+                        provided_by="coding-dev",
+                        slot_id=f"slot-{wid}-1",
+                        auto_attached=False,
+                        result=ExecResult(stdout=out, stderr="", exit_code=0),
+                    )
+                if "find /mnt/user-data/workspace" in command:
+                    paths = sorted(p for p in remote_fs if p.startswith("/mnt/user-data/workspace/"))
+                    raw = b"".join(p.encode("utf-8") + b"\x00" for p in paths)
+                    out = base64.b64encode(raw).decode("ascii") if raw else ""
+                    return ComposableWorkspaceExecResult(
+                        workspace_id=wid,
+                        workspace_generation=1,
+                        capability="coding-dev",
+                        provided_by="coding-dev",
+                        slot_id=f"slot-{wid}-1",
+                        auto_attached=False,
+                        result=ExecResult(stdout=out, stderr="", exit_code=0),
+                    )
+                if command.startswith("rm -f -- "):
+                    target = command[len("rm -f -- ") :].strip().strip("'")
+                    remote_fs.pop(target, None)
+                return ComposableWorkspaceExecResult(
+                    workspace_id=wid,
+                    workspace_generation=1,
+                    capability="coding-dev",
+                    provided_by="coding-dev",
+                    slot_id=f"slot-{wid}-1",
+                    auto_attached=False,
+                    result=ExecResult(stdout="", stderr="", exit_code=0),
+                )
+
+            def destroy_workspace(self, wid: str, **kwargs):
+                return None
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            uploads_dir = root / "uploads"
+            work_dir = root / "workspace"
+            outputs_dir = root / "outputs"
+            skills_pub = root / "skills_pub"
+            uploads_dir.mkdir()
+            work_dir.mkdir()
+            outputs_dir.mkdir()
+            (work_dir / ".git").mkdir()
+            (skills_pub / "demo-skill").mkdir(parents=True)
+
+            # Seed host files (including a .git file and symlink that must be ignored).
+            (uploads_dir / "input.csv").write_bytes(b"a,b\n1,2\n")
+            (work_dir / "app.py").write_text("print('hi')\n", encoding="utf-8")
+            (work_dir / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+            (uploads_dir / "escape.txt").symlink_to(root / "outside.txt")
+            (skills_pub / "demo-skill" / "SKILL.md").write_text("# Demo Skill\n", encoding="utf-8")
+
+            fake_paths = SimpleNamespace(
+                sandbox_uploads_dir=lambda tid, user_id=None: uploads_dir,
+                sandbox_work_dir=lambda tid, user_id=None: work_dir,
+                sandbox_outputs_dir=lambda tid, user_id=None: outputs_dir,
+            )
+
+            provider = self.df_mod.DeerFlowSandboxProvider(
+                client=_SyncClient(),
+                backend="composable",
+                base_capability="coding-dev",
+                replicas=2,
+            )
+            self.assertTrue(provider.supports_isolated_bash)
+
+            def fake_write(self_sb, path: str, content: bytes) -> None:
+                remote_fs[path] = bytes(content)
+
+            def fake_download(self_sb, path: str, *, max_bytes=None) -> bytes:
+                if path not in remote_fs:
+                    raise FileNotFoundError(path)
+                data = remote_fs[path]
+                if max_bytes is not None and len(data) > max_bytes:
+                    raise OSError("EFBIG")
+                return data
+
+            try:
+                with (
+                    mock.patch.object(self.df_mod, "_get_deerflow_paths", return_value=fake_paths),
+                    mock.patch.object(self.df_mod.DeerFlowSandbox, "update_file", fake_write),
+                    mock.patch.object(self.df_mod.DeerFlowSandbox, "download_file", fake_download),
+                ):
+                    sid = provider.acquire("t-sync", user_id="u-1")
+                    # Host uploads + workspace restored; .git and symlinks skipped.
+                    self.assertEqual(remote_fs.get("/mnt/user-data/uploads/input.csv"), b"a,b\n1,2\n")
+                    self.assertEqual(remote_fs.get("/mnt/user-data/workspace/app.py"), b"print('hi')\n")
+                    self.assertNotIn("/mnt/user-data/workspace/.git/HEAD", remote_fs)
+                    self.assertNotIn("/mnt/user-data/uploads/escape.txt", remote_fs)
+
+                    # sync_agent_skills uploads regular skill files under /mnt/skills.
+                    projection = SimpleNamespace(public=skills_pub, custom=None, user=None)
+                    provider.sync_agent_skills(sid, thread_id="t-sync", user_id="u-1", projection=projection)
+                    self.assertEqual(
+                        remote_fs.get("/mnt/skills/public/demo-skill/SKILL.md"),
+                        b"# Demo Skill\n",
+                    )
+
+                    # delete_thread_upload removes file inside active sandbox and rejects traversal.
+                    provider.delete_thread_upload("t-sync", "input.csv", user_id="u-1")
+                    self.assertNotIn("/mnt/user-data/uploads/input.csv", remote_fs)
+                    with self.assertRaises(ValueError):
+                        provider.delete_thread_upload("t-sync", "../etc/passwd", user_id="u-1")
+
+                    # Simulate Agent creating outputs (including nested PNG) + new workspace file.
+                    remote_fs["/mnt/user-data/outputs/shot.png"] = b"\x89PNG\r\n\x1a\nfake"
+                    remote_fs["/mnt/user-data/outputs/sub/report.md"] = b"# Report\n"
+                    remote_fs["/mnt/user-data/workspace/result.py"] = b"x = 42\n"
+                    # Case-colliding outputs must both be skipped safely.
+                    remote_fs["/mnt/user-data/outputs/Dup.txt"] = b"one"
+                    remote_fs["/mnt/user-data/outputs/dup.txt"] = b"two"
+
+                    # release() mirrors outputs & workspace back to host BEFORE destroying.
+                    provider.release(sid)
+                    self.assertEqual((outputs_dir / "shot.png").read_bytes(), b"\x89PNG\r\n\x1a\nfake")
+                    self.assertEqual((outputs_dir / "sub" / "report.md").read_bytes(), b"# Report\n")
+                    self.assertEqual((work_dir / "result.py").read_text(encoding="utf-8"), "x = 42\n")
+                    self.assertFalse((outputs_dir / "Dup.txt").exists())
+                    self.assertFalse((outputs_dir / "dup.txt").exists())
+
+                    # delete_thread_storage destroys active sandbox WITHOUT mirroring files back.
+                    remote_fs.clear()
+                    sid2 = provider.acquire("t-del", user_id="u-1")
+                    remote_fs["/mnt/user-data/outputs/should_not_sync.txt"] = b"deleted"
+                    provider.delete_thread_storage("t-del", user_id="u-1")
+                    self.assertIsNone(provider.get(sid2))
+                    self.assertFalse((outputs_dir / "should_not_sync.txt").exists())
+            finally:
+                provider.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

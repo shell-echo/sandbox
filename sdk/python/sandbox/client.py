@@ -1,5 +1,7 @@
 """Zero-dependency HTTP client, session wrapper, and lifecycle manager for sandbox."""
 
+from __future__ import annotations
+
 import base64
 import binascii
 import dataclasses

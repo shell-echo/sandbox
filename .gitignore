@@ -41,4 +41,5 @@ demo-artifacts/
 benchmarks/results/
 __pycache__/
 *.pyc
+*.egg-info/
 node_modules/

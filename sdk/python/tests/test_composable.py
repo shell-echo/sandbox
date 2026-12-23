@@ -2,6 +2,7 @@ import http.server
 import json
 import threading
 import unittest
+from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from sandbox import (
