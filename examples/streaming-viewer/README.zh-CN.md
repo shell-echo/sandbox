@@ -1,8 +1,12 @@
-# WebRTC 实时播放器与零转码 `.webm` 录屏演示
+# RFB / WebRTC 实时播放器与零转码 `.webm` 录屏演示
 
 [English](README.md)
 
-零第三方构建工具依赖的纯浏览器演示页，通过严格白名单回环服务（`serve.py`，仅暴露 `index.html` 与 `sdk/typescript/dist/*.js`，绝不暴露仓库根目录或 `.git`）直接引用 [`sdk/typescript/dist/index.js`](../../sdk/typescript/dist/index.js) 中的 `SandboxViewer`。
+生产或多并发桌面观看优先选择 **Native RFB**。页面复用仓库内置的 `sdk/viewer/dist` 和 `sdk/typescript/dist`，无需安装依赖、构建或访问 CDN。启动下方服务，若管理端口不同可加 `--api-port 8080`。使用 [full 示例配置](../deerflow/sandbox-full.toml)，输入工作区 ID 和有权限的本地令牌，依次点击 Watch via RFB、Take control、Return to view。
+
+回环演示服务仅向本机 API 转发两类操作。先 POST `/composable/workspaces/{id}/slots/full/connections`，使用 `product-rfb.v1` 和 `view`，再 POST `/composable/connections/{cid}/mode` 切换 `access_mode`。服务端确认后才启用输入，返回观看时释放租约，全程复用同一 WebSocket。控制租约到期后需重新申请。演示仅供可信本机使用，部署时由鉴权后端持有管理令牌并使用 TLS。
+
+需要视频轨道时启用 `webrtc_enabled`，可将 `[composable.live]` 的 `webrtc_max_fps` 设为 5–30，默认 0 表示上限 30。未请求帧率时服务默认 15，仍受上限约束。VP8 直播编码使用两线程。旁路录屏独立使用 `[composable.recording]` 的帧率和 `encoder_threads`。
 
 ![零依赖 WebRTC 实时接管（SandboxViewer）](../../docs/assets/demos/webrtc-live-viewer.png)
 

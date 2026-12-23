@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-可选的单容器复合形态，在同一个加固容器内同时提供 **Coding（Python 3、Node.js、Git、Bash）**、**Browser（`chromedp/headless-shell` CDP）** 与 **Desktop X11（`Xvfb`、`Openbox`、`xdotool`、`x11-xserver-utils`、`FFmpeg`、`fonts-wqy-zenhei`）**，并预置标准 `/mnt/user-data/{workspace,uploads,outputs}` 共享目录结构。
+可选的单容器复合形态，在同一个加固容器内同时提供 **Coding（Python 3（Pillow、Matplotlib、pandas、openpyxl、pypdf）、Node.js、Git、Bash）**、**Browser（`Chromium` CDP）** 与 **Desktop X11（`Xvnc`、`XFCE`、`xdotool`、`x11-xserver-utils`、`FFmpeg`、`fonts-wqy-zenhei`）**，并预置标准 `/mnt/user-data/{workspace,uploads,outputs}` 共享目录结构。
 
 ## 与重型 All-in-One 沙箱镜像的设计差异
 
@@ -15,10 +15,10 @@
 
 | 环境变量 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `FULL_ENABLE_X11` | `0` | 设为 `1` 时启动 `Xvfb :99`、`xsetroot`（`left_ptr` 标准光标与 `#1e1e2e` 深色背景）及 `openbox`。 |
-| `FULL_SCREEN` | `1280x720x24` | `Xvfb` 虚拟显示器分辨率与色深（如 `1920x1080x24`）。 |
-| `FULL_ENABLE_CDP` | `0` | 设为 `1` 时在 `127.0.0.1:9222` 启动 `headless-shell` 并打开初始 `about:blank` 页面目标。 |
-| `FULL_BROWSER_WINDOW_SIZE` | `1280,720` | 透传给 `--window-size` 的初始浏览器视口尺寸（如 `1920,1080`）。 |
+| `FULL_ENABLE_X11` | `0` | 启动 Xvnc :99 和 XFCE。低 CPU 观看推荐原生 RFB。 |
+| `FULL_SCREEN` | `1920x1080` | Xvnc 分辨率，兼容带色深后缀的旧格式，如 `1920x1080x24`。 |
+| `FULL_ENABLE_CDP` | `0` | 在容器回环端口 9222 开启 CDP。启用 X11 时控制共享桌面的有头 Chromium，关闭 X11 时使用 headless-shell。 |
+| `FULL_BROWSER_WINDOW_SIZE` | `1280,720` | 仅无头模式使用，透传给 `--window-size`。 |
 
 ## 本地构建
 

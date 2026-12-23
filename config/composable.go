@@ -357,6 +357,7 @@ type ComposableLiveConfig struct {
 	Enabled                bool     `toml:"enabled" mapstructure:"enabled"`
 	RFBEnabled             *bool    `toml:"rfb_enabled" mapstructure:"rfb_enabled"`
 	WebRTCEnabled          bool     `toml:"webrtc_enabled" mapstructure:"webrtc_enabled"`
+	WebRTCMaxFPS           int      `toml:"webrtc_max_fps" mapstructure:"webrtc_max_fps"`
 	Host                   string   `toml:"host" mapstructure:"host"`
 	Port                   int      `toml:"port" mapstructure:"port"`
 	AllowedOrigins         []string `toml:"allowed_origins" mapstructure:"allowed_origins"`
@@ -500,6 +501,9 @@ func defaultComposableConfig() *ComposableConfig {
 
 // Validate checks bounds and fail-closed invariants on ComposableConfig.
 func (c ComposableConfig) Validate() error {
+	if fps := c.Live.WebRTCMaxFPS; fps != 0 && (fps < 5 || fps > 30) {
+		return errors.New("composable.live.webrtc_max_fps must be 0 (default) or between 5 and 30")
+	}
 	if !c.Enabled {
 		if c.Gateway.Enabled {
 			return errors.New("composable.gateway.enabled requires composable.enabled=true")
@@ -953,6 +957,7 @@ var (
 		"enabled":                   {},
 		"rfb_enabled":               {},
 		"webrtc_enabled":            {},
+		"webrtc_max_fps":            {},
 		"host":                      {},
 		"port":                      {},
 		"allowed_origins":           {},

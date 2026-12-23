@@ -618,6 +618,7 @@ func newComposableRuntime(
 			Port:            compCfg.Live.Port,
 			RFBEnabled:      compCfg.Live.EffectiveRFBEnabled(),
 			WebRTCEnabled:   compCfg.Live.WebRTCEnabled,
+			WebRTCMaxFPS:    compCfg.Live.WebRTCMaxFPS,
 			AllowedOrigins:  append([]string(nil), compCfg.Live.AllowedOrigins...),
 			TicketTTL:       time.Duration(compCfg.Live.TicketTTLSeconds) * time.Second,
 			ControlLeaseTTL: time.Duration(compCfg.Live.ControlLeaseTTLSeconds) * time.Second,
@@ -1494,6 +1495,7 @@ func (a *dockerSlotExecutorAdapter) OpenSlotVideoStream(ctx context.Context, slo
 		Height:         opts.Height,
 		MaxFPS:         opts.MaxFPS,
 		MaxBitrateKbps: opts.MaxBitrateKbps,
+		EncoderThreads: 2, // Live VP8 only. Recording has its own encoder budget.
 	})
 }
 

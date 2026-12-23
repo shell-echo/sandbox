@@ -91,6 +91,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && chown -R 1000:1000 /mnt/user-data /home/sandbox \
     && chmod 1777 /tmp/.X11-unix
 
+# Keep data and document tools independent of the optional web IDE slots.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3-matplotlib python3-openpyxl python3-pandas python3-pil python3-pypdf \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY entrypoint.sh /usr/local/bin/sandbox-full-entrypoint
 RUN chmod 0755 /usr/local/bin/sandbox-full-entrypoint
 

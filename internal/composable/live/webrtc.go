@@ -192,7 +192,7 @@ func (s *Server) handleWebRTCSignal(w http.ResponseWriter, r *http.Request, prot
 		}
 		offer = req.Offer
 		wantControlDC = req.ControlDataChannel
-		videoOpts = normalizeLiveVideoOpts(req.Media.Width, req.Media.Height, req.Media.MaxFPS, req.Media.MaxVideoBitrateKbps)
+		videoOpts = s.normalizeLiveVideoOpts(req.Media.Width, req.Media.Height, req.Media.MaxFPS, req.Media.MaxVideoBitrateKbps)
 		negotiatedMedia = desktopMediaDTO{
 			VideoCodec:          "video/VP8",
 			Width:               videoOpts.Width,
@@ -217,7 +217,7 @@ func (s *Server) handleWebRTCSignal(w http.ResponseWriter, r *http.Request, prot
 		}
 		offer = req.Offer
 		wantControlDC = req.ControlDataChannel
-		videoOpts = normalizeLiveVideoOpts(req.Video.Width, req.Video.Height, req.Video.MaxFPS, req.Video.MaxBitrateKbps)
+		videoOpts = s.normalizeLiveVideoOpts(req.Video.Width, req.Video.Height, req.Video.MaxFPS, req.Video.MaxBitrateKbps)
 		negotiatedVideo = browserVideoDTO{
 			Codec:          "video/VP8",
 			Width:          videoOpts.Width,
@@ -838,7 +838,7 @@ func decodeStrictJSONBytes(raw []byte, dst any) error {
 	return nil
 }
 
-func normalizeLiveVideoOpts(w, h, fps, bitrate int) composable.SlotVideoOptions {
+func (s *Server) normalizeLiveVideoOpts(w, h, fps, bitrate int) composable.SlotVideoOptions {
 	if w <= 0 {
 		w = 1280
 	}
@@ -854,6 +854,9 @@ func normalizeLiveVideoOpts(w, h, fps, bitrate int) composable.SlotVideoOptions 
 	w = max(320, min(w, 1920)) &^ 1
 	h = max(240, min(h, 1080)) &^ 1
 	fps = max(5, min(fps, 30))
+	if limit := s.cfg.WebRTCMaxFPS; limit >= 5 {
+		fps = min(fps, limit)
+	}
 	bitrate = max(200, min(bitrate, 4000))
 	return composable.SlotVideoOptions{
 		Width:          w,

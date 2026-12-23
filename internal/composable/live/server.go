@@ -22,6 +22,7 @@ type ServerConfig struct {
 	Port            int
 	RFBEnabled      bool
 	WebRTCEnabled   bool
+	WebRTCMaxFPS    int
 	AllowedOrigins  []string
 	TicketTTL       time.Duration
 	ControlLeaseTTL time.Duration

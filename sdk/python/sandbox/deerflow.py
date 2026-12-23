@@ -28,12 +28,15 @@ import posixpath
 import re
 import shlex
 import stat
+import sys
 import tempfile
 import threading
 import time
 import unicodedata
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -209,6 +212,8 @@ from .client import (
     CodeContextDeleteResult,
     ComposableCapability,
     ComposableEnsureResult,
+    ComposableGrant,
+    ComposableGrantRevokeResult,
     ComposableSlot,
     ComposableSlotDetachResult,
     ComposableSnapshot,
@@ -417,6 +422,9 @@ class DeerFlowSandbox(Sandbox):
         self._client = client
         self._backend = backend
         self._ephemeral_warm = bool(ephemeral_warm)
+        self._mutation_lock = threading.RLock()
+        self._inactive = False
+        self._upload_digests: dict[str, bytes] = {}
         if session is not None:
             self._session = session
             self._base_capability = (
@@ -433,6 +441,7 @@ class DeerFlowSandbox(Sandbox):
                 default_capability=cap,
                 generation=workspace_generation,
                 etag=workspace_etag,
+                fence_exec=True,
             )
         else:
             self._base_capability = None
@@ -562,8 +571,35 @@ class DeerFlowSandbox(Sandbox):
 
         return self._format_command_output(res)
 
+    @contextmanager
+    def _mutation(self) -> Iterator[ComposableWorkspaceSession]:
+        with self._mutation_lock:
+            if self._inactive:
+                raise RuntimeError("sandbox is no longer active")
+            yield self._require_composable_session("workspace mutation")
+
+    def list_capabilities(self) -> list[ComposableCapability]:
+        self._require_composable_session("list_capabilities")
+        return self._client.list_capabilities()
+
+    def create_slot_grant(
+        self, capability: str, *, access_mode: str | None = None, auto_attach: bool = False
+    ) -> ComposableGrant:
+        with self._mutation() as session:
+            # Ensure separately so the session sees the resulting workspace generation.
+            if auto_attach:
+                self.ensure_capability(capability, access_mode=access_mode)
+            return self._client.issue_slot_grant(
+                session.workspace_id, capability, access_mode=access_mode, if_match=session.generation
+            )
+
+    def revoke_slot_grant(self, grant_id: str) -> ComposableGrantRevokeResult:
+        self._require_composable_session("revoke_slot_grant")
+        return self._client.revoke_grant(grant_id)
+
     def inspect_workspace(self) -> ComposableWorkspace:
-        return self._require_composable_session("inspect_workspace").inspect()
+        with self._mutation() as session:
+            return session.inspect()
 
     def ensure_capability(
         self,
@@ -571,9 +607,10 @@ class DeerFlowSandbox(Sandbox):
         *,
         access_mode: str | None = None,
     ) -> ComposableEnsureResult:
-        return self._require_composable_session("ensure_capability").ensure_capability(
-            capability, access_mode=access_mode
-        )
+        with self._mutation() as session:
+            return session.ensure_capability(
+                capability, access_mode=access_mode, expected_generation=session.generation
+            )
 
     def attach_capability(
         self,
@@ -581,12 +618,18 @@ class DeerFlowSandbox(Sandbox):
         *,
         access_mode: str | None = None,
     ) -> ComposableSlot:
-        return self._require_composable_session("attach_capability").attach_slot(
-            capability, access_mode=access_mode
-        )
+        with self._mutation() as session:
+            slot = session.attach_slot(
+                capability, access_mode=access_mode, expected_generation=session.generation
+            )
+            session.inspect()
+            return slot
 
     def detach_capability(self, capability: str) -> ComposableSlotDetachResult:
-        return self._require_composable_session("detach_capability").detach_slot(capability)
+        with self._mutation() as session:
+            result = session.detach_slot(capability, expected_generation=session.generation)
+            session.inspect()
+            return result
 
     def create_snapshot(
         self,
@@ -602,7 +645,10 @@ class DeerFlowSandbox(Sandbox):
         return self._require_composable_session("list_snapshots").list_snapshots()
 
     def restore_snapshot(self, snapshot_id: str) -> ComposableSnapshot:
-        return self._require_composable_session("restore_snapshot").restore_snapshot(snapshot_id)
+        with self._mutation() as session:
+            snapshot = session.restore_snapshot(snapshot_id, expected_generation=session.generation)
+            self._upload_digests.clear()
+            return snapshot
 
     def delete_snapshot(self, snapshot_id: str) -> ComposableSnapshotDeleteResult:
         return self._require_composable_session("delete_snapshot").delete_snapshot(snapshot_id)
@@ -797,6 +843,13 @@ class DeerFlowSandbox(Sandbox):
         return matches, output.truncated
 
 
+@dataclass(frozen=True)
+class _ParkedSandbox:
+    sandbox: DeerFlowSandbox
+    parked_at: float
+    expires_at: float
+
+
 class DeerFlowSandboxProvider(SandboxProvider):
     """DeerFlow :class:`SandboxProvider` backed by the shell-echo/sandbox HTTP API.
 
@@ -837,6 +890,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
         adopt_existing_workspace: bool | None = None,
         network_policy_ref: str | None = None,
         sync_thread_data: bool | None = None,
+        idle_park_seconds: float | None = None,
     ) -> None:
         cfg = self._load_sandbox_config()
         resolved_backend = str(
@@ -991,6 +1045,17 @@ class DeerFlowSandboxProvider(SandboxProvider):
             else bool(getattr(cfg, "sync_thread_data", True))
         )
 
+        ttl = idle_park_seconds if idle_park_seconds is not None else getattr(cfg, "idle_park_seconds", None)
+        if ttl is None:
+            ttl = 0
+        if (
+            isinstance(ttl, bool)
+            or not isinstance(ttl, (int, float))
+            or not 0 <= ttl <= sys.float_info.max
+        ):
+            raise ValueError("idle_park_seconds must be a finite non-negative number")
+        self._idle_park_seconds = float(ttl)
+
         self._client = client or SandboxClient(
             endpoint=resolved_endpoint,
             api_token=resolved_token,
@@ -1016,6 +1081,10 @@ class DeerFlowSandboxProvider(SandboxProvider):
         self._replicas = int(resolved_replicas) if resolved_replicas is not None else None
 
         self._lock = threading.Lock()
+        self._changed = threading.Condition(self._lock)
+        self._busy: set[str] = set()
+        self._parked_sandboxes: dict[tuple[str, str], _ParkedSandbox] = {}
+        self._reaper: threading.Thread | None = None
         self._sandboxes: dict[str, DeerFlowSandbox] = {}
         # Keyed by immutable physical instance_id / workspace_id so repeated
         # release failures never overwrite earlier unreleased containers.
@@ -1235,7 +1304,116 @@ class DeerFlowSandboxProvider(SandboxProvider):
                     time.sleep(self._workspace_busy_backoff * (attempt + 1))
         raise RuntimeError("unreachable")  # pragma: no cover
 
+    @contextmanager
+    def _transition(self, sid: str) -> Iterator[None]:
+        # Serialize only this scope. Never hold the registry lock over remote I/O.
+        if not self._idle_park_seconds:
+            yield
+            return
+        with self._changed:
+            self._changed.wait_for(lambda: sid not in self._busy)
+            if self._shutdown_called:
+                raise RuntimeError("DeerFlowSandboxProvider has been shut down")
+            self._busy.add(sid)
+        try:
+            yield
+        finally:
+            self._finish_transition(sid)
+
+    def _finish_transition(self, sid: str) -> None:
+        with self._changed:
+            self._busy.remove(sid)
+            self._changed.notify_all()
+
+    def _evict_locked(self, scope: tuple[str, str]) -> DeerFlowSandbox:
+        sb = self._parked_sandboxes.pop(scope).sandbox
+        self._sync_generation_locked(sb)
+        self._releasing_instances[sb.instance_id] = (sb.id, scope)
+        return sb
+
+    def _destroy_evicted(self, sb: DeerFlowSandbox) -> None:
+        try:
+            self._destroy_instance_singleflight(
+                sb.instance_id, track_as_orphan=False, raise_on_error=True
+            )
+        finally:
+            self._finish_transition(sb.id)
+
+    def _reap(self) -> None:
+        while True:
+            with self._changed:
+                if self._shutdown_called:
+                    return
+                # Dict insertion order is LRU order because every return reinserts.
+                candidate = next(
+                    ((key, item) for key, item in self._parked_sandboxes.items()
+                     if item.sandbox.id not in self._busy), None
+                )
+                if candidate is None:
+                    self._changed.wait()
+                    continue
+                key, item = candidate
+                delay = item.expires_at - time.monotonic()
+                if delay > 0:
+                    self._changed.wait(min(delay, threading.TIMEOUT_MAX))
+                    continue
+                victim = self._evict_locked(key)
+                self._busy.add(victim.id)
+            try:
+                self._destroy_evicted(victim)
+            except Exception:
+                logger.warning("Expired sandbox cleanup failed, retained for shutdown retry")
+
     def acquire(self, thread_id: str | None = None, *, user_id: str | None = None) -> str:
+        if not self._idle_park_seconds:
+            return self._acquire(thread_id, user_id=user_id)
+        sid = (
+            derive_sandbox_scope_token(user_id=user_id or "", thread_id=thread_id)
+            if thread_id else uuid.uuid4().hex
+        )
+        with self._transition(sid):
+            if thread_id:
+                scope = (user_id or "", thread_id)
+                with self._lock:
+                    parked = self._parked_sandboxes.get(scope)
+                    if self._id_to_scope.get(sid, scope) != scope or any(
+                        key != scope and item.sandbox.id == sid
+                        for key, item in self._parked_sandboxes.items()
+                    ):
+                        raise RuntimeError("conflicting sandbox scope token")
+                if parked and self._resume(scope, parked):
+                    return parked.sandbox.id
+            return self._acquire(thread_id, user_id=user_id)
+
+    def _resume(self, scope: tuple[str, str], parked: _ParkedSandbox) -> bool:
+        sb = parked.sandbox
+        healthy = False
+        if time.monotonic() < parked.expires_at:
+            try:
+                healthy = sb._session.exec_raw("true", cwd="/", timeout_seconds=5).exit_code == 0
+            except Exception:
+                pass
+        if not healthy:
+            with self._lock:
+                self._evict_locked(scope)
+            self._destroy_instance_singleflight(
+                sb.instance_id, track_as_orphan=False, raise_on_error=True
+            )
+            return False
+        if self._sync_thread_data:
+            self._restore_thread_files_from_host(sb, thread_id=scope[1], user_id=scope[0], uploads_only=True)
+        with self._lock:
+            if self._shutdown_called:
+                raise RuntimeError("DeerFlowSandboxProvider shut down during acquire")
+            self._parked_sandboxes.pop(scope)
+            self._sync_generation_locked(sb)
+            sb._inactive = False
+            self._sandboxes[sb.id] = sb
+            self._scope_to_id[scope] = sb.id
+            self._id_to_scope[sb.id] = scope
+        return True
+
+    def _acquire(self, thread_id: str | None, *, user_id: str | None) -> str:
         normalized_thread_id = thread_id if (thread_id is not None and thread_id != "") else None
         scope_key = (user_id or "", normalized_thread_id) if normalized_thread_id is not None else None
         # Perform all fallible identity/spec preparation BEFORE taking any capacity
@@ -1247,6 +1425,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
 
         pending: _PendingAcquire | None = None
         while True:
+            victim = None
             with self._lock:
                 if self._shutdown_called:
                     raise RuntimeError("DeerFlowSandboxProvider has been shut down")
@@ -1282,24 +1461,35 @@ class DeerFlowSandboxProvider(SandboxProvider):
                         active = len(self._sandboxes)
                         reserved = self._reserved
                         transitioning = len(self._releasing_instances) + len(self._orphan_instances)
-                        if self._replicas is not None and (active + reserved + transitioning) >= self._replicas:
-                            raise SandboxCapacityExceededError(
-                                f"All {self._replicas} sandbox capacity slots are in use",
-                                active=active,
-                                warm=0,
-                                reserved=reserved,
-                                transitioning=transitioning,
-                                replicas=self._replicas,
-                                retry_after_seconds=30.0,
-                            )
-                        self._reserved += 1
-                        if scope_key is not None:
-                            pending = _PendingAcquire()
-                            self._pending_scopes[scope_key] = pending
-                        break
+                        warm = len(self._parked_sandboxes)
+                        if self._replicas is not None and active + warm + reserved + transitioning >= self._replicas:
+                            for key, item in self._parked_sandboxes.items():
+                                if item.sandbox.id not in self._busy:
+                                    victim = self._evict_locked(key)
+                                    self._busy.add(victim.id)
+                                    break
+                            if victim is None:
+                                raise SandboxCapacityExceededError(
+                                    f"All {self._replicas} sandbox capacity slots are in use",
+                                    active=active,
+                                    warm=warm,
+                                    reserved=reserved,
+                                    transitioning=transitioning,
+                                    replicas=self._replicas,
+                                    retry_after_seconds=30.0,
+                                )
+                        else:
+                            self._reserved += 1
+                            if scope_key is not None:
+                                pending = _PendingAcquire()
+                                self._pending_scopes[scope_key] = pending
+                            break
                 else:
                     waiter_destroy = None
 
+            if victim is not None:
+                self._destroy_evicted(victim)
+                continue
             if waiter_destroy is not None:
                 waiter_destroy.wait()
                 continue
@@ -1461,6 +1651,17 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 except SandboxError as exc:
                     if exc.status == 404:
                         removed_confirmed = True
+                    elif exc.status == 409 and expected_gen and self._idle_park_seconds:
+                        # The same deterministic ID may now belong to another process.
+                        # Never retry destruction against its replacement generation.
+                        try:
+                            current = self._client.inspect_workspace(instance_id)
+                            removed_confirmed = current.generation > expected_gen
+                        except SandboxError as check:
+                            removed_confirmed = check.status == 404
+                        except Exception:
+                            pass
+                        remove_err = exc
                     else:
                         remove_err = exc
                 except Exception as exc:
@@ -1485,7 +1686,8 @@ class DeerFlowSandboxProvider(SandboxProvider):
                     remove_err = exc
         finally:
             # Only release physical capacity tracking once removal is explicitly
-            # confirmed (HTTP 2xx or 404). BaseException interruptions (such as
+            # confirmed (2xx, 404, or a verified replacement generation).
+            # BaseException interruptions (such as
             # KeyboardInterrupt or SystemExit) leave removed_confirmed=False so
             # physical instances/workspaces are never silently dropped from capacity accounting.
             with self._lock:
@@ -1553,6 +1755,25 @@ class DeerFlowSandboxProvider(SandboxProvider):
         self._require_composable_provider("list_capabilities")
         return self._client.list_capabilities()
 
+    def create_slot_grant(
+        self, sandbox_id: str, capability: str, *, access_mode: str | None = None,
+        auto_attach: bool = False,
+    ) -> ComposableGrant:
+        sb = self._require_active_composable_sandbox(sandbox_id, "create_slot_grant")
+        try:
+            return sb.create_slot_grant(capability, access_mode=access_mode, auto_attach=auto_attach)
+        finally:
+            self._refresh_generation(sb)
+
+    def revoke_slot_grant(self, grant_id: str) -> ComposableGrantRevokeResult:
+        self._require_composable_provider("revoke_slot_grant")
+        return self._client.revoke_grant(grant_id)
+
+    def _refresh_generation(self, sb: DeerFlowSandbox) -> None:
+        with self._lock:
+            if self._sandboxes.get(sb.id) is sb:
+                self._sync_generation_locked(sb)
+
     def _sync_generation_locked(self, sb: DeerFlowSandbox) -> None:
         if self._backend == "composable":
             gen = sb.workspace_generation
@@ -1569,8 +1790,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
         """Idempotently attach or reuse a capability slot on an active composable sandbox."""
         sb = self._require_active_composable_sandbox(sandbox_id, "ensure_capability")
         res = sb.ensure_capability(capability, access_mode=access_mode)
-        with self._lock:
-            self._sync_generation_locked(sb)
+        self._refresh_generation(sb)
         return res
 
     def detach_capability(
@@ -1578,7 +1798,9 @@ class DeerFlowSandboxProvider(SandboxProvider):
     ) -> ComposableSlotDetachResult:
         """Detach and destroy a single capability slot on an active composable sandbox."""
         sb = self._require_active_composable_sandbox(sandbox_id, "detach_capability")
-        return sb.detach_capability(capability)
+        result = sb.detach_capability(capability)
+        self._refresh_generation(sb)
+        return result
 
     def create_snapshot(
         self,
@@ -1605,8 +1827,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
         """Restore a same-tenant snapshot into an active composable sandbox."""
         sb = self._require_active_composable_sandbox(sandbox_id, "restore_snapshot")
         res = sb.restore_snapshot(snapshot_id)
-        with self._lock:
-            self._sync_generation_locked(sb)
+        self._refresh_generation(sb)
         return res
 
     def delete_snapshot(self, snapshot_id: str) -> ComposableSnapshotDeleteResult:
@@ -1685,13 +1906,19 @@ class DeerFlowSandboxProvider(SandboxProvider):
                     logger.warning("Could not read host file %s for sandbox restore: %s", fpath, exc)
                     continue
                 remote_path = posixpath.join(remote_root, *parts)
-                sb.update_file(remote_path, data)
+                if self._idle_park_seconds and remote_root == f"{VIRTUAL_PATH_PREFIX.rstrip('/')}/uploads":
+                    digest = hashlib.sha256(data).digest()
+                    if sb._upload_digests.get(remote_path) != digest:
+                        sb.update_file(remote_path, data)
+                        sb._upload_digests[remote_path] = digest
+                else:
+                    sb.update_file(remote_path, data)
                 file_count += 1
                 total_bytes += len(data)
         return file_count, total_bytes
 
     def _restore_thread_files_from_host(
-        self, sb: DeerFlowSandbox, *, thread_id: str, user_id: str
+        self, sb: DeerFlowSandbox, *, thread_id: str, user_id: str, uploads_only: bool = False
     ) -> None:
         paths = _get_deerflow_paths()
         if paths is None:
@@ -1705,7 +1932,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
             ("sandbox_work_dir", f"{base_prefix}/workspace", _WORKSPACE_SYNC_IGNORED_DIRS),
             ("sandbox_outputs_dir", f"{base_prefix}/outputs", frozenset()),
         )
-        for method_name, remote_root, ignore_dirs in mappings:
+        for method_name, remote_root, ignore_dirs in (mappings[:1] if uploads_only else mappings):
             host_dir = _resolve_host_thread_dir(paths, method_name, thread_id, user_id)
             if host_dir is None:
                 continue
@@ -1852,30 +2079,44 @@ class DeerFlowSandboxProvider(SandboxProvider):
     def delete_thread_upload(
         self, thread_id: str, filename: str, *, user_id: str | None = None
     ) -> None:
-        """Remove a deleted upload file from the active sandbox for this scope, if any."""
+        """Remove a deleted upload file from the active or parked sandbox for this scope, if any."""
         if not filename or "/" in filename or "\\" in filename or "\x00" in filename or filename in (".", ".."):
             raise ValueError(f"Invalid upload filename: {filename!r}")
         scope_key = (user_id or "", thread_id)
-        with self._lock:
-            sid = self._scope_to_id.get(scope_key)
-            sb = self._sandboxes.get(sid) if sid is not None else None
-        if sb is None:
-            return
-        remote_path = f"{VIRTUAL_PATH_PREFIX.rstrip('/')}/uploads/{filename}"
-        res = sb._session.exec_raw(f"rm -f -- {shlex.quote(remote_path)}", cwd="/", timeout_seconds=15)
-        if res.exit_code != 0:
-            raise OSError(
-                f"failed to delete upload {filename!r} from sandbox {sb.id}: {res.stderr.strip() or f'exit {res.exit_code}'}"
-            )
+        sid = derive_sandbox_scope_token(user_id=scope_key[0], thread_id=thread_id)
+        with self._transition(sid):
+            with self._lock:
+                parked = self._parked_sandboxes.get(scope_key)
+                sb = parked.sandbox if parked else self._sandboxes.get(self._scope_to_id.get(scope_key, ""))
+            if sb is None:
+                return
+            remote_path = f"{VIRTUAL_PATH_PREFIX.rstrip('/')}/uploads/{filename}"
+            sb._upload_digests.pop(remote_path, None)
+            try:
+                res = sb._session.exec_raw(f"rm -f -- {shlex.quote(remote_path)}", cwd="/", timeout_seconds=15)
+                if res.exit_code != 0:
+                    raise OSError("failed to delete sandbox upload")
+            except BaseException:
+                if parked:
+                    with self._lock:
+                        self._evict_locked(scope_key)
+                    self._destroy_instance_singleflight(
+                        sb.instance_id, track_as_orphan=False, raise_on_error=True
+                    )
+                raise
 
     def delete_thread_storage(
         self, thread_id: str, *, user_id: str | None = None
     ) -> None:
-        """Destroy any active sandbox for a deleted thread without mirroring files back."""
-        scope_key = (user_id or "", thread_id)
-        with self._lock:
-            sid = self._scope_to_id.get(scope_key)
-        if sid is not None:
+        """Destroy the scope without mirroring or taking another snapshot."""
+        scope = (user_id or "", thread_id)
+        sid = derive_sandbox_scope_token(user_id=scope[0], thread_id=thread_id)
+        with self._transition(sid):
+            with self._lock:
+                if scope in self._parked_sandboxes:
+                    self._evict_locked(scope)
+                if self._scope_to_id.get(scope) != sid and (sid, scope) not in self._releasing_instances.values():
+                    return
             self._release_internal(sid, sync_to_host=False)
 
     def sync_agent_skills(
@@ -1924,7 +2165,8 @@ class DeerFlowSandboxProvider(SandboxProvider):
             )
 
     def release(self, sandbox_id: str) -> None:
-        self._release_internal(sandbox_id, sync_to_host=True)
+        with self._transition(sandbox_id):
+            self._release_internal(sandbox_id, sync_to_host=True)
 
     def _release_internal(self, sandbox_id: str, *, sync_to_host: bool) -> None:
         targets: list[str] = []
@@ -1943,6 +2185,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
                     sync_target = (sb, scope)
                 if (
                     self._backend == "composable"
+                    and sync_to_host
                     and self._auto_snapshot_on_release
                     and not sb._ephemeral_warm
                 ):
@@ -1953,6 +2196,10 @@ class DeerFlowSandboxProvider(SandboxProvider):
                     for iid, (sid, _sc) in self._releasing_instances.items()
                     if sid == sandbox_id
                 )
+
+        if sb is not None:
+            with sb._mutation_lock:
+                sb._inactive = True
 
         if sync_target is not None:
             sb_sync, (uid_sync, tid_sync) = sync_target
@@ -1982,6 +2229,23 @@ class DeerFlowSandboxProvider(SandboxProvider):
                     exc,
                 )
 
+        if sb is not None:
+            with self._changed:
+                self._sync_generation_locked(sb)
+                if (
+                    sync_to_host and scope and self._use_workspace_volume
+                    and self._idle_park_seconds and not self._shutdown_called
+                ):
+                    if self._reaper is None:
+                        reaper = threading.Thread(target=self._reap, name="deerflow-park", daemon=True)
+                        reaper.start()
+                        self._reaper = reaper
+                    now = time.monotonic()
+                    self._parked_sandboxes[scope] = _ParkedSandbox(sb, now, now + self._idle_park_seconds)
+                    self._releasing_instances.pop(sb.instance_id)
+                    self._changed.notify_all()
+                    return
+
         first_err: Exception | None = None
         for iid in targets:
             try:
@@ -2000,6 +2264,11 @@ class DeerFlowSandboxProvider(SandboxProvider):
     def shutdown(self) -> None:
         with self._lock:
             self._shutdown_called = True
+            self._changed.notify_all()
+            self._changed.wait_for(lambda: not self._busy)
+            for scope in list(self._parked_sandboxes):
+                self._evict_locked(scope)
+            active = list(self._sandboxes.values())
             # Atomically move all active sandboxes into _releasing_instances so
             # every physical instance/workspace — including ones concurrently
             # grabbed by another thread's release() — goes through the unified
@@ -2013,6 +2282,13 @@ class DeerFlowSandboxProvider(SandboxProvider):
                 self._releasing_instances[sb.instance_id] = (sid, scope)
             releasing_iids = list(self._releasing_instances.keys())
             orphans = list(self._orphan_instances)
+        if self._reaper is not None:
+            self._reaper.join()
+        for sb in active:
+            with sb._mutation_lock, self._lock:
+                sb._inactive = True
+                if sb.instance_id in self._releasing_instances:
+                    self._sync_generation_locked(sb)
         failed = 0
         for iid in releasing_iids:
             if not self._destroy_instance_singleflight(iid, track_as_orphan=False, wait_inflight=True):

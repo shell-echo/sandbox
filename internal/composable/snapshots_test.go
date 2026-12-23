@@ -258,4 +258,24 @@ func TestWorkspaceSnapshotsRollbackCloneTenantIsolationAndTamperDetection(t *tes
 	if len(leftoverTmps) != 0 {
 		t.Fatalf("expected zero leftover temp files after byte quota rejection, got %v", leftoverTmps)
 	}
+
+	// 9. A stale handle from a restored workspace must not match its replacement.
+	if err := wsMgr.DetachSessionMember(ctx, wsA2.SessionID, "slot-a2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.DestroyWorkspaceForTenant(ctx, "tenant-a", "ws-clone", wsA2.Generation); err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := mgr.CreateWorkspace(ctx, composable.WorkspaceSpec{
+		ID: "ws-clone", TenantID: "tenant-a", Capabilities: []composable.Capability{composable.CapabilityCoding},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replacement.Generation <= wsA2.Generation {
+		t.Fatalf("recreated generation %d must exceed restored generation %d", replacement.Generation, wsA2.Generation)
+	}
+	if err := mgr.DestroyWorkspaceForTenant(ctx, "tenant-a", "ws-clone", wsA2.Generation); !errors.Is(err, composable.ErrStaleGeneration) {
+		t.Fatalf("stale destroy after recreation returned %v", err)
+	}
 }

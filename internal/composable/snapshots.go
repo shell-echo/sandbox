@@ -848,12 +848,14 @@ func (m *Manager) RestoreSnapshotWithOptions(
 	oldGen := ws.Generation
 	newGen := oldGen + 1
 	wsKey := WorkspaceStoreKey(tenantID, workspaceID)
-	if err := m.store.Transact(context.WithoutCancel(ctx), func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+	if err := m.store.Transact(context.WithoutCancel(ctx), func(wss map[string]*PersistedWorkspace, nextGen map[string]uint64) error {
 		cur, exists := wss[wsKey]
 		if !exists || cur.Generation != oldGen {
 			return ErrStaleGeneration
 		}
 		cur.Generation = newGen
+		// Keep same-ID recreation fenced even before the next store reload.
+		nextGen[wsKey] = max(nextGen[wsKey], newGen)
 		now := m.clock().UTC()
 		cur.UpdatedAt = now
 		for _, slot := range cur.Slots {

@@ -385,6 +385,10 @@ class TestPythonComposableSDK(unittest.TestCase):
         revoked = self.client.revoke_grant(grant.grant_id)
         self.assertEqual(revoked, ComposableGrantRevokeResult(grant_id=grant.grant_id, revoked=True))
 
+        fenced = self.client.issue_slot_grant("ws-alpha", "vscode", if_match=ws.generation)
+        self.assertEqual(_ComposableMockHandler.last_requests[-1]["if_match"], '"1"')
+        self.assertTrue(self.client.revoke_grant(fenced.grant_id).revoked)
+
         # Detach slot with query expected_generation + int if_match.
         detached = self.client.detach_slot("ws-alpha", "vscode", expected_generation=1, if_match=1)
         self.assertEqual(detached, ComposableSlotDetachResult(workspace_id="ws-alpha", capability="vscode"))

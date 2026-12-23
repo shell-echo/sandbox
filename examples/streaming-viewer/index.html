@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SandboxViewer — WebRTC Live Player, Terminal &amp; .webm Recording Demo</title>
+  <title>SandboxViewer — RFB &amp; WebRTC Live Player, Terminal &amp; .webm Recording Demo</title>
   <style>
     /* Authentic shadcn/ui Zinc Neutral Design System (Light default + True Neutral Dark) */
     :root {
@@ -135,8 +135,8 @@
 
     /* Content Container */
     .wrap { max-width: 1200px; margin: 0 auto; padding: 20px 20px 36px; display: grid; gap: 16px; }
-    .grid { display: grid; grid-template-columns: 380px 1fr; gap: 16px; align-items: start; }
-    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } .brand-sub { display: none; } }
+    .grid { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 16px; align-items: start; }
+    @media (max-width: 960px) { .grid { grid-template-columns: minmax(0, 1fr); } .brand-sub { display: none; } }
 
     /* shadcn Card */
     .card {
@@ -214,6 +214,10 @@
     .video-shell.desktop-control,
     .video-shell.desktop-control video { cursor: none !important; }
     .video-shell:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring-soft); }
+    [hidden] { display: none !important; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .video-shell:has(sandbox-viewer:not([hidden])) { aspect-ratio: 16/9; }
+    sandbox-viewer { position: absolute; inset: 0; min-width: 0; min-height: 0; font-family: var(--font-sans); }
     video {
       width: 100%; aspect-ratio: 16/9; background: #09090b;
       object-fit: contain;
@@ -262,7 +266,7 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 9h6v6H9z"/></svg>
       </div>
       <h1>SandboxViewer</h1>
-      <span class="brand-sub">Zero-dependency <code>@shell-echo/sandbox-sdk</code> WebRTC Live · Terminal WS · <code>.webm</code> Recording</span>
+      <span class="brand-sub">Native RFB · WebRTC · Terminal WS · <code>.webm</code> Recording</span>
     </div>
     <div class="topbar-right">
       <span class="badge" id="state-badge">state: idle</span>
@@ -277,11 +281,24 @@
       <section class="card">
         <div class="card-hdr">
           <div>
-            <h2 class="card-title">Connection Grant &amp; Recording</h2>
-            <p class="card-desc">Paste a one-time Gateway Grant JSON or load a sample profile.</p>
+            <h2 class="card-title">Native RFB · Recommended</h2>
+            <p class="card-desc">Low CPU default for production and concurrent viewers.</p>
           </div>
         </div>
         <div class="card-body">
+          <div class="field">
+            <label for="workspace">Workspace ID · full slot</label>
+            <input id="workspace" placeholder="Workspace ID" autocomplete="off" />
+            <label for="bearer">Local API token</label>
+            <input type="password" id="bearer" autocomplete="off" placeholder="Bearer token for this session" />
+          </div>
+          <div class="row">
+            <button class="primary" id="watch">Watch via RFB</button>
+            <button id="switch-mode" disabled>Take control</button>
+            <button id="stop-rfb" disabled>Stop</button>
+          </div>
+          <hr class="separator" />
+          <h2 class="card-title">WebRTC &amp; terminal</h2>
           <div class="field">
             <label for="grant-json">Connection Grant JSON</label>
             <textarea id="grant-json" spellcheck="false"></textarea>
@@ -314,7 +331,7 @@
           <div class="card-hdr">
             <div>
               <h2 class="card-title">Live Viewport &amp; Interactive Control</h2>
-              <p class="card-desc">WebRTC VP8 playback with mouse/wheel/keyboard/UTF-8 takeover, interactive PTY WebSocket, and 403/1008 fencing telemetry.</p>
+              <p class="card-desc">Switch between view and control on the same RFB connection.</p>
             </div>
           </div>
           <div class="card-body">
@@ -327,6 +344,7 @@
             </div>
 
             <div class="video-shell" id="video-shell">
+              <sandbox-viewer id="rfb" hidden></sandbox-viewer>
               <video id="live-video" tabindex="0" playsinline muted></video>
             </div>
 
@@ -367,8 +385,11 @@
       PROTOCOL_DESKTOP,
       PROTOCOL_TERMINAL,
       SandboxViewer,
-    } from "./sdk/index.js";
+    } from "./sdk/viewer.js";
 
+    import { defineSandboxViewer } from "./viewer/index.js";
+    defineSandboxViewer();
+    const rfb = document.getElementById("rfb");
     const stateBadge = document.getElementById("state-badge");
     const grantInput = document.getElementById("grant-json");
     const videoShell = document.getElementById("video-shell");
@@ -390,6 +411,7 @@
     function applyTheme(theme) {
       const next = theme === "dark" ? "dark" : "light";
       document.documentElement.setAttribute("data-theme", next);
+      rfb.theme = next;
       if (themeIcon) {
         themeIcon.innerHTML = next === "dark"
           ? '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'
@@ -622,6 +644,109 @@
       });
     });
 
+    const watch = document.getElementById("watch");
+    const toggle = document.getElementById("switch-mode");
+    const stop = document.getElementById("stop-rfb");
+    const bearer = document.getElementById("bearer");
+    let connectionId = "";
+    let attempt = 0;
+    let opening = false;
+    let leaseTimer;
+    rfb.addEventListener("sandbox-metrics", ({detail}) => {
+      if (stop.disabled || !detail.resolution) return;
+      const {width, height} = detail.resolution;
+      metaSource.textContent = width + "×" + height;
+      metaVideo.textContent = "RFB";
+    });
+
+    async function postLive(path) {
+      const response = await fetch(path, {
+        method: "POST", redirect: "error", cache: "no-store",
+        headers: { Authorization: "Bearer " + bearer.value.trim() },
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const body = await response.json();
+      return body.data ?? body;
+    }
+
+    function stopRfb() {
+      if (stop.disabled) return;
+      clearTimeout(leaseTimer);
+      ++attempt;
+      connectionId = "";
+      stop.disabled = toggle.disabled = true;
+      watch.disabled = false;
+      opening = false;
+      rfb.disconnect();
+      rfb.hidden = true;
+      videoEl.hidden = false;
+      resetMeta();
+      setBadge("disconnected");
+    }
+
+    function showMode(mode) {
+      rfb.readOnly = mode !== "control";
+      metaAccess.textContent = mode;
+      toggle.textContent = rfb.readOnly ? "Take control" : "Return to view";
+    }
+
+    rfb.addEventListener("sandbox-state", ({detail: {state}}) => {
+      if (stop.disabled) return;
+      // connect() tears down the previous driver before opening a fresh one.
+      if (opening && state === "disconnected") return;
+      opening = false;
+      if (state === "connected") toggle.disabled = false;
+      if (["failed", "revoked", "disconnected"].includes(state)) stopRfb();
+      setBadge(state);
+    });
+    stop.onclick = stopRfb;
+    watch.onclick = async () => {
+      const workspace = document.getElementById("workspace").value.trim();
+      if (!/^[A-Za-z0-9_-]+$/.test(workspace) || !bearer.value.trim()) {
+        return log("Enter a workspace ID and local API token.");
+      }
+      document.getElementById("btn-disconnect").click();
+      videoEl.pause();
+      videoEl.hidden = watch.disabled = true;
+      rfb.hidden = stop.disabled = false;
+      const current = ++attempt;
+      setBadge("connecting");
+      try {
+        const grant = await postLive("/composable/workspaces/" + workspace + "/slots/full/connections");
+        if (current !== attempt) return;
+        connectionId = grant.connection_id;
+        showMode("view");
+        opening = true;
+        await rfb.connect(grant);
+      } catch {
+        if (current !== attempt) return;
+        stopRfb();
+        setBadge("failed");
+        log("RFB unavailable. Check the slot, token and allowed origin.");
+      }
+    };
+    toggle.onclick = async () => {
+      const current = attempt;
+      const mode = rfb.readOnly ? "control" : "view";
+      toggle.disabled = true;
+      try {
+        const result = await postLive("/composable/connections/" + encodeURIComponent(connectionId) + "/mode/" + mode);
+        if (current !== attempt) return;
+        if (result.connection_id !== connectionId || result.access_mode !== mode) throw new Error();
+        clearTimeout(leaseTimer);
+        showMode(result.access_mode);
+        if (mode === "control") {
+          const remaining = Date.parse(result.control_lease_expires_at) - Date.now();
+          leaseTimer = setTimeout(() => showMode("view"), Math.max(0, remaining));
+        }
+        toggle.disabled = false;
+      } catch {
+        if (current !== attempt) return;
+        stopRfb();
+        log("Mode switch failed. Reconnect to resume viewing.");
+      }
+    };
+
     function loadSample(profile) {
       const samples = {
         [PROTOCOL_DESKTOP]: {
@@ -655,6 +780,7 @@
     document.getElementById("btn-sample-terminal").addEventListener("click", () => loadSample(PROTOCOL_TERMINAL));
 
     document.getElementById("btn-connect").addEventListener("click", async () => {
+      stopRfb();
       if (activeViewer) {
         activeViewer.disconnect();
         activeViewer = null;
@@ -664,6 +790,7 @@
       videoEl.controls = false;
       try {
         const grant = JSON.parse(grantInput.value);
+        grantInput.value = "";
         activeViewer = SandboxViewer.fromGrant(grant, {
           videoElement: videoEl,
           terminalElement: termEl,
@@ -698,11 +825,12 @@
           (activeSession.coordinateSpace ? ` coord=${activeSession.coordinateSpace}` : "")
         );
       } catch (err) {
-        log(`Connect error: ${err instanceof Error ? err.message : String(err)}`);
+        log("Connect failed. Check the grant and gateway.");
       }
     });
 
     document.getElementById("btn-resync").addEventListener("click", () => {
+      if (!rfb.hidden) return rfb.requestResync();
       if (!activeViewer) return log("No active viewer");
       try {
         const seq = activeViewer.requestResync();
@@ -713,6 +841,7 @@
     });
 
     document.getElementById("btn-disconnect").addEventListener("click", () => {
+      if (!rfb.hidden) return stopRfb();
       if (!activeViewer) return;
       activeViewer.disconnect();
       activeViewer = null;
@@ -722,6 +851,7 @@
     });
 
     const sendUtf8Text = () => {
+      if (!rfb.hidden && !rfb.readOnly) { rfb.sendText(utf8Input.value); utf8Input.value = ""; return; }
       if (!isInteractiveVideoActive()) return log("Connect a desktop/browser control grant first");
       const text = utf8Input.value;
       if (!text) return;
@@ -754,6 +884,7 @@
     document.getElementById("btn-attach-rec").addEventListener("click", () => {
       const rawUrl = recUrlInput.value.trim();
       if (!rawUrl) return log("Enter a .webm recording URL first");
+      stopRfb();
       videoEl.controls = true;
       SandboxViewer.attachRecording(videoEl, rawUrl);
       log(`Attached zero-transcode recording: ${rawUrl}`);

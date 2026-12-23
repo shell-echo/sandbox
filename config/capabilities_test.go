@@ -492,3 +492,14 @@ mystery = true
 		})
 	}
 }
+
+func TestComposableLiveWebRTCMaxFPS(t *testing.T) {
+	cfg := defaultComposableConfig()
+	for _, fps := range []int{-1, 0, 4, 5, 15, 30, 31} {
+		cfg.Live.WebRTCMaxFPS = fps
+		valid := fps == 0 || (fps >= 5 && fps <= 30)
+		if err := cfg.Validate(); (err == nil) != valid {
+			t.Errorf("webrtc_max_fps=%d validation error %v", fps, err)
+		}
+	}
+}

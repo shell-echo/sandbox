@@ -511,6 +511,7 @@ func startBrowserVP8Encoder(
 	ffmpegArgs := []string{
 		"-hide_banner",
 		"-loglevel", "error",
+		"-filter_threads", "1",
 		"-f", "image2pipe",
 		"-vcodec", "mjpeg",
 		"-framerate", strconv.Itoa(opts.MaxFPS),
@@ -518,6 +519,7 @@ func startBrowserVP8Encoder(
 		"-vf", fmt.Sprintf("scale=w=%d:h=%d:force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2", opts.Width, opts.Height),
 		"-pix_fmt", "yuv420p",
 		"-c:v", "libvpx",
+		"-threads", "2",
 		"-deadline", "realtime",
 		"-cpu-used", "8",
 		"-error-resilient", "1",

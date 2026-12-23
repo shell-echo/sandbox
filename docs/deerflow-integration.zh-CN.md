@@ -4,6 +4,108 @@
 
 `sandbox` 可直接作为 **[DeerFlow](https://github.com/bytedance/deer-flow)** 的零信任容器沙箱后端使用，**无需修改 DeerFlow 源码**。DeerFlow 的 `SandboxConfig` 支持通过 `sandbox.use` 动态加载自定义 `SandboxProvider`，本项目 Python SDK（`sandbox-sdk`）已内置开箱即用的适配器 `sandbox.deerflow:DeerFlowSandboxProvider`。
 
+## DeerFlow 2.3 推荐配置
+
+将 [full 示例](../examples/deerflow/deerflow-full.yaml) 合入 DeerFlow 配置顶层，在 harness 环境中安装本仓库 Python SDK。同一用户和线程应路由到同一个 Provider 进程，无需修改 DeerFlow 内核。
+
+```yaml
+sandbox:
+  use: sandbox.deerflow:DeerFlowSandboxProvider
+  backend: composable
+  endpoint: http://127.0.0.1:8080
+  api_token: $SANDBOX_TOKEN
+  base_capability: full
+  network_policy_ref: public-web
+  idle_park_seconds: 120
+  sync_thread_data: true
+  use_workspace_volume: true
+  volume_key_version: v2
+  replicas: 4
+  request_timeout: 150
+  bash_command_timeout: 120
+
+lead_prompt_overlay:
+  append: |
+    For browser tasks, use the existing visible Chromium via CDP at
+    http://127.0.0.1:9222 inside the sandbox. Reuse the visible tab so
+    the user can watch and take over. Do not launch a headless browser,
+    close the browser, or expose the debugging port.
+    Save deliverables under /mnt/user-data/outputs.
+```
+
+使用 [sandbox-full.toml](../examples/deerflow/sandbox-full.toml)，按[凭据格式示例](../examples/deerflow/sandbox-composable-config.toml)准备权限为 0600 的文件，配置凭据和可写状态目录，检查专用出口网络与网段冲突。控制面仅绑定回环地址。Local Composable 在 `application.mode = "production"` 下会拒绝启动，部署应用需在外层实现鉴权与 TLS，管理令牌只留在可信后端。仅允许可信代码与可通过回环 CDP 操作的浏览器共用槽位。
+
+```bash
+docker build -t sandbox/coding-dev:local profiles/coding-dev/image
+docker build -t sandbox/full:local profiles/full
+docker build -t sandbox/egress-gateway:local -f profiles/egress-gateway/Dockerfile .
+docker build -t sandbox/vscode:local profiles/vscode/image
+docker build -t sandbox/jupyter:local profiles/jupyter/image
+docker network inspect sandbox-uplink >/dev/null || docker network create sandbox-uplink
+./sandbox serve --config examples/deerflow/sandbox-full.toml
+```
+
+**回合生命周期。** `idle_park_seconds` 默认 0，接受有限非负数，建议从 60–300 秒起步。持久线程在 release 时先将 outputs 和 workspace 回写宿主机，停泊期间浏览器、后台进程和受控出口仍运行，持续占用 `replicas`。同一用户和线程再次获取时探活并同步新增或修改的 uploads。超时、容量不足（先淘汰最久未使用者）、删除线程和关闭 Provider 都会销毁停泊资源。匿名或非持久会话立即释放。自动快照在支持的存储上每次 release 尝试一次，删除线程跳过回写和快照。宿主机是上传文件的来源，删除文件时需同步调用删除钩子。回写沿用 SDK 的大小和时间限制。
+
+**按需工具。** full 内置 Pillow、Matplotlib、pandas、openpyxl 和 pypdf。VS Code 与 Jupyter 需要原生 Linux，控制面和本地 Docker 守护进程须共用内核以验证 UDS 对端。Docker Desktop 上省略最后四个配置表和两个 Web 镜像构建步骤。将以下字段合入完整配置的同名表，三个槽位共存时工作区内存配额至少为 6 GiB。
+
+```toml
+[composable]
+enabled = true
+slot_idle_ttl_seconds = 600
+slot_idle_protected_capabilities = ["full"]
+
+[composable.uds]
+socket_root = "/run/sandbox-uds"
+
+[composable.gateway]
+enabled = true
+host = "127.0.0.1"
+port = 8085
+base_domain = "localhost"
+grant_ttl_seconds = 60
+session_ttl_seconds = 3600
+
+[capabilities.vscode]
+enabled = true
+image = "sandbox/vscode:local"
+workspace_mount_mode = "rw"
+supported_access_modes = ["view", "control"]
+default_access_mode = "control"
+warm_min_ready = 0
+warm_max_idle = 0
+
+[capabilities.jupyter]
+enabled = true
+image = "sandbox/jupyter:local"
+workspace_mount_mode = "rw"
+supported_access_modes = ["view", "control"]
+default_access_mode = "control"
+warm_min_ready = 0
+warm_max_idle = 0
+```
+
+上层控制台应先校验用户归属，再传入活跃 Provider 和沙箱 ID。`list_capabilities()` 查询可用能力，`provider.get(sandbox_id).inspect_workspace().slots` 查询已挂载槽位。示例回调需持续到工具使用结束。校验兑换地址与签发的 Origin 一致，从该 Origin 向兑换地址 POST JSON `{"grant": token}`，使用绑定该主机的 HttpOnly Cookie。令牌不得进入日志或 URL。
+
+```python
+def open_tool(provider, sandbox_id, capability, show_in_browser):
+    if capability not in {"vscode", "jupyter"}:
+        raise ValueError("unsupported tool")
+    provider.ensure_capability(sandbox_id, capability)
+    try:
+        grant = provider.create_slot_grant(sandbox_id, capability, access_mode="control")
+        try:
+            show_in_browser(grant.origin, grant.redeem_url, grant.grant_token)
+        finally:
+            provider.revoke_slot_grant(grant.grant_id)
+    finally:
+        provider.detach_capability(sandbox_id, capability)
+```
+
+沙箱对象和 Provider 都提供 Grant 方法。设置 `auto_attach=True` 会先按当前代次确保挂载。两个工具与 full 共用同一份 `/mnt/user-data`。进入停泊前也应撤销 Grant。要验证自动回收，可省略显式 detach。服务跳过被占用或网关仍活跃的槽位。120 秒停泊到期时会整体销毁工作区，早于 600 秒工具超时。要观察单独回收，应让工作区继续处于活跃状态。
+
+**观看。** 生产和多并发场景优先使用[原生 RFB](../examples/streaming-viewer/README.zh-CN.md)。需要视频轨道时选 WebRTC。旁路 VP8 WebM 录屏独立编码，使用 RFB 时也有额外 CPU 成本。参见 [Docker 验收报告](deerflow-full-validation.zh-CN.md)。
+
 ---
 
 ## 架构与能力映射
@@ -116,11 +218,11 @@ sandbox:
 | :--- | :--- | :--- |
 | `use` | — | 设为 `sandbox.deerflow:DeerFlowSandboxProvider`（或别名 `sandbox.deerflow:ShellEchoSandboxProvider`）。 |
 | `backend` | `instances` | 后端模式：`instances`（原有 `/instances` API，默认 100% 向后兼容）或 `composable`（接入 `/composable/workspaces`）。 |
-| `base_capability` | `coding-dev` | 仅 `backend: composable` 生效；默认基础执行能力槽位（推荐轻量 `coding-dev`）。 |
+| `base_capability` | `coding-dev` | 仅 `backend: composable` 生效；默认基础执行能力槽位（可见浏览器任务推荐 `full`）。 |
 | `initial_capabilities` | `[]` | 仅 `backend: composable` 生效；创建工作区时随底座一并挂载的额外能力列表。 |
 | `warm_capability` | 空 | 仅 `backend: composable` 生效；服务端配置了 WarmPool 的无状态能力 ID（如 `coding-dev-warm`），用于毫秒级领取。 |
 | `prefer_warm_for_ephemeral` | `true` | 仅 `backend: composable` 生效；当 `use_workspace_volume=false` 或匿名会话（无 `thread_id`）且配置了 `warm_capability` 时自动路由到预热池。 |
-| `auto_snapshot_on_release` | `false` | 仅 `backend: composable` 生效；在 `release()` 销毁持久工作区前尽力创建一条校验快照（失败仅记告警，不阻塞容器清理）。 |
+| `auto_snapshot_on_release` | `false` | 仅 `backend: composable` 生效；在 `release()` 停泊或销毁工作区前尽力创建一条校验快照（失败仅记告警，不阻塞容器清理）。 |
 | `adopt_existing_workspace` | `false` | 仅 `backend: composable` 生效；默认 fail-closed（多进程共享租户时不抢占其他存活进程持有的工作区）；仅在单主进程部署需要崩溃重启后接管残留持久工作区时显式开启。 |
 | `network_policy_ref` | 空 | 仅 `backend: composable` 生效；可选引用服务端预定义的 `[composable.network_policies.<ref>]` 受控出口策略（需启用 `[composable.egress_gateway]`，ADR 0056）。配置后 `sandbox_network_mode()` 返回 `"restricted"`；默认未配置时保持 `"isolated"`（`NetworkMode=none`）。 |
 | `endpoint` | `$SANDBOX_URL` 或 `http://127.0.0.1:8080` | `sandbox serve` 的 HTTP 地址。 |
@@ -143,7 +245,7 @@ sandbox:
 - **默认断网隔离（`NetworkMode=none`）与可选受控出口**：`/instances` 与 `/composable` 默认均强制启用 `NetworkMode=none`（`sandbox_network_mode() == "isolated"`）。在 `backend: composable` 模式下，如需为 Agent 提供受控公网/白名单访问，可在服务端启用跨平台 `[composable.egress_gateway]` 与 `[composable.network_policies.<ref>]`（ADR 0056，支持 `allowlist` 与 `public_web` 模式且强制屏蔽私网/元数据 CIDR），并在 DeerFlow `config.yaml` 中指定 `network_policy_ref`（此时 `sandbox_network_mode() == "restricted"`）。若挂载图形槽位（`desktop`/`full`），还可按需开启 `[composable.recording]` 获取独立于观看连接的 Seekable VP8 WebM 旁路录屏。
 - **单次执行边界与超时语义**：`/instances/:id/exec` 限制单次命令 `32 KiB`、捕获 stdout/stderr 各 `256 KiB`、最多 `64` 个环境变量（总计 `32 KiB`）、最长超时 `300s`。`write_file`/`update_file`/`read_file`/`download_file` 在 SDK 层自动分片处理：读操作对照初始 `wc -c` 长度逐块校验精确字节数（前提为无外部并发修改同一路径）；非追加写先写入同目录临时文件、检查目标非已有目录（前提为无外部并发目录替换），非空写校验总字节数后执行 `mv -f` 原子替换（替换 inode，文件权限按容器默认 umask 生成）。命令超时时服务端会立即结束调用方等待并分离附加流；容器内残留子进程仍受容器 `PidsLimit`/CPU/内存配额约束，并在容器停止/释放时一并回收。
 - **本地 `/instances` 信任边界**：本地管理面（`sandbox serve`）默认绑定 `127.0.0.1:8080` 面向本机可信调用方，并支持通过 `[server.api_auth] mode = "bearer_file"` 开启内置分域 Bearer 鉴权（支持 `SIGHUP` 热重载）。如需跨机暴露，请结合 TLS/mTLS 反向代理或直接部署完整鉴权的 Product/Provider 控制面。
-- **工作区清理与多后端持久化存储**：`release()` 会停止并删除容器，但会按服务端配置的后端（`docker_volume`、`posix` 或 `s3`）保留 `/mnt/user-data` 数据。使用 `s3` 快照模式时请适当调高 `request_timeout` 以覆盖 hydrate/flush 耗时，并参阅[本地工作区持久化存储](workspace-storage.zh-CN.md)了解符号链接限制、CAS 冲突删除保护（`409 instance.workspace_protected`）与数据回收策略。
+- **工作区清理与多后端持久化存储**：关闭停泊时，`release()` 会停止并删除容器，但会按服务端配置的后端（`docker_volume`、`posix` 或 `s3`）保留 `/mnt/user-data` 数据。使用 `s3` 快照模式时请适当调高 `request_timeout` 以覆盖 hydrate/flush 耗时，并参阅[本地工作区持久化存储](workspace-storage.zh-CN.md)了解符号链接限制、CAS 冲突删除保护（`409 instance.workspace_protected`）与数据回收策略。
 - **本地单元测试与全量契约/性能/安全对比验证**：
 
 ```bash

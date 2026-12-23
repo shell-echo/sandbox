@@ -1766,11 +1766,13 @@ class SandboxClient:
         *,
         access_mode: str | None = None,
         auto_attach: bool = False,
+        if_match: str | int | None = None,
     ) -> ComposableGrant:
         """Issue a short-lived one-time browser grant for a web-accessible slot."""
         ws_id = _validate_path_segment(workspace_id, "workspace_id")
         cap = _validate_capability_id(capability)
         mode = _validate_access_mode(access_mode)
+        match = _format_if_match(if_match)
         body_dict: dict[str, Any] = {}
         if mode is not None:
             body_dict["access_mode"] = mode
@@ -1782,6 +1784,7 @@ class SandboxClient:
             f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}"
             f"/slots/{urllib.parse.quote(cap, safe='')}/grants",
             body=body,
+            headers={"If-Match": match} if match else None,
             allow_redirects=False,
         )
         data = _unwrap_envelope(payload)
@@ -2747,11 +2750,13 @@ class ComposableWorkspaceSession(SandboxSession):
         default_capability: str = "coding-dev",
         generation: int | None = None,
         etag: str | None = None,
+        fence_exec: bool = False,
     ) -> None:
         super().__init__(workspace_id, client)
         self.workspace_id = workspace_id
         self.default_capability = _validate_capability_id(default_capability, "default_capability")
         self._meta_lock = threading.Lock()
+        self._fence_exec = fence_exec
         self._generation: int | None = generation
         self._etag: str | None = etag
 
@@ -2767,6 +2772,9 @@ class ComposableWorkspaceSession(SandboxSession):
 
     def _update_meta(self, generation: int | None, etag: str | None) -> None:
         with self._meta_lock:
+            # A late exec or inspect response must not undo a completed restore.
+            if self._generation and generation and generation < self._generation:
+                return
             if generation is not None and generation > 0:
                 self._generation = generation
             if etag is not None:
@@ -2782,6 +2790,7 @@ class ComposableWorkspaceSession(SandboxSession):
         capability: str | None = None,
     ) -> ExecResult:
         cap = self.default_capability if capability is None else _validate_capability_id(capability)
+        expected = self.generation if self._fence_exec else None
         res = self._client.exec_in_workspace(
             self.workspace_id,
             command,
@@ -2789,7 +2798,10 @@ class ComposableWorkspaceSession(SandboxSession):
             cwd=cwd,
             env=env,
             timeout_seconds=timeout_seconds,
+            **({"expected_generation": expected} if expected else {}),
         )
+        if expected and res.workspace_generation != expected:
+            raise SandboxError(409, "workspace generation changed", {"code": "instance.stale_generation"})
         self._update_meta(res.workspace_generation, res.etag)
         return res.result
 

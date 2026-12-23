@@ -1,8 +1,12 @@
-# WebRTC Streaming Viewer & Zero-Transcode `.webm` Recording Demo
+# RFB / WebRTC Streaming Viewer & Zero-Transcode `.webm` Recording Demo
 
 [简体中文](README.zh-CN.md)
 
-Standalone zero-dependency browser demo wired directly to [`sdk/typescript/dist/index.js`](../../sdk/typescript/dist/index.js) (`SandboxViewer`) via a strict allowlist loopback server (`serve.py`, exposing only `index.html` and compiled `sdk/typescript/dist/*.js`).
+Prefer **Native RFB** for production desktop viewing at concurrency. This page uses the checked-in `sdk/viewer/dist` and `sdk/typescript/dist` modules with no install, build or CDN. Start the loopback server below, optionally setting `--api-port 8080`. With the [full example](../deerflow/sandbox-full.toml), enter a workspace ID and authorized local token. Select Watch via RFB, Take control, then Return to view.
+
+The demo relays only two operations to the local API. POST `/composable/workspaces/{id}/slots/full/connections` requests `product-rfb.v1` in `view`. POST `/composable/connections/{cid}/mode` changes `access_mode`. Input starts only after server confirmation. Returning to view releases the lease without reconnecting the WebSocket. Request control again after lease expiry. Use this example only on a trusted local machine. In deployment keep the management token on an authenticated backend and require TLS.
+
+For a video track enable `webrtc_enabled`. Set `webrtc_max_fps` in `[composable.live]` to 5–30. Default 0 keeps the 30 fps ceiling. Omitted client FPS defaults to 15, subject to that ceiling. VP8 live encoding uses two threads. Bypass recording retains independent FPS and `encoder_threads` settings under `[composable.recording]`.
 
 ![Zero-Dependency WebRTC Live Control (SandboxViewer)](../../docs/assets/demos/webrtc-live-viewer.png)
 

@@ -21,7 +21,7 @@ func TestDockerLiveFull1920x1080_DesktopAndBrowserNativeCDP(t *testing.T) {
 	}
 	img := os.Getenv("SANDBOX_FULL_TEST_IMAGE")
 	if img == "" {
-		img = "sandbox/full:verify-live"
+		img = "sandbox/full:local"
 	}
 	if !hasLocalDockerImage(t, img) {
 		t.Skipf("local Docker image %s not present; skipping real 1920x1080 live integration test", img)
@@ -93,7 +93,7 @@ func TestDockerLiveFull1920x1080_DesktopAndBrowserNativeCDP(t *testing.T) {
 	}
 
 	// 1. Cold-start readiness probe for BOTH X11 desktop_display and CDP browser_page
-	// (proves entrypoint.sh starts Xvfb + about:blank page target immediately!).
+	// (proves entrypoint.sh starts Xvnc + about:blank page target immediately!).
 	var probeErr error
 	for i := 0; i < 40; i++ {
 		probeErr = drv.ProbeComposableSlotFrameSurfaces(ctx, slotID, ResourceKindComposableSlot, SlotFrameProbeRequest{
@@ -176,6 +176,15 @@ func TestDockerLiveFull1920x1080_DesktopAndBrowserNativeCDP(t *testing.T) {
 		t.Fatalf("deskInput.Close: %v", err)
 	}
 
+	// A maximized headed Chromium window includes browser chrome and XFCE panels.
+	// Enter fullscreen for the exact 1920x1080 CSS coordinate assertions below.
+	for _, key := range []string{"Escape", "F11"} {
+		if err := drv.DispatchComposableSlotDesktopInput(ctx, slotID, ResourceKindComposableSlot, ":99",
+			SlotLiveInputAction{Kind: "keyboard", Event: "press", Key: key}); err != nil {
+			t.Fatalf("prepare fullscreen browser: %v", err)
+		}
+	}
+
 	// 5. Open native CDP BrowserLiveSession at 1920x1080 source -> 1280x720 VP8 IVF stream!
 	browSess, err := drv.OpenComposableSlotBrowserLiveSession(ctx, slotID, ResourceKindComposableSlot, SlotBrowserLiveOptions{
 		CDPPort:        9222,
@@ -190,6 +199,10 @@ func TestDockerLiveFull1920x1080_DesktopAndBrowserNativeCDP(t *testing.T) {
 	defer func() { _ = browSess.Close() }()
 
 	bw, bh := browSess.SourceSize()
+	for deadline := time.Now().Add(5 * time.Second); (bw != dw || bh != dh) && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+		bw, bh = browSess.SourceSize()
+	}
 	if bw != 1920 || bh != 1080 {
 		t.Fatalf("browser CSS viewport = %dx%d, want 1920x1080", bw, bh)
 	}
@@ -239,7 +252,15 @@ func TestDockerLiveFull1920x1080_DesktopAndBrowserNativeCDP(t *testing.T) {
 
 	// Evaluate DOM state inside Chromium to prove click coords, wheel, shortcut, and Chinese text landed!
 	evalRaw, err := browSess.cdp.call(ctx, "Runtime.evaluate", map[string]any{
-		"expression":    `JSON.stringify({val: document.getElementById('inp').value, clicks: window.__clicks, wheels: window.__wheels})`,
+		// Input.dispatchMouseEvent can acknowledge before the compositor delivers the wheel.
+		"expression": `(async () => {
+			const deadline = performance.now() + 2000;
+			while (!window.__wheels && performance.now() < deadline) {
+				await new Promise(resolve => setTimeout(resolve, 20));
+			}
+			return JSON.stringify({val: document.getElementById('inp').value, clicks: window.__clicks, wheels: window.__wheels});
+		})()`,
+		"awaitPromise":  true,
 		"returnByValue": true,
 	})
 	if err != nil {

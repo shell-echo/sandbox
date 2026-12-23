@@ -1,0 +1,128 @@
+# Use the bearer_file format from sandbox-composable-config.toml. Create sandbox-uplink first.
+[application]
+name = "sandbox"
+mode = "development"
+
+[server.api]
+host = "127.0.0.1"
+port = 8080
+
+[server.api_auth]
+mode = "bearer_file"
+credentials_file = "/run/sandbox/deerflow-auth.json" # Replace with any mode-0600 absolute path on your host
+
+[repository]
+driver = "file"
+
+[repository.file]
+path = "/var/lib/sandbox/df-full-state/instances.json"
+
+[runtime]
+driver = "docker"
+
+[runtime.docker]
+image = "sandbox/coding-dev:local"
+pull_policy = "never"
+memory_bytes = 1073741824
+nano_cpus = 2000000000
+pids_limit = 512
+operation_timeout_seconds = 30
+pull_timeout_seconds = 120
+stop_timeout_seconds = 5
+user = "1000:1000"
+command = ["/bin/sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"]
+namespace = "df-full"
+controller_id = "df-full-local"
+
+[runtime.docker.workspace_storage]
+mode = "docker_volume"
+
+[composable]
+enabled = true
+default_workload_user = "1000:1000"
+# Optional external sandbox.capability/v1 plugins directory (see docs/capability-plugin-standard.md):
+# plugins_dir = "/opt/sandbox/plugins"
+# enabled_plugins = ["flutter"]
+max_total_slots = 8
+max_total_memory_bytes = 12884901888
+max_workspace_slots = 4
+max_workspace_memory_bytes = 8589934592
+# Automatically reclaim idle on-demand plugin slots (e.g. vscode/jupyter)
+# after 10 minutes of inactivity while keeping the base full slot intact.
+slot_idle_ttl_seconds = 600
+slot_idle_protected_capabilities = ["full"]
+
+[composable.live]
+# Ready-to-use on-demand live terminal (product-terminal.v1), native RFB (product-rfb.v1,
+# default rfb_enabled = true), and exclusive ControlLease authority. Zero CPU/RAM/disk
+# cost unless a viewer connects; flip webrtc_enabled = true for WebRTC viewing.
+enabled = true
+rfb_enabled = true
+webrtc_enabled = false
+webrtc_max_fps = 15
+host = "127.0.0.1"
+port = 8086
+allowed_origins = ["http://127.0.0.1:18088"]
+ticket_ttl_seconds = 60
+control_lease_ttl_seconds = 30
+max_connections_per_slot = 8
+max_total_connections = 64
+idle_timeout_seconds = 120
+
+[composable.egress_gateway]
+enabled = true
+image = "sandbox/egress-gateway:local"
+uplink_network = "sandbox-uplink"
+supernet = "10.220.0.0/16"
+
+[composable.network_policies.public-web]
+mode = "public_web"
+allowed_ports = [80, 443]
+
+# Register the three capabilities provided by full. No standby containers.
+[capabilities.coding]
+enabled = true
+
+[capabilities.browser]
+enabled = true
+
+[capabilities.desktop]
+enabled = true
+
+[capabilities.full]
+enabled = true
+image = "sandbox/full:local"
+workspace_mount_mode = "rw"
+env = { FULL_ENABLE_X11 = "1", FULL_ENABLE_CDP = "1", FULL_SCREEN = "1920x1080x24" }
+warm_min_ready = 0
+warm_max_idle = 0
+
+# Optional native Linux web slots. Remove everything below on Docker Desktop.
+[composable.uds]
+socket_root = "/run/sandbox-uds"
+
+[composable.gateway]
+enabled = true
+host = "127.0.0.1"
+port = 8085
+base_domain = "localhost"
+grant_ttl_seconds = 60
+session_ttl_seconds = 3600
+
+[capabilities.vscode]
+enabled = true
+image = "sandbox/vscode:local"
+workspace_mount_mode = "rw"
+supported_access_modes = ["view", "control"]
+default_access_mode = "control"
+warm_min_ready = 0
+warm_max_idle = 0
+
+[capabilities.jupyter]
+enabled = true
+image = "sandbox/jupyter:local"
+workspace_mount_mode = "rw"
+supported_access_modes = ["view", "control"]
+default_access_mode = "control"
+warm_min_ready = 0
+warm_max_idle = 0

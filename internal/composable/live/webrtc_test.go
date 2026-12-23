@@ -986,3 +986,14 @@ func TestLiveWebRTCBrowserAndPersistentDesktop_CoordinateScalingInputAndRevocati
 		t.Fatal("persistent DesktopInputSession was not closed on connection revocation")
 	}
 }
+
+func TestNegotiatedLiveFPS(t *testing.T) {
+	for _, tc := range []struct{ limit, requested, want int }{
+		{0, 0, 15}, {0, 60, 30}, {10, 0, 10}, {10, 30, 10}, {15, 8, 8}, {15, 1, 5},
+	} {
+		s := Server{cfg: ServerConfig{WebRTCMaxFPS: tc.limit}}
+		if got := s.normalizeLiveVideoOpts(1280, 720, tc.requested, 1200).MaxFPS; got != tc.want {
+			t.Errorf("limit %d requested %d got %d want %d", tc.limit, tc.requested, got, tc.want)
+		}
+	}
+}

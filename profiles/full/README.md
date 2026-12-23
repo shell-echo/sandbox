@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Optional single-container profile combining **Coding (Python 3, Node.js, Git, Bash)**, **Browser (`chromedp/headless-shell` CDP)**, and **Desktop X11 (`Xvfb`, `Openbox`, `xdotool`, `x11-xserver-utils`, `FFmpeg`, `fonts-wqy-zenhei`)** with shared `/mnt/user-data/{workspace,uploads,outputs}` directories.
+Optional single-container profile combining **Coding (Python 3 (Pillow, Matplotlib, pandas, openpyxl, pypdf), Node.js, Git, Bash)**, **Browser (`Chromium` CDP)**, and **Desktop X11 (`Xvnc`, `XFCE`, `xdotool`, `x11-xserver-utils`, `FFmpeg`, `fonts-wqy-zenhei`)** with shared `/mnt/user-data/{workspace,uploads,outputs}` directories.
 
 ## Design Differences vs. All-in-One Sandbox Images
 
@@ -15,10 +15,10 @@ Optional single-container profile combining **Coding (Python 3, Node.js, Git, Ba
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `FULL_ENABLE_X11` | `0` | Set to `1` to start `Xvfb :99`, `xsetroot` (`left_ptr` cursor + `#1e1e2e` background), and `openbox`. |
-| `FULL_SCREEN` | `1280x720x24` | `Xvfb` virtual display resolution and color depth (e.g., `1920x1080x24`). |
-| `FULL_ENABLE_CDP` | `0` | Set to `1` to start `headless-shell` on `127.0.0.1:9222` with an initial `about:blank` page target. |
-| `FULL_BROWSER_WINDOW_SIZE` | `1280,720` | Initial browser viewport passed to `--window-size` (e.g., `1920,1080`). |
+| `FULL_ENABLE_X11` | `0` | Start Xvnc :99 and XFCE. Use native RFB for low-CPU viewing. |
+| `FULL_SCREEN` | `1920x1080` | Xvnc geometry. Also accepts a legacy depth suffix, e.g. `1920x1080x24`. |
+| `FULL_ENABLE_CDP` | `0` | Start CDP on container loopback port 9222. With X11, Chromium is visible on the shared desktop. Otherwise use headless-shell. |
+| `FULL_BROWSER_WINDOW_SIZE` | `1280,720` | Headless-only initial viewport passed to `--window-size`. |
 
 ## Build Locally
 

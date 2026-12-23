@@ -15,6 +15,7 @@ import threading
 import types
 import unittest
 from abc import ABC, abstractmethod
+from unittest import mock
 
 
 def _install_deerflow_stubs_if_missing() -> list[str]:
@@ -378,6 +379,9 @@ class _DeerFlowMockServer(http.server.BaseHTTPRequestHandler):
             if ws is None:
                 self._send(404, {"code": "instance.not_found", "message": "workspace not found"})
                 return
+            if body.get("expected_generation", ws["generation"]) != ws["generation"]:
+                self._send(409, {"code": "instance.stale_generation"})
+                return
             cap = body.get("capability") or "coding"
             auto_attached = cap not in ws["slots"]
             if auto_attached:
@@ -595,6 +599,9 @@ class _DeerFlowMockServer(http.server.BaseHTTPRequestHandler):
             self.destroy_queries.append(query)
             if ws_id not in self.workspaces:
                 self._send(404, {"code": "instance.not_found", "message": "workspace not found"})
+                return
+            if query and query != f"expected_generation={self.workspaces[ws_id]['generation']}":
+                self._send(409, {"code": "instance.stale_generation"})
                 return
             self.workspaces.pop(ws_id, None)
             self._send(200, {"success": True, "data": {"id": ws_id}})
@@ -1824,6 +1831,198 @@ class TestDeerFlowProvider(unittest.TestCase):
         finally:
             provider.shutdown()
 
+    def parked_provider(self, ttl=60, **options):
+        provider = self.df_mod.DeerFlowSandboxProvider(
+            endpoint=f"http://127.0.0.1:{self.port}", backend="composable",
+            idle_park_seconds=ttl, **options,
+        )
+        self.addCleanup(provider.shutdown)
+        return provider
+
+    def test_parking_config_ttl_and_nonpersistent(self):
+        for bad in (-1, float("inf"), float("nan"), True, "10"):
+            with self.assertRaises(ValueError):
+                self.parked_provider(bad)
+        with mock.patch.object(self.df_mod.DeerFlowSandboxProvider, "_load_sandbox_config",
+                               return_value=types.SimpleNamespace(idle_park_seconds=0.05)):
+            p = self.parked_provider(None)
+        p.release(p.acquire())
+        self.assertIsNone(p._reaper)
+        self.assertFalse(_DeerFlowMockServer.workspaces)
+        done = threading.Event()
+        destroy = p._client.destroy_workspace
+
+        def observed(*args, **kwargs):
+            result = destroy(*args, **kwargs)
+            done.set()
+            return result
+
+        with mock.patch.object(p._client, "destroy_workspace", observed):
+            p.release(p.acquire("ttl"))
+            self.assertTrue(done.wait(3))
+        self.assertFalse(_DeerFlowMockServer.workspaces)
+        p.reset()
+        self.assertFalse(p._reaper.is_alive())
+        p = self.parked_provider(use_workspace_volume=False)
+        p.release(p.acquire("temporary"))
+        self.assertFalse(_DeerFlowMockServer.workspaces)
+
+    def test_park_lru_scope_probe_and_drain(self):
+        p = self.parked_provider(replicas=2)
+        first = p.acquire("same", user_id="a")
+        a = p.get(first)
+        p.release(first)
+        self.assertIsNone(p.get(first))
+        second = p.acquire("same", user_id="b")
+        b = p.get(second)
+        p.release(second)
+        self.assertIs(p.get(p.acquire("same", user_id="a")), a)
+        p.release(first)
+        p.acquire("third")
+        self.assertNotIn(b.workspace_id, _DeerFlowMockServer.workspaces)
+        self.assertEqual(len(_DeerFlowMockServer.workspaces), 2)
+        with mock.patch.object(a._session, "exec_raw", side_effect=OSError):
+            self.assertEqual(p.acquire("same", user_id="a"), first)
+        self.assertIsNot(p.get(first), a)
+        self.assertEqual(p.get(first).workspace_generation, 2)
+        p.release(first)
+        p.shutdown()
+        self.assertFalse(_DeerFlowMockServer.workspaces)
+        self.assertFalse(p._instance_generations)
+        self.assertFalse(p._parked_sandboxes)
+
+    def test_park_delete_failure_and_capacity_conservation(self):
+        p = self.parked_provider(replicas=1)
+        sid = p.acquire("thread")
+        sb = p.get(sid)
+        p.release(sid)
+        with mock.patch.object(sb._session, "exec_raw", side_effect=OSError):
+            with self.assertRaises(OSError):
+                p.delete_thread_upload("thread", "secret")
+        self.assertFalse(_DeerFlowMockServer.workspaces)
+        p.release(p.acquire("thread"))
+        with mock.patch.object(p._client, "destroy_workspace", side_effect=OSError):
+            with self.assertRaises(OSError):
+                p.acquire("other")
+        with self.assertRaises(self.df_mod.SandboxCapacityExceededError):
+            p.acquire("other")
+        self.assertEqual(len(_DeerFlowMockServer.workspaces), 1)
+        p.delete_thread_storage("thread")
+        self.assertFalse(_DeerFlowMockServer.workspaces)
+
+    def test_park_concurrent_release_acquire_and_shutdown(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        p = self.parked_provider(replicas=1, auto_snapshot_on_release=True)
+        sid = p.acquire("thread")
+        sb = p.get(sid)
+        entered, resume = threading.Event(), threading.Event()
+
+        def block(*args, **kwargs):
+            entered.set()
+            self.assertTrue(resume.wait(3))
+
+        with ThreadPoolExecutor(5) as pool, mock.patch.object(p, "_sync_thread_files_to_host", block):
+            release = pool.submit(p.release, sid)
+            self.assertTrue(entered.wait(2))
+            pending = [pool.submit(p.acquire, "thread") for _ in range(4)]
+            self.assertFalse(any(f.done() for f in pending))
+            resume.set()
+            release.result(3)
+            self.assertEqual([f.result(3) for f in pending], [sid] * 4)
+            self.assertIs(p.get(sid), sb)
+            self.assertEqual(len(_DeerFlowMockServer.snapshots), 1)
+            self.assertEqual(sum(c.get("command") == "true" for c in _DeerFlowMockServer.exec_calls), 1)
+            resume.clear()
+            entered.clear()
+            release = pool.submit(p.release, sid)
+            self.assertTrue(entered.wait(2))
+            shutdown = pool.submit(p.shutdown)
+            resume.set()
+            release.result(3)
+            shutdown.result(3)
+        self.assertFalse(_DeerFlowMockServer.workspaces)
+
+    def test_park_never_claims_replacement_generation(self):
+        for action in ("probe", "delete"):
+            p = self.parked_provider()
+            sid = p.acquire(action)
+            sb = p.get(sid)
+            p.release(sid)
+            # A different controller has recreated the same deterministic ID.
+            _DeerFlowMockServer.workspaces[sb.workspace_id]["generation"] = 2
+            start = len(_DeerFlowMockServer.exec_calls)
+            with self.assertRaises(self.df_mod.SandboxError):
+                if action == "probe":
+                    p.acquire(action)
+                else:
+                    p.delete_thread_upload(action, "private")
+            p.shutdown()
+            self.assertEqual(len(_DeerFlowMockServer.exec_calls), start)
+            self.assertEqual(sb.workspace_generation, 1)
+            self.assertEqual(_DeerFlowMockServer.workspaces[sb.workspace_id]["generation"], 2)
+            self.assertNotIn(sb.workspace_id, p._instance_generations)
+
+    def test_park_late_exec_after_snapshot_restore(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        p = self.parked_provider()
+        sid = p.acquire("restore")
+        sb = p.get(sid)
+        snap = p.create_snapshot(sid)
+        sb._upload_digests["file"] = b"before"
+        entered, resume = threading.Event(), threading.Event()
+        original = p._client.exec_in_workspace
+
+        def delayed(*args, **kwargs):
+            result = original(*args, **kwargs)
+            entered.set()
+            self.assertTrue(resume.wait(3))
+            return result
+
+        with ThreadPoolExecutor(1) as pool, mock.patch.object(p._client, "exec_in_workspace", delayed):
+            late = pool.submit(sb._session.exec_raw, "true")
+            self.assertTrue(entered.wait(2))
+            _DeerFlowMockServer.workspaces[sb.workspace_id]["generation"] = 2
+            _DeerFlowMockServer.snapshots[snap.snapshot_id]["workspace_generation"] = 2
+            p.restore_snapshot(sid, snap.snapshot_id)
+            resume.set()
+            late.result(3)
+        self.assertFalse(sb._upload_digests)
+        self.assertEqual((sb.workspace_generation, sb.workspace_etag), (2, '"2"'))
+        p.release(sid)
+        p.shutdown()
+        self.assertEqual(_DeerFlowMockServer.destroy_queries, ["expected_generation=2"])
+
+    def test_park_grants_and_generation(self):
+        p = self.parked_provider()
+        sid = p.acquire("web")
+        sb = p.get(sid)
+        ws = _DeerFlowMockServer.workspaces[sb.workspace_id]
+        client = p._client
+        with (
+            mock.patch.object(client, "issue_slot_grant") as issue,
+            mock.patch.object(client, "revoke_grant") as revoke,
+            mock.patch.object(client, "ensure_capability", wraps=client.ensure_capability) as ensure,
+            mock.patch.object(client, "detach_slot", wraps=client.detach_slot) as detach,
+        ):
+            for cap in ("vscode", "jupyter"):
+                gen = ws["generation"]
+                p.create_slot_grant(sid, cap, access_mode="control", auto_attach=True)
+                ensure.assert_called_with(sb.workspace_id, cap, access_mode="control", expected_generation=gen, if_match=None)
+                issue.assert_called_with(sb.workspace_id, cap, access_mode="control", if_match=gen)
+                sb.revoke_slot_grant("one")
+                p.revoke_slot_grant("two")
+                self.assertEqual(revoke.call_args_list[-2:], [mock.call("one"), mock.call("two")])
+                ws["generation"] += 1
+                p.detach_capability(sid, cap)
+                detach.assert_called_with(sb.workspace_id, cap, expected_generation=gen, if_match=None)
+                self.assertEqual(p._instance_generations[sb.workspace_id], gen + 1)
+                p.release(sid)
+                self.assertIs(p.get(p.acquire("web")), sb)
+        p.delete_thread_storage("web")
+        self.assertIn("expected_generation=3", _DeerFlowMockServer.destroy_queries)
+
     def test_deerflow_23_thread_sync_hooks_and_isolated_bash_declaration(self):
         import base64
         import tempfile
@@ -1936,6 +2135,7 @@ class TestDeerFlowProvider(unittest.TestCase):
                 backend="composable",
                 base_capability="coding-dev",
                 replicas=2,
+                idle_park_seconds=60,
             )
             self.assertTrue(provider.supports_isolated_bash)
 
@@ -1985,13 +2185,26 @@ class TestDeerFlowProvider(unittest.TestCase):
                     remote_fs["/mnt/user-data/outputs/Dup.txt"] = b"one"
                     remote_fs["/mnt/user-data/outputs/dup.txt"] = b"two"
 
-                    # release() mirrors outputs & workspace back to host BEFORE destroying.
+                    # release() mirrors outputs & workspace back to host BEFORE parking.
                     provider.release(sid)
                     self.assertEqual((outputs_dir / "shot.png").read_bytes(), b"\x89PNG\r\n\x1a\nfake")
                     self.assertEqual((outputs_dir / "sub" / "report.md").read_bytes(), b"# Report\n")
                     self.assertEqual((work_dir / "result.py").read_text(encoding="utf-8"), "x = 42\n")
                     self.assertFalse((outputs_dir / "Dup.txt").exists())
                     self.assertFalse((outputs_dir / "dup.txt").exists())
+
+                    (uploads_dir / "input.csv").unlink()
+                    (uploads_dir / "later.csv").write_bytes(b"new")
+                    remote_fs["/mnt/user-data/workspace/app.py"] = b"keep"
+                    self.assertEqual(provider.acquire("t-sync", user_id="u-1"), sid)
+                    self.assertEqual(remote_fs["/mnt/user-data/uploads/later.csv"], b"new")
+                    self.assertEqual(remote_fs["/mnt/user-data/workspace/app.py"], b"keep")
+                    provider.release(sid)
+                    provider.delete_thread_upload("t-sync", "later.csv", user_id="u-1")
+                    self.assertNotIn("/mnt/user-data/uploads/later.csv", remote_fs)
+                    remote_fs["/mnt/user-data/outputs/parked.txt"] = b"deleted"
+                    provider.delete_thread_storage("t-sync", user_id="u-1")
+                    self.assertFalse((outputs_dir / "parked.txt").exists())
 
                     # delete_thread_storage destroys active sandbox WITHOUT mirroring files back.
                     remote_fs.clear()
