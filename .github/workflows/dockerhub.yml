@@ -1,0 +1,146 @@
+name: Docker Hub sandbox images
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dockerhub-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  source:
+    if: >-
+      github.repository == 'shell-echo/sandbox' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'push' && github.event.created && !github.event.deleted))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a stable release from main
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+          [[ ${#GITHUB_REF_NAME} -le 129 ]] || exit 1
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+
+  build:
+    needs: source
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [full, coding-dev, egress-gateway, vscode, jupyter]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      PROFILE: ${{ matrix.profile }}
+      ARCH: ${{ matrix.arch }}
+      IMAGE: docker.io/shellecho/sandbox-${{ matrix.profile }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: config
+        run: |
+          set -euo pipefail
+          case "$PROFILE" in
+            full) context=profiles/full ;;
+            egress-gateway) context=. ;;
+            *) context="profiles/$PROFILE/image" ;;
+          esac
+          file="$context/Dockerfile"
+          if [[ "$PROFILE" == egress-gateway ]]; then file=profiles/egress-gateway/Dockerfile; fi
+          echo "context=$context" >> "$GITHUB_OUTPUT"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            echo "output=type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "output=type=docker,name=sandbox/$PROFILE:check" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        if: github.event_name == 'push'
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: ${{ steps.config.outputs.context }}
+          file: ${{ steps.config.outputs.file }}
+          platforms: linux/${{ matrix.arch }}
+          outputs: ${{ steps.config.outputs.output }}
+          provenance: false
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=hub-${{ matrix.profile }}-${{ matrix.arch }}
+          cache-to: type=gha,scope=hub-${{ matrix.profile }}-${{ matrix.arch }},mode=max
+      - name: Verify the native image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          ref="sandbox/$PROFILE:check"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
+            ref="$IMAGE@$DIGEST"
+            docker pull "$ref"
+            echo "$DIGEST" > "$RUNNER_TEMP/$PROFILE-$ARCH.digest"
+          fi
+          bash scripts/check-dockerhub-image.sh "$PROFILE" "$ARCH" "$ref"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          name: digest-${{ matrix.profile }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/*.digest
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: digest-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Publish and check both tags against the tested digests
+        run: |
+          set -euo pipefail
+          for profile in full coding-dev egress-gateway vscode jupyter; do
+            image="docker.io/shellecho/sandbox-$profile"
+            amd=$(cat "$profile-amd64.digest")
+            arm=$(cat "$profile-arm64.digest")
+            version="$image:${GITHUB_REF_NAME#v}"
+            revision="$image:sha-$GITHUB_SHA"
+            docker buildx imagetools create -t "$version" -t "$revision" "$image@$amd" "$image@$arm"
+            for ref in "$version" "$revision"; do
+              docker buildx imagetools inspect "$ref" --raw |
+                jq -e --arg amd "$amd" --arg arm "$arm" '
+                  [.manifests[] | [.platform.os,.platform.architecture,.digest]] | sort ==
+                  [["linux","amd64",$amd],["linux","arm64",$arm]]' || exit 1
+              echo "Verified $ref" >> "$GITHUB_STEP_SUMMARY"
+            done
+          done

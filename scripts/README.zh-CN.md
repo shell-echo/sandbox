@@ -8,6 +8,7 @@
 
 | 脚本 | 用途 |
 | :--- | :--- |
+| [`check-dockerhub-image.sh`](check-dockerhub-image.sh) | 检查待发布镜像的架构、运行用户和基础工具。 [Docker Hub 发布指南](../docs/dockerhub.zh-CN.md) |
 | [`docker-smoke.sh`](docker-smoke.sh) | 在 Docker 容器中构建并运行 `sandbox`（使用内存模拟运行时）执行 HTTP API 冒烟验证。 |
 | [`apple-container-smoke.sh`](apple-container-smoke.sh) | 在 macOS Apple Container 中构建并运行 `sandbox`（使用内存模拟运行时）执行 HTTP API 冒烟验证。 |
 | [`kubernetes-smoke.sh`](kubernetes-smoke.sh) | 渲染并校验 Kubernetes `development/` Kustomize 覆盖层。 |

@@ -8,6 +8,7 @@ Standalone shell scripts for smoke verification, startup benchmarking, and `linu
 
 | Script | Purpose |
 | :--- | :--- |
+| [`check-dockerhub-image.sh`](check-dockerhub-image.sh) | Checks the platform, runtime user and basic tools of one local image before Docker Hub publication. [Release guide (Chinese)](../docs/dockerhub.zh-CN.md) |
 | [`docker-smoke.sh`](docker-smoke.sh) | Builds and runs `sandbox` inside Docker using the in-memory runtime driver for quick HTTP API smoke verification. |
 | [`apple-container-smoke.sh`](apple-container-smoke.sh) | Builds and runs `sandbox` inside macOS Apple Container using the in-memory runtime driver for quick HTTP API smoke verification. |
 | [`kubernetes-smoke.sh`](kubernetes-smoke.sh) | Renders and validates the Kubernetes `development/` Kustomize overlay. |
