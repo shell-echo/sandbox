@@ -16,6 +16,7 @@
 | [`vscode/`](vscode/capability.yaml) | `vscode`（`code-server`） | 仅 Local Composable | 默认禁用（`0/0` 零常驻），通过原生 Linux UDS 与独立 Origin Web Gateway 按需热插拔。 |
 | [`jupyter/`](jupyter/capability.yaml) | `jupyter`（`JupyterLab`） | 仅 Local Composable | 默认禁用（`0/0` 零常驻），通过原生 Linux UDS 与独立 Origin Web Gateway 按需热插拔。 |
 | [`full/`](full/capability.yaml) | 可选 `full` 复合镜像 | Local / 单机 | 单容器整合 Coding + Browser + Desktop（`provides: [coding, browser, desktop]`），详见 [`full/README.zh-CN.md`](full/README.zh-CN.md)。 |
+| [`podruntime/`](podruntime/README.zh-CN.md) | `podruntime` 多容器通用底座 | Kubernetes / Pod 运行时 | 非 root（`1000:1000`）单二进制三模式 `sandbox-pod-runtime` 镜像（`supervisor`/`worker`/`browser`），支持 `INSTALL_BROWSER=true` 与自定义派生。 |
 | [`phase6/`](phase6/) | 生产安全与本地角色 Profile | Production / 运维 | 封存的 Phase 6 `local-role/` 与 `security/` Profile，由 `cmd/verify-product-phase6-*` 校验。 |
 
 全部 7 个内置能力均通过 [`builtin.go`](builtin.go) 嵌入，与第三方插件（参考 [`examples/plugins/flutter/`](../examples/plugins/flutter/README.md)）共用同一套 `sandbox.capability/v1` 编译与安全校验管线。

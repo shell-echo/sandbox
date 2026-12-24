@@ -9,6 +9,7 @@ Ready-to-run demos, zero-dependency SDK walkthroughs, AI agent integrations, str
 | Path | Purpose | Quick Try |
 | :--- | :--- | :--- |
 | [`demo/`](demo/README.md) | Flagship **30fps Interactive Live Workbench** (with unified Capability Slots panel + opt-in live `/composable/*` bridge), real 4-profile Docker demo, 5-second zero-Docker demo, and Go composable slot demo. | `./examples/demo/run-workbench.sh` |
+| [`pod-runtime/`](pod-runtime/README.md) | Zero-Docker Go walkthrough of `podruntime/` (one-time UDS bootstrap, Ed25519 mutual auth, custom `/v1/ext/*` handler, dynamic read-only script extension install, regex search, and cross-node incremental workspace sync) plus custom `Dockerfile` template. | `go run ./examples/pod-runtime` |
 | [`sdk-quickstart/`](sdk-quickstart/README.md) | Minimal zero-dependency Python & TypeScript SDK quickstarts (exec, chunked file I/O, path-traversal guard, teardown). | `python3 examples/sdk-quickstart/python_quickstart.py --mock` |
 | [`composable/`](composable/README.md) | Native Linux local Docker `config.example.toml` plus Python, TypeScript, and `curl` `/composable/*` walkthroughs (`ETag`/`If-Match`, `409` stale generation protection, one-time Grants, and instant revocation). | `python3 examples/composable/python_composable_walkthrough.py --mock` |
 | [`agent-integrations/`](agent-integrations/README.md) | OpenAI-compatible tool-calling agent, LangChain `BaseTool` / LangGraph adapter, and Browser (CDP) + Coding `site_to_markdown` pipeline. | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |

@@ -8,6 +8,7 @@
 - [交互式实时工作台与 Demo 示例](../examples/demo/README.zh-CN.md) — 30fps 云桌面 + 图形 Chrome + 真 PTY 交互工作台、真实 Docker 四形态演示与 Go 槽位编排示例。
 - [性能与治理基准报告](benchmarks.zh-CN.md) · [Benchmark 套件](../benchmarks/README.zh-CN.md) — 一键可复现的 6 维启动、并发密度、零拷贝与安全吊销基准测试。
 - [架构设计](architecture.zh-CN.md) — 系统边界、架构图、统一能力层与动态槽位编排、包结构与参考项目对比。
+- [通用多容器 Pod 运行时与扩展指南](pod-runtime.zh-CN.md)（[English](pod-runtime.md)） — 同镜像三容器运行时（`podruntime/` + `cmd/sandbox-pod-runtime`）、Ed25519 双向验签、目录 FD 受限文件、跨节点增量同步、K8s 编排与 4 种自定义脚本/代码/软件扩展方式。
 - [可组合能力层指南](composable-capabilities.zh-CN.md)（[English](composable-capabilities.md)） — 声明式 Capability Registry（`coding` 底座 + `browser`/`desktop`/`vscode`/`jupyter`/自定义能力平级插拔）、Workspace Session、原生 Linux UDS Web Gateway、实时吊销、槽位级旁路录屏与 Go/Python/TS SDK 示例。
 - [Full 复合运行时镜像](../profiles/full/README.zh-CN.md) — 可选单容器 Coding + Browser + Desktop X11 镜像说明。
 - [安全模型](security.zh-CN.md) — 隔离基线、内部 mTLS/PKI、出口策略、分域密钥与显式非声明边界。

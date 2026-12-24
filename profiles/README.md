@@ -16,6 +16,7 @@ This directory contains the hardened container image build contexts and security
 | [`vscode/`](vscode/capability.yaml) | `vscode` (`code-server`) | Local Composable only | Default-disabled (`0/0` zero-resident), on-demand attach over isolated native Linux UDS + Web Gateway. |
 | [`jupyter/`](jupyter/capability.yaml) | `jupyter` (`JupyterLab`) | Local Composable only | Default-disabled (`0/0` zero-resident), on-demand attach over isolated native Linux UDS + Web Gateway. |
 | [`full/`](full/capability.yaml) | Optional `full` composite | Local / single-host | Single-container Coding + Browser + Desktop image (`provides: [coding, browser, desktop]`). See [`full/README.md`](full/README.md). |
+| [`podruntime/`](podruntime/README.md) | `podruntime` multi-container base | Kubernetes / Pod runtime | Non-root (`1000:1000`) multi-mode `sandbox-pod-runtime` image (`supervisor` / `worker` / `browser`) with optional `INSTALL_BROWSER=true` and custom tool derivation. |
 | [`phase6/`](phase6/) | Production security & local-role profiles | Production / Ops | Frozen Phase 6 `local-role/` and `security/` profile definitions verified by `cmd/verify-product-phase6-*`. |
 
 All 7 built-in capability manifests are embedded via [`builtin.go`](builtin.go) and compiled through the exact same `sandbox.capability/v1` pipeline as third-party plugins (see [`examples/plugins/flutter/`](../examples/plugins/flutter/README.md)).

@@ -9,6 +9,7 @@
 | 路径 | 用途 | 一键体验命令 |
 | :--- | :--- | :--- |
 | [`demo/`](demo/README.zh-CN.md) | 旗舰 **30fps 交互式实时工作台**（含统一能力槽位面板与 Opt-in 实连 `/composable/*` 桥接）、真实 Docker 四形态演示、5 秒零 Docker 演示与 Go 槽位编排示例。 | `./examples/demo/run-workbench.sh` |
+| [`pod-runtime/`](pod-runtime/README.zh-CN.md) | 零 Docker 端到端 Go 演示：一次性 UDS 握手、Ed25519 双向验签、自定义 `/v1/ext/*` 路由、只读脚本扩展包热安装、受限正则搜索、跨节点增量同步，以及自定义软件镜像 `Dockerfile` 模板。 | `go run ./examples/pod-runtime` |
 | [`sdk-quickstart/`](sdk-quickstart/README.zh-CN.md) | 零依赖 Python & TypeScript SDK 极简上手（命令执行、分块文件读写、路径穿越拦截与干净释放）。 | `python3 examples/sdk-quickstart/python_quickstart.py --mock` |
 | [`composable/`](composable/README.zh-CN.md) | 原生 Linux 本地 Docker `config.example.toml` 及 Python、TypeScript、`curl` `/composable/*` 全链路演练（`ETag`/`If-Match`、`409` 旧代际防护、一次性 Grant 与实时吊销）。 | `python3 examples/composable/python_composable_walkthrough.py --mock` |
 | [`agent-integrations/`](agent-integrations/README.zh-CN.md) | OpenAI 兼容 Tool-Calling Agent、LangChain `BaseTool` / LangGraph 适配器，以及 Browser（CDP）+ Coding `site_to_markdown` 流水线。 | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |

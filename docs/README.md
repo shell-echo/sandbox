@@ -8,6 +8,7 @@
 - [Interactive Workbench & Demos](../examples/demo/README.md) — 30fps live XFCE + full Chrome + PTY workbench, real 4-profile Docker demo, and Go composable slot demo.
 - [Infrastructure Benchmarks](benchmarks.md) · [Benchmark Suite](../benchmarks/README.md) — Reproducible 6-dimension performance, concurrency, zero-leak, and governance benchmarks.
 - [Architecture](architecture.md) — System boundaries, package layout, unified capability layer, and lifecycle model.
+- [Multi-Container Pod Runtime & Extensions](pod-runtime.md) ([中文](pod-runtime.zh-CN.md)) — Same-image 3-container Pod runtime (`podruntime/` + `cmd/sandbox-pod-runtime`), Ed25519 mutual auth, FD-confined files, cross-node incremental sync, K8s multi-container specs, and 4 ways to inject custom scripts/tools/software.
 - [Composable Capability Layer](composable-capabilities.md) ([中文](composable-capabilities.zh-CN.md)) — Declarative Capability Registry (`coding` base + peer `browser`/`desktop`/`vscode`/`jupyter`/custom capabilities), Workspace Sessions, hardened Linux UDS Web Gateway, real-time revocation, slot-level Seekable WebM bypass recording, and Go/Python/TS SDK examples.
 - [Full Composite Profile](../profiles/full/README.md) — Optional single-container Coding + Browser + Desktop X11 runtime image.
 - [Security](security.md) — Isolation baseline, mTLS/PKI, egress policy, secret management, and explicit non-claims.

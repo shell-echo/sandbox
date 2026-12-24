@@ -1,0 +1,19 @@
+# syntax=docker/dockerfile:1.7
+# Example: layering your own CLI tools, Python/Node packages, and preinstalled
+# read-only scripts onto the general-purpose sandbox-pod-runtime base image.
+
+FROM shell-echo/sandbox-pod-runtime:latest
+
+USER 0
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3 \
+      jq \
+      ripgrep \
+    && rm -rf /var/lib/apt/lists/*
+
+# Optional: bake read-only organization scripts into /extensions/builtin-tools
+# COPY ./my-org-scripts/ /extensions/builtin-tools/
+# RUN chmod -R a+rX,go-w /extensions/builtin-tools
+
+USER 1000:1000
+WORKDIR /workspace
