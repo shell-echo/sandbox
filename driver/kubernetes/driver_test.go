@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -10,9 +11,10 @@ import (
 )
 
 type fakePodClient struct {
-	mu   sync.Mutex
-	pods map[string]PodStatus
-	spec map[string]PodSpec
+	mu      sync.Mutex
+	nextUID int
+	pods    map[string]PodStatus
+	spec    map[string]PodSpec
 }
 
 func newFakePodClient() *fakePodClient {
@@ -25,9 +27,11 @@ func newFakePodClient() *fakePodClient {
 func (f *fakePodClient) CreatePod(_ context.Context, spec PodSpec) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.nextUID++
 	key := spec.Namespace + "/" + spec.Name
 	f.spec[key] = spec
 	f.pods[key] = PodStatus{
+		UID:       fmt.Sprintf("uid-%d", f.nextUID),
 		Name:      spec.Name,
 		Namespace: spec.Namespace,
 		Labels:    spec.Labels,
@@ -219,5 +223,138 @@ func TestKubernetesPodSchedulingSecurityContextAndLiveRouting(t *testing.T) {
 		Image: "sandbox/coding:v1", Command: []string{"/bin/sh"}, NanoCPUs: 1_000_000_000, MemoryBytes: 256 << 20,
 	}); !errors.Is(err, multitenant.ErrIsolationRuntimeUnavailable) {
 		t.Fatalf("expected ErrIsolationRuntimeUnavailable without kata-clh, got %v", err)
+	}
+}
+
+type preconditionedPodClient struct {
+	*fakePodClient
+	precondCalls int
+}
+
+func (p *preconditionedPodClient) DeletePodWithPreconditions(_ context.Context, ns, name, expectedUID string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.precondCalls++
+	key := ns + "/" + name
+	st, ok := p.pods[key]
+	if !ok {
+		return ErrPodNotFound
+	}
+	if st.UID != expectedUID {
+		return ErrPodUIDMismatch
+	}
+	delete(p.pods, key)
+	delete(p.spec, key)
+	return nil
+}
+
+func TestKubernetesUIDPreconditionedDeleteRestartPolicyAndTerminalReplacement(t *testing.T) {
+	base := newFakePodClient()
+	client := &preconditionedPodClient{fakePodClient: base}
+	drv, err := NewDriver(Config{
+		Namespace:    "sandbox-workloads",
+		ControllerID: "ctrl-prod-1",
+		Client:       client,
+		RuntimeCapabilities: multitenant.RuntimeCapabilities{
+			K8sRuntimeClasses: []string{"gvisor"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewDriver: %v", err)
+	}
+
+	plan := SlotPlan{
+		TenantID:         "tenant-acme",
+		WorkspaceID:      "ws-1",
+		SlotID:           "slot-uid-1",
+		SlotGeneration:   1,
+		CapabilityID:     "coding",
+		IsolationProfile: multitenant.IsolationHardened,
+		NetworkPolicyRef: "air-gapped",
+		Image:            "sandbox/coding:v1",
+		Command:          []string{"/usr/local/bin/sandbox-pod-runtime", "supervisor"},
+		NanoCPUs:         1_000_000_000,
+		MemoryBytes:      512 << 20,
+	}
+
+	spec, err := drv.CreateSlotPod(context.Background(), plan)
+	if err != nil {
+		t.Fatalf("CreateSlotPod: %v", err)
+	}
+	if spec.RestartPolicy != "Never" || spec.ShareProcessNamespace {
+		t.Fatalf("expected RestartPolicy=Never and ShareProcessNamespace=false, got %+v", spec)
+	}
+
+	ep, err := drv.ResolveLiveEndpoint(context.Background(), "tenant-acme", "ws-1", "slot-uid-1", 1)
+	if err != nil || ep.PodUID == "" {
+		t.Fatalf("ResolveLiveEndpoint = (%+v, %v)", ep, err)
+	}
+	origUID := ep.PodUID
+
+	// Deleting with a stale/wrong UID must fail closed without touching the live Pod.
+	if err := drv.DeleteSlotPodWithUID(context.Background(), "slot-uid-1", "uid-stale"); !errors.Is(err, ErrPodUIDMismatch) {
+		t.Fatalf("expected ErrPodUIDMismatch, got %v", err)
+	}
+	if client.precondCalls != 1 {
+		t.Fatalf("expected PreconditionedPodDeleter to be invoked once, got %d", client.precondCalls)
+	}
+
+	// Stale/same SlotGeneration must fail closed with ErrOwnershipMismatch (P0-17).
+	if _, err := drv.ReplaceTerminalSlotPod(context.Background(), plan); !errors.Is(err, ErrOwnershipMismatch) {
+		t.Fatalf("expected ErrOwnershipMismatch for same generation, got %v", err)
+	}
+	// Newer generation still refuses to replace an active Running Pod (ErrPodAlreadyActive).
+	nextPlan := plan
+	nextPlan.SlotGeneration = 2
+	if _, err := drv.ReplaceTerminalSlotPod(context.Background(), nextPlan); !errors.Is(err, ErrPodAlreadyActive) {
+		t.Fatalf("expected ErrPodAlreadyActive, got %v", err)
+	}
+
+	// If a container unexpectedly restarts in-place, ResolveLiveEndpoint must fail closed with ErrContainerRestarted.
+	key := "sandbox-workloads/sbx-slot-uid-1"
+	base.mu.Lock()
+	st := base.pods[key]
+	st.ContainerRestartCount = 1
+	base.pods[key] = st
+	base.mu.Unlock()
+	if _, err := drv.ResolveLiveEndpoint(context.Background(), "tenant-acme", "ws-1", "slot-uid-1", 1); !errors.Is(err, ErrContainerRestarted) || !errors.Is(err, ErrPodNotRunning) {
+		t.Fatalf("expected ErrContainerRestarted + ErrPodNotRunning, got %v", err)
+	}
+
+	// Mark Pod terminal (Failed) -> ResolveLiveEndpoint reports ErrPodTerminal, and ReplaceTerminalSlotPod replaces it with a new UID.
+	base.mu.Lock()
+	st = base.pods[key]
+	st.Phase = "Failed"
+	st.ContainerRestartCount = 0
+	st.TerminatedReason = "Error"
+	base.pods[key] = st
+	base.mu.Unlock()
+	if _, err := drv.ResolveLiveEndpoint(context.Background(), "tenant-acme", "ws-1", "slot-uid-1", 1); !errors.Is(err, ErrPodTerminal) || !errors.Is(err, ErrPodNotRunning) {
+		t.Fatalf("expected ErrPodTerminal + ErrPodNotRunning, got %v", err)
+	}
+
+	plan.SlotGeneration = 2
+	if _, err := drv.ReplaceTerminalSlotPod(context.Background(), plan); err != nil {
+		t.Fatalf("ReplaceTerminalSlotPod: %v", err)
+	}
+	newEP, err := drv.ResolveLiveEndpoint(context.Background(), "tenant-acme", "ws-1", "slot-uid-1", 2)
+	if err != nil {
+		t.Fatalf("ResolveLiveEndpoint after replacement: %v", err)
+	}
+	if newEP.PodUID == origUID {
+		t.Fatalf("expected new Pod UID after replacement, got same %q", newEP.PodUID)
+	}
+
+	// Client without PreconditionedPodDeleter MUST fail closed with ErrPreconditionUnsupported (P0-17).
+	fallbackDrv, err := NewDriver(Config{
+		Namespace:    "sandbox-workloads",
+		ControllerID: "ctrl-prod-1",
+		Client:       base,
+	})
+	if err != nil {
+		t.Fatalf("fallback NewDriver: %v", err)
+	}
+	if err := fallbackDrv.DeleteSlotPodWithUID(context.Background(), "slot-uid-1", newEP.PodUID); !errors.Is(err, ErrPreconditionUnsupported) {
+		t.Fatalf("expected ErrPreconditionUnsupported when client lacks atomic UID precondition, got %v", err)
 	}
 }

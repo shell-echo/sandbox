@@ -55,11 +55,16 @@ const (
 )
 
 var (
-	ErrInvalidPodPlan    = errors.New("invalid kubernetes slot pod plan")
-	ErrPodNotFound       = errors.New("kubernetes slot pod not found")
-	ErrPodNotRunning     = errors.New("kubernetes slot pod is not running")
-	ErrOwnershipMismatch = errors.New("kubernetes pod ownership or generation mismatch")
-	ErrPVCOwnership      = errors.New("kubernetes workspace pvc ownership or capacity verification failed")
+	ErrInvalidPodPlan          = errors.New("invalid kubernetes slot pod plan")
+	ErrPodNotFound             = errors.New("kubernetes slot pod not found")
+	ErrPodNotRunning           = errors.New("kubernetes slot pod is not running")
+	ErrPodTerminal             = errors.New("kubernetes slot pod is in terminal phase")
+	ErrContainerRestarted      = errors.New("kubernetes slot pod container restarted in-place")
+	ErrPodUIDMismatch          = errors.New("kubernetes pod uid precondition mismatch")
+	ErrPreconditionUnsupported = errors.New("kubernetes pod client does not support atomic uid preconditions")
+	ErrPodAlreadyActive        = errors.New("kubernetes slot pod is still active")
+	ErrOwnershipMismatch       = errors.New("kubernetes pod ownership or generation mismatch")
+	ErrPVCOwnership            = errors.New("kubernetes workspace pvc ownership or capacity verification failed")
 )
 
 // Toleration models a Kubernetes taint toleration for dedicated node pools.
@@ -121,6 +126,8 @@ type PodSpec struct {
 	Name                         string             `json:"name"`
 	Namespace                    string             `json:"namespace"`
 	Labels                       map[string]string  `json:"labels"`
+	RestartPolicy                string             `json:"restart_policy"`
+	ShareProcessNamespace        bool               `json:"share_process_namespace"`
 	RuntimeClassName             string             `json:"runtime_class_name,omitempty"`
 	NetworkPolicyRef             string             `json:"network_policy_ref"`
 	NodeSelector                 map[string]string  `json:"node_selector,omitempty"`
@@ -147,12 +154,22 @@ type PodSpec struct {
 
 // PodStatus captures observed Kubernetes Pod state for inspection & gateway routing.
 type PodStatus struct {
-	Name      string
-	Namespace string
-	Labels    map[string]string
-	Phase     string // "Pending" | "Running" | "Succeeded" | "Failed"
-	PodIP     string
-	NodeName  string
+	UID                   string
+	Name                  string
+	Namespace             string
+	Labels                map[string]string
+	Phase                 string // "Pending" | "Running" | "Succeeded" | "Failed"
+	PodIP                 string
+	NodeName              string
+	DeletionTimestamp     string
+	NotReady              bool
+	ContainerRestartCount int32
+	TerminatedReason      string
+}
+
+// IsTerminal reports whether the Pod has reached a terminal Kubernetes phase.
+func (s PodStatus) IsTerminal() bool {
+	return s.Phase == "Succeeded" || s.Phase == "Failed"
 }
 
 // PodClient is the narrow port to Kubernetes Pod APIs (in-cluster REST or fake).
@@ -161,6 +178,14 @@ type PodClient interface {
 	GetPod(ctx context.Context, namespace, name string) (PodStatus, error)
 	DeletePod(ctx context.Context, namespace, name string) error
 	ListManagedPods(ctx context.Context, namespace, controllerID string) ([]PodStatus, error)
+}
+
+// PreconditionedPodDeleter is an optional focused capability interface for
+// Kubernetes clients that support atomic API-server UID precondition deletes
+// (metav1.Preconditions{UID: &expectedUID}) so a stale cleanup can never
+// delete a newly created Pod that reused the same name.
+type PreconditionedPodDeleter interface {
+	DeletePodWithPreconditions(ctx context.Context, namespace, name, expectedUID string) error
 }
 
 // PVCVerifier optionally validates that a workspace PVC exists in the target
@@ -198,6 +223,7 @@ type SlotPlan struct {
 // LivePodEndpoint holds private internal routing coordinates for stateless
 // Live Gateways (never exposed in public API DTOs).
 type LivePodEndpoint struct {
+	PodUID       string
 	NodeName     string
 	PodIP        string
 	RFBPort      int
@@ -367,6 +393,8 @@ func (d *Driver) BuildPodSpec(plan SlotPlan) (PodSpec, error) {
 	spec := PodSpec{
 		Name:                         podNameForSlot(plan.SlotID),
 		Namespace:                    d.namespace,
+		RestartPolicy:                "Never",
+		ShareProcessNamespace:        false,
 		RuntimeClassName:             runtimeClass,
 		NetworkPolicyRef:             netRef,
 		NodeSelector:                 nodeSel,
@@ -448,9 +476,88 @@ func (d *Driver) DeleteSlotPod(ctx context.Context, slotID string) error {
 	return d.client.DeletePod(ctx, d.namespace, podNameForSlot(slotID))
 }
 
+// DeleteSlotPodWithUID removes the slot Pod ONLY via atomic Kubernetes API
+// UID preconditions (PreconditionedPodDeleter), failing closed if the client
+// lacks atomic precondition support or expectedUID is empty.
+func (d *Driver) DeleteSlotPodWithUID(ctx context.Context, slotID, expectedUID string) error {
+	if err := instance.ValidateID(slotID); err != nil {
+		return err
+	}
+	expectedUID = strings.TrimSpace(expectedUID)
+	if expectedUID == "" {
+		return fmt.Errorf("%w: expected pod uid is required", ErrPodUIDMismatch)
+	}
+	deleter, ok := d.client.(PreconditionedPodDeleter)
+	if !ok {
+		return ErrPreconditionUnsupported
+	}
+	return deleter.DeletePodWithPreconditions(ctx, d.namespace, podNameForSlot(slotID), expectedUID)
+}
+
+// ReplaceTerminalSlotPod validates the replacement SlotPlan (including PVC
+// ownership) BEFORE touching any existing Pod, verifies ownership labels on
+// the existing Pod, deletes it ONLY if terminal or in-place restarted using
+// atomic UID preconditions, and submits the replacement Pod.
+func (d *Driver) ReplaceTerminalSlotPod(ctx context.Context, plan SlotPlan) (PodSpec, error) {
+	// Validate replacement plan and PVC ownership BEFORE deleting the old Pod (P0-17).
+	spec, err := d.BuildPodSpec(plan)
+	if err != nil {
+		return PodSpec{}, err
+	}
+	if spec.WorkspacePVCName != "" && d.pvcVerifier != nil {
+		if err := d.pvcVerifier.VerifyWorkspacePVC(
+			ctx,
+			spec.Namespace,
+			spec.WorkspacePVCName,
+			spec.Labels[LabelTenantHash],
+			spec.Labels[LabelWorkspaceHash],
+			spec.WorkspacePVCCapacityBytes,
+		); err != nil {
+			return PodSpec{}, fmt.Errorf("%w: %v", ErrPVCOwnership, err)
+		}
+	}
+
+	st, err := d.client.GetPod(ctx, d.namespace, spec.Name)
+	if err != nil {
+		if errors.Is(err, ErrPodNotFound) {
+			if cErr := d.client.CreatePod(ctx, spec); cErr != nil {
+				return PodSpec{}, cErr
+			}
+			return spec, nil
+		}
+		return PodSpec{}, err
+	}
+
+	// Verify ownership AND monotonic slot generation so a stale plan can NEVER
+	// delete a newer generation Pod, and only replace true terminal Pods (P0-17).
+	if st.Labels[LabelManaged] != "true" ||
+		st.Labels[LabelControllerID] != d.controllerID ||
+		st.Labels[LabelTenantHash] != spec.Labels[LabelTenantHash] ||
+		st.Labels[LabelWorkspaceHash] != spec.Labels[LabelWorkspaceHash] ||
+		st.Labels[LabelSlotID] != plan.SlotID {
+		return PodSpec{}, ErrOwnershipMismatch
+	}
+	if prevGen, pErr := strconv.ParseUint(st.Labels[LabelSlotGeneration], 10, 64); pErr != nil || plan.SlotGeneration <= prevGen {
+		return PodSpec{}, ErrOwnershipMismatch
+	}
+	if !st.IsTerminal() {
+		return PodSpec{}, fmt.Errorf("%w: pod %s is in non-terminal phase %q", ErrPodAlreadyActive, st.Name, st.Phase)
+	}
+	if strings.TrimSpace(st.UID) == "" {
+		return PodSpec{}, fmt.Errorf("%w: existing terminal pod missing uid", ErrPodUIDMismatch)
+	}
+	if err := d.DeleteSlotPodWithUID(ctx, plan.SlotID, st.UID); err != nil {
+		return PodSpec{}, err
+	}
+	if err := d.client.CreatePod(ctx, spec); err != nil {
+		return PodSpec{}, err
+	}
+	return spec, nil
+}
+
 // ResolveLiveEndpoint verifies exact controller, tenant, workspace, slot ID,
-// and slot generation ownership on the running Pod before returning private
-// routing coordinates to a stateless Live Gateway replica.
+// slot generation ownership, non-terminating/non-terminal ready state, and
+// zero in-place container restarts before returning private routing coordinates.
 func (d *Driver) ResolveLiveEndpoint(ctx context.Context, tenantID, workspaceID, slotID string, slotGen uint64) (LivePodEndpoint, error) {
 	if _, err := multitenant.WorkspaceStoragePrefix(tenantID, workspaceID); err != nil {
 		return LivePodEndpoint{}, err
@@ -470,10 +577,20 @@ func (d *Driver) ResolveLiveEndpoint(ctx context.Context, tenantID, workspaceID,
 		st.Labels[LabelSlotGeneration] != strconv.FormatUint(slotGen, 10) {
 		return LivePodEndpoint{}, ErrOwnershipMismatch
 	}
-	if st.Phase != "Running" || strings.TrimSpace(st.PodIP) == "" {
+	if st.IsTerminal() {
+		return LivePodEndpoint{}, fmt.Errorf("%w: %w (phase=%s)", ErrPodNotRunning, ErrPodTerminal, st.Phase)
+	}
+	if st.ContainerRestartCount > 0 {
+		return LivePodEndpoint{}, fmt.Errorf("%w: %w (restarts=%d)", ErrPodNotRunning, ErrContainerRestarted, st.ContainerRestartCount)
+	}
+	if strings.TrimSpace(st.DeletionTimestamp) != "" || st.NotReady {
+		return LivePodEndpoint{}, ErrPodNotRunning
+	}
+	if st.Phase != "Running" || strings.TrimSpace(st.PodIP) == "" || strings.TrimSpace(st.UID) == "" {
 		return LivePodEndpoint{}, ErrPodNotRunning
 	}
 	return LivePodEndpoint{
+		PodUID:       st.UID,
 		NodeName:     st.NodeName,
 		PodIP:        st.PodIP,
 		RFBPort:      5900,
