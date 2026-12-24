@@ -11,9 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -61,7 +64,7 @@ type MemoryOrigin struct {
 	mu     sync.RWMutex
 	chunks map[string][]byte
 	puts   int
-	gets   int
+	gets   atomic.Int64
 }
 
 func NewMemoryOrigin() *MemoryOrigin {
@@ -87,7 +90,7 @@ func (m *MemoryOrigin) GetChunk(ctx context.Context, digest string) ([]byte, err
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	m.gets++
+	m.gets.Add(1)
 	raw, ok := m.chunks[digest]
 	if !ok {
 		return nil, ErrChunkNotFound
@@ -98,7 +101,7 @@ func (m *MemoryOrigin) GetChunk(ctx context.Context, digest string) ([]byte, err
 func (m *MemoryOrigin) Stats() (uniqueChunks, puts, gets int) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return len(m.chunks), m.puts, m.gets
+	return len(m.chunks), m.puts, int(m.gets.Load())
 }
 
 // CacheConfig configures the local read-through node cache.
@@ -189,6 +192,9 @@ func (s *Store) PutStream(ctx context.Context, manifestID string, src io.Reader)
 			_, _ = streamHasher.Write(chunk)
 			sum := sha256.Sum256(chunk)
 			digest := "sha256:" + hex.EncodeToString(sum[:])
+			if len(refs) >= maxManifestChunks {
+				return Manifest{}, fmt.Errorf("%w: stream exceeds max manifest chunk count %d", ErrChunkCorrupted, maxManifestChunks)
+			}
 			if pErr := s.origin.PutChunk(ctx, digest, chunk); pErr != nil {
 				return Manifest{}, fmt.Errorf("put chunk %s: %w", digest, pErr)
 			}
@@ -231,11 +237,12 @@ func (s *Store) ReadStream(ctx context.Context, m Manifest, dst io.Writer) error
 		}
 		declaredTotal += ref.Size
 	}
-	if m.TotalBytes > 0 && declaredTotal != m.TotalBytes {
-		return fmt.Errorf("%w: manifest total_bytes mismatch", ErrChunkCorrupted)
+	if declaredTotal != m.TotalBytes {
+		return fmt.Errorf("%w: manifest total_bytes mismatch (%d != %d)", ErrChunkCorrupted, declaredTotal, m.TotalBytes)
 	}
 
 	streamHasher := sha256.New()
+	var writtenTotal int64
 	for _, ref := range m.Chunks {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -247,24 +254,94 @@ func (s *Store) ReadStream(ctx context.Context, m Manifest, dst io.Writer) error
 			if err != nil {
 				return err
 			}
-			if int64(len(data)) > maxChunkBytes || (ref.Size > 0 && int64(len(data)) != ref.Size) {
+			if int64(len(data)) > maxChunkBytes || int64(len(data)) != ref.Size {
 				return fmt.Errorf("%w: fetched chunk size mismatch", ErrChunkCorrupted)
 			}
 			if err := verifyChunkDigest(ref.Digest, data); err != nil {
 				return err
 			}
 			s.cacheChunk(m.ID, ref.Digest, data)
-		} else if err := verifyChunkDigest(ref.Digest, data); err != nil {
-			return err
+		} else {
+			if int64(len(data)) != ref.Size {
+				return fmt.Errorf("%w: cached chunk size mismatch", ErrChunkCorrupted)
+			}
+			if err := verifyChunkDigest(ref.Digest, data); err != nil {
+				return err
+			}
+			// Bind this manifest ID to the shared cached chunk so Pin(m.ID) protects it.
+			s.cacheChunk(m.ID, ref.Digest, data)
 		}
+		writtenTotal += int64(len(data))
 		_, _ = streamHasher.Write(data)
 		if _, err := io.Copy(dst, bytes.NewReader(data)); err != nil {
 			return err
 		}
 	}
+	if writtenTotal != m.TotalBytes {
+		return fmt.Errorf("%w: reconstructed stream size mismatch (%d != %d)", ErrChunkCorrupted, writtenTotal, m.TotalBytes)
+	}
 	gotStream := "sha256:" + hex.EncodeToString(streamHasher.Sum(nil))
 	if m.StreamSHA256 != "" && gotStream != m.StreamSHA256 {
 		return fmt.Errorf("%w: manifest stream digest mismatch", ErrChunkCorrupted)
+	}
+	return nil
+}
+
+// ReadStreamVerified behaves like ReadStream but fails closed if the manifest
+// omits a stream-level SHA-256 digest.
+func (s *Store) ReadStreamVerified(ctx context.Context, m Manifest, dst io.Writer) error {
+	if strings.TrimSpace(m.StreamSHA256) == "" {
+		return fmt.Errorf("%w: manifest stream_sha256 is required for verified reads", ErrChunkCorrupted)
+	}
+	return s.ReadStream(ctx, m, dst)
+}
+
+// ReadStreamToFileAtomic reconstructs a verified stream into a sibling staging
+// file, validates every chunk, total length, and full stream SHA-256, fsyncs
+// the staged file, renames it onto destPath, and fsyncs the parent directory.
+// Any failure before rename removes the staging file without touching destPath;
+// a post-rename directory fsync error means destPath has already been replaced
+// while directory entry durability remains unconfirmed.
+func (s *Store) ReadStreamToFileAtomic(ctx context.Context, m Manifest, destPath string, perm os.FileMode) error {
+	if strings.TrimSpace(m.StreamSHA256) == "" {
+		return fmt.Errorf("%w: manifest stream_sha256 is required for atomic file restore", ErrChunkCorrupted)
+	}
+	if perm == 0 {
+		perm = 0o644
+	}
+	parent := filepath.Dir(destPath)
+	tmp, err := os.CreateTemp(parent, ".chunkstore-stage-*")
+	if err != nil {
+		return fmt.Errorf("create staging file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := s.ReadStreamVerified(ctx, m, tmp); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("chmod staging file: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("fsync staging file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close staging file: %w", err)
+	}
+	if err := os.Rename(tmpPath, destPath); err != nil {
+		return fmt.Errorf("atomic rename onto destination: %w", err)
+	}
+	cleanup = false
+	if err := fsyncDir(parent); err != nil {
+		return fmt.Errorf("fsync destination directory: %w", err)
 	}
 	return nil
 }

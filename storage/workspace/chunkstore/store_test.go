@@ -3,6 +3,9 @@ package chunkstore
 import (
 	"bytes"
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -88,5 +91,63 @@ func TestChunkStoreDeduplicationReadThroughAndPinAwareEviction(t *testing.T) {
 	evictedAll, _ := store.Evict()
 	if evictedAll == 0 || store.CachedBytes() != 0 {
 		t.Fatalf("expected TTL eviction to clear cache, got evicted=%d remaining=%d", evictedAll, store.CachedBytes())
+	}
+}
+
+func TestDiskOriginAtomicVerifiedRestoreAndZeroLengthChecks(t *testing.T) {
+	ctx := context.Background()
+	origin, err := NewDiskOrigin(filepath.Join(t.TempDir(), "chunks"))
+	if err != nil {
+		t.Fatalf("NewDiskOrigin: %v", err)
+	}
+	store, err := NewStore(origin, 4096, CacheConfig{MaxBytes: 16384})
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+
+	payload := bytes.Repeat([]byte("shell-echo-chunk-"), 600)
+	manifest, err := store.PutStream(ctx, "disk-art-1", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatalf("PutStream: %v", err)
+	}
+
+	// ReadStreamVerified rejects empty StreamSHA256.
+	noDigest := manifest
+	noDigest.StreamSHA256 = ""
+	if err := store.ReadStreamVerified(ctx, noDigest, &bytes.Buffer{}); !errors.Is(err, ErrChunkCorrupted) {
+		t.Fatalf("ReadStreamVerified(empty digest) err=%v, want ErrChunkCorrupted", err)
+	}
+
+	// Zero-length TotalBytes mismatch with non-empty chunks must be rejected.
+	zeroTotal := manifest
+	zeroTotal.TotalBytes = 0
+	if err := store.ReadStream(ctx, zeroTotal, &bytes.Buffer{}); !errors.Is(err, ErrChunkCorrupted) {
+		t.Fatalf("ReadStream(zero TotalBytes mismatch) err=%v, want ErrChunkCorrupted", err)
+	}
+
+	// Atomic file restore writes verified bytes and never leaves destination modified on corruption.
+	destDir := t.TempDir()
+	destPath := filepath.Join(destDir, "restored.bin")
+	if err := os.WriteFile(destPath, []byte("old-good-file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	corrupted := manifest
+	corrupted.StreamSHA256 = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+	if err := store.ReadStreamToFileAtomic(ctx, corrupted, destPath, 0o640); !errors.Is(err, ErrChunkCorrupted) {
+		t.Fatalf("ReadStreamToFileAtomic(corrupted) err=%v, want ErrChunkCorrupted", err)
+	}
+	// Existing file MUST be completely untouched after failed restore.
+	gotOld, err := os.ReadFile(destPath)
+	if err != nil || string(gotOld) != "old-good-file" {
+		t.Fatalf("destination corrupted after failed atomic restore: %q, %v", gotOld, err)
+	}
+
+	// Valid manifest atomically replaces destination with exact bytes.
+	if err := store.ReadStreamToFileAtomic(ctx, manifest, destPath, 0o640); err != nil {
+		t.Fatalf("ReadStreamToFileAtomic(valid): %v", err)
+	}
+	gotNew, err := os.ReadFile(destPath)
+	if err != nil || !bytes.Equal(gotNew, payload) {
+		t.Fatalf("atomic restored bytes mismatch (len=%d vs %d)", len(gotNew), len(payload))
 	}
 }

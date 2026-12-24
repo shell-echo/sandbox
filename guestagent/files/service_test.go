@@ -113,3 +113,93 @@ func TestServiceRejectsSymlinkRootAndBounds(t *testing.T) {
 		t.Fatalf("oversized List() err=%v", err)
 	}
 }
+
+func TestServiceStrictModeHardlinksPermissionsAndBoundedReadDir(t *testing.T) {
+	root := t.TempDir()
+	orig := filepath.Join(root, "orig.txt")
+	if err := os.WriteFile(orig, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(orig, filepath.Join(root, "hard.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(orig, filepath.Join(root, "sym.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	strict, err := NewWithOptions(root, Options{
+		RejectHardlinks: true,
+		StrictMode:      true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer strict.Close()
+
+	if _, err := strict.Stat(context.Background(), "orig.txt"); !errors.Is(err, ErrHardlink) {
+		t.Fatalf("Stat(hardlinked) err=%v, want ErrHardlink", err)
+	}
+	if _, err := strict.Snapshot(context.Background(), ""); !errors.Is(err, ErrHardlink) && !errors.Is(err, ErrUnsafePath) {
+		t.Fatalf("Snapshot(strict with symlink/hardlink) err=%v", err)
+	}
+
+	// Remove symlink and hardlink, test unreadable file maps to ErrPermission (never ErrNotFound).
+	_ = os.Remove(filepath.Join(root, "sym.txt"))
+	_ = os.Remove(filepath.Join(root, "hard.txt"))
+	unreadable := filepath.Join(root, "no-read.txt")
+	if err := os.WriteFile(unreadable, []byte("secret"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(unreadable, 0o600) })
+
+	if os.Geteuid() != 0 {
+		if _, err := strict.Stat(context.Background(), "no-read.txt"); !errors.Is(err, ErrPermission) {
+			t.Fatalf("Stat(unreadable) err=%v, want ErrPermission", err)
+		}
+		if _, err := strict.List(context.Background(), ListRequest{Limit: 10}); !errors.Is(err, ErrPermission) {
+			t.Fatalf("List(with unreadable entry) err=%v, want ErrPermission", err)
+		}
+	}
+	_ = os.Remove(unreadable)
+
+	// Test MaxDirReadEntries enforcement.
+	for i := 0; i < 5; i++ {
+		if err := os.WriteFile(filepath.Join(root, "f-"+string(rune('a'+i))+".txt"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bounded, err := NewWithOptions(root, Options{MaxDirReadEntries: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bounded.Close()
+	if _, err := bounded.List(context.Background(), ListRequest{Limit: 10}); !errors.Is(err, ErrBounds) {
+		t.Fatalf("List(over MaxDirReadEntries) err=%v, want ErrBounds", err)
+	}
+}
+
+func TestServiceConfigurableLargeFileLimitAndRevisionIncludesSize(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "data.bin")
+	if err := os.WriteFile(path, []byte("12345"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewWithOptions(root, Options{MaxDigestFileBytes: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Close()
+	if _, err := svc.Stat(context.Background(), "data.bin"); !errors.Is(err, ErrBounds) {
+		t.Fatalf("Stat(over custom MaxDigestFileBytes) err=%v, want ErrBounds", err)
+	}
+
+	allow, err := NewWithOptions(root, Options{MaxDigestFileBytes: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer allow.Close()
+	entry, err := allow.Stat(context.Background(), "data.bin")
+	if err != nil || entry.SizeBytes != 5 {
+		t.Fatalf("Stat(within custom limit) = %#v, %v", entry, err)
+	}
+}

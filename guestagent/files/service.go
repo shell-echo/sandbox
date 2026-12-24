@@ -13,7 +13,9 @@ import (
 	"os"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -29,14 +31,47 @@ const (
 	MaxSnapshotEntries = 10000
 	MaxSnapshotBytes   = int64(256 << 20)
 	MaxDigestFileBytes = int64(64 << 20)
+	MaxDirReadEntries  = 100000
+	dirReadBatchSize   = 256
 )
 
 var (
-	ErrUnsafePath = errors.New("unsafe guest-relative path")
-	ErrNotFound   = errors.New("guest file not found")
-	ErrBounds     = errors.New("guest file operation exceeds bounds")
-	ErrSpecial    = errors.New("guest file type is not allowed")
+	ErrUnsafePath             = errors.New("unsafe guest-relative path")
+	ErrNotFound               = errors.New("guest file not found")
+	ErrPermission             = errors.New("guest file permission denied")
+	ErrIO                     = errors.New("guest file io error")
+	ErrBounds                 = errors.New("guest file operation exceeds bounds")
+	ErrSpecial                = errors.New("guest file type is not allowed")
+	ErrHardlink               = errors.New("guest hardlink is not allowed")
+	ErrConcurrentModification = errors.New("guest file changed while reading")
 )
+
+// Options tunes bounds and fail-closed strictness for confined guest file
+// observation. Zero values use the conservative package defaults.
+type Options struct {
+	MaxDigestFileBytes int64
+	MaxSnapshotBytes   int64
+	MaxSnapshotEntries int
+	MaxDirReadEntries  int
+	RejectHardlinks    bool
+	StrictMode         bool
+}
+
+func (o Options) normalized() Options {
+	if o.MaxDigestFileBytes <= 0 {
+		o.MaxDigestFileBytes = MaxDigestFileBytes
+	}
+	if o.MaxSnapshotBytes <= 0 {
+		o.MaxSnapshotBytes = MaxSnapshotBytes
+	}
+	if o.MaxSnapshotEntries <= 0 {
+		o.MaxSnapshotEntries = MaxSnapshotEntries
+	}
+	if o.MaxDirReadEntries <= 0 {
+		o.MaxDirReadEntries = MaxDirReadEntries
+	}
+	return o
+}
 
 type Entry struct {
 	Path       string `json:"path"`
@@ -67,9 +102,17 @@ type SnapshotResponse struct {
 	Entries []Entry `json:"entries"`
 }
 
-type Service struct{ rootFD int }
+type Service struct {
+	mu     sync.RWMutex
+	rootFD int
+	opts   Options
+}
 
 func New(root string) (*Service, error) {
+	return NewWithOptions(root, Options{})
+}
+
+func NewWithOptions(root string, opts Options) (*Service, error) {
 	if root == "" {
 		return nil, ErrUnsafePath
 	}
@@ -77,11 +120,16 @@ func New(root string) (*Service, error) {
 	if err != nil {
 		return nil, ErrUnsafePath
 	}
-	return &Service{rootFD: fd}, nil
+	return &Service{rootFD: fd, opts: opts.normalized()}, nil
 }
 
 func (s *Service) Close() error {
-	if s == nil || s.rootFD < 0 {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rootFD < 0 {
 		return nil
 	}
 	err := unix.Close(s.rootFD)
@@ -133,9 +181,9 @@ func (s *Service) List(ctx context.Context, request ListRequest) (ListResponse, 
 	}
 	file := os.NewFile(uintptr(fd), "guest-dir")
 	defer file.Close()
-	items, err := file.ReadDir(-1)
+	items, err := readDirBounded(ctx, file, s.opts.MaxDirReadEntries)
 	if err != nil {
-		return ListResponse{}, ErrNotFound
+		return ListResponse{}, err
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Name() < items[j].Name() })
 	response := ListResponse{Items: make([]Entry, 0, request.Limit)}
@@ -149,9 +197,29 @@ func (s *Service) List(ctx context.Context, request ListRequest) (ListResponse, 
 		itemPath := join(clean, item.Name())
 		itemFD, itemInfo, err := s.open(itemPath, false)
 		if err != nil {
+			if errors.Is(err, ErrPermission) || errors.Is(err, ErrIO) || errors.Is(err, ErrBounds) {
+				return ListResponse{}, err
+			}
+			if s.opts.StrictMode {
+				return ListResponse{}, err
+			}
 			continue
 		}
+		if itemInfo.Mode().IsRegular() && s.opts.RejectHardlinks {
+			hl, hlErr := isHardlinked(itemFD)
+			if hlErr != nil {
+				_ = unix.Close(itemFD)
+				return ListResponse{}, hlErr
+			}
+			if hl {
+				_ = unix.Close(itemFD)
+				return ListResponse{}, ErrHardlink
+			}
+		}
 		_ = unix.Close(itemFD)
+		if !itemInfo.IsDir() && !itemInfo.Mode().IsRegular() && s.opts.StrictMode {
+			return ListResponse{}, ErrSpecial
+		}
 		entry := metadataEntry(itemPath, itemInfo)
 		response.Items = append(response.Items, entry)
 		if len(response.Items) == request.Limit {
@@ -178,9 +246,18 @@ func (s *Service) Stat(ctx context.Context, guestPath string) (Entry, error) {
 	if !info.Mode().IsRegular() && !info.IsDir() {
 		return Entry{}, ErrSpecial
 	}
+	if info.Mode().IsRegular() && s.opts.RejectHardlinks {
+		hl, hlErr := isHardlinked(fd)
+		if hlErr != nil {
+			return Entry{}, hlErr
+		}
+		if hl {
+			return Entry{}, ErrHardlink
+		}
+	}
 	entry := metadataEntry(clean, info)
 	if info.Mode().IsRegular() {
-		entry.Revision, err = digestFD(ctx, fd, info.Size())
+		entry.Revision, err = digestFD(ctx, fd, info, s.opts.MaxDigestFileBytes)
 	}
 	return entry, err
 }
@@ -201,43 +278,63 @@ func (s *Service) Snapshot(ctx context.Context, guestPath string) ([]Entry, erro
 		if err != nil {
 			return err
 		}
-		defer unix.Close(fd)
 		if current != "" {
 			if !info.IsDir() && !info.Mode().IsRegular() {
+				_ = unix.Close(fd)
+				if s.opts.StrictMode {
+					return ErrSpecial
+				}
 				return nil
+			}
+			if info.Mode().IsRegular() && s.opts.RejectHardlinks {
+				hl, hlErr := isHardlinked(fd)
+				if hlErr != nil {
+					_ = unix.Close(fd)
+					return hlErr
+				}
+				if hl {
+					_ = unix.Close(fd)
+					return ErrHardlink
+				}
 			}
 			entry := metadataEntry(current, info)
 			if info.Mode().IsRegular() {
 				totalBytes += info.Size()
-				if totalBytes > MaxSnapshotBytes {
+				if totalBytes > s.opts.MaxSnapshotBytes {
+					_ = unix.Close(fd)
 					return ErrBounds
 				}
-				entry.Revision, err = digestFD(ctx, fd, info.Size())
+				entry.Revision, err = digestFD(ctx, fd, info, s.opts.MaxDigestFileBytes)
 				if err != nil {
+					_ = unix.Close(fd)
 					return err
 				}
 			}
 			entries = append(entries, entry)
-			if len(entries) > MaxSnapshotEntries {
+			if len(entries) > s.opts.MaxSnapshotEntries {
+				_ = unix.Close(fd)
 				return ErrBounds
 			}
 		}
 		if !info.IsDir() {
+			_ = unix.Close(fd)
 			return nil
 		}
-		directoryFD, duplicateErr := unix.Dup(fd)
-		if duplicateErr != nil {
-			return ErrNotFound
-		}
-		file := os.NewFile(uintptr(directoryFD), "guest-dir")
-		children, readErr := file.ReadDir(-1)
+		file := os.NewFile(uintptr(fd), "guest-dir")
+		children, readErr := readDirBounded(ctx, file, s.opts.MaxDirReadEntries)
 		_ = file.Close()
 		if readErr != nil {
-			return ErrNotFound
+			return readErr
 		}
 		sort.Slice(children, func(i, j int) bool { return children[i].Name() < children[j].Name() })
 		for _, child := range children {
 			if child.Type()&os.ModeSymlink != 0 || child.Type()&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice|os.ModeCharDevice) != 0 {
+				if s.opts.StrictMode {
+					if child.Type()&os.ModeSymlink != 0 {
+						return ErrUnsafePath
+					}
+					return ErrSpecial
+				}
 				continue
 			}
 			if err := walk(join(current, child.Name())); err != nil {
@@ -253,12 +350,18 @@ func (s *Service) Snapshot(ctx context.Context, guestPath string) ([]Entry, erro
 }
 
 func (s *Service) open(clean string, requireDirectory bool) (int, os.FileInfo, error) {
-	if s == nil || s.rootFD < 0 {
+	if s == nil {
+		return -1, nil, ErrNotFound
+	}
+	s.mu.RLock()
+	if s.rootFD < 0 {
+		s.mu.RUnlock()
 		return -1, nil, ErrNotFound
 	}
 	fd, err := unix.Openat(s.rootFD, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	s.mu.RUnlock()
 	if err != nil {
-		return -1, nil, ErrNotFound
+		return -1, nil, classifyOpenError(err)
 	}
 	if clean != "" {
 		components := strings.Split(clean, "/")
@@ -278,30 +381,62 @@ func (s *Service) open(clean string, requireDirectory bool) (int, os.FileInfo, e
 	statFD, duplicateErr := unix.Dup(fd)
 	if duplicateErr != nil {
 		_ = unix.Close(fd)
-		return -1, nil, ErrNotFound
+		return -1, nil, classifyOpenError(duplicateErr)
 	}
 	file := os.NewFile(uintptr(statFD), "guest-entry")
 	info, err := file.Stat()
 	_ = file.Close()
 	if err != nil {
 		_ = unix.Close(fd)
-		return -1, nil, ErrNotFound
+		return -1, nil, classifyOpenError(err)
 	}
 	return fd, info, nil
 }
 
-func digestFD(ctx context.Context, fd int, size int64) (string, error) {
-	if size < 0 || size > MaxDigestFileBytes {
+func readDirBounded(ctx context.Context, file *os.File, maxEntries int) ([]os.DirEntry, error) {
+	entries := make([]os.DirEntry, 0)
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		batch, err := file.ReadDir(dirReadBatchSize)
+		if len(batch) > 0 {
+			if len(entries)+len(batch) > maxEntries {
+				return nil, ErrBounds
+			}
+			entries = append(entries, batch...)
+		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, classifyOpenError(err)
+		}
+	}
+	return entries, nil
+}
+
+func isHardlinked(fd int) (bool, error) {
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		return false, classifyOpenError(err)
+	}
+	return st.Nlink > 1, nil
+}
+
+func digestFD(ctx context.Context, fd int, before os.FileInfo, maxBytes int64) (string, error) {
+	size := before.Size()
+	if size < 0 || size > maxBytes {
 		return "", ErrBounds
 	}
 	dup, err := unix.Dup(fd)
 	if err != nil {
-		return "", ErrNotFound
+		return "", ErrIO
 	}
 	file := os.NewFile(uintptr(dup), "guest-file")
 	defer file.Close()
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return "", ErrNotFound
+		return "", ErrIO
 	}
 	hash := sha256.New()
 	buffer := make([]byte, 32<<10)
@@ -313,7 +448,7 @@ func digestFD(ctx context.Context, fd int, size int64) (string, error) {
 		n, readErr := file.Read(buffer)
 		if n > 0 {
 			read += int64(n)
-			if read > MaxDigestFileBytes {
+			if read > maxBytes {
 				return "", ErrBounds
 			}
 			_, _ = hash.Write(buffer[:n])
@@ -322,8 +457,18 @@ func digestFD(ctx context.Context, fd int, size int64) (string, error) {
 			break
 		}
 		if readErr != nil {
-			return "", ErrNotFound
+			return "", classifyOpenError(readErr)
 		}
+	}
+	if read != size {
+		return "", ErrConcurrentModification
+	}
+	after, statErr := file.Stat()
+	if statErr != nil {
+		return "", classifyOpenError(statErr)
+	}
+	if after.Size() != size || !after.ModTime().Equal(before.ModTime()) {
+		return "", ErrConcurrentModification
 	}
 	return "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil
 }
@@ -367,7 +512,7 @@ func metadataEntry(guestPath string, info os.FileInfo) Entry {
 	} else if info.Mode()&os.ModeSymlink != 0 {
 		typeName = "symlink"
 	}
-	revisionSource := strings.Join([]string{guestPath, typeName, info.Mode().String(), time.Unix(0, info.ModTime().UnixNano()).UTC().Format(time.RFC3339Nano)}, "\x00")
+	revisionSource := strings.Join([]string{guestPath, typeName, info.Mode().String(), strconv.FormatInt(info.Size(), 10), time.Unix(0, info.ModTime().UnixNano()).UTC().Format(time.RFC3339Nano)}, "\x00")
 	revision := sha256.Sum256([]byte(revisionSource))
 	return Entry{Path: guestPath, Name: path.Base(guestPath), Type: typeName, Mode: uint32(info.Mode().Perm()), SizeBytes: info.Size(), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339Nano), Revision: "sha256:" + hex.EncodeToString(revision[:])}
 }
@@ -376,5 +521,11 @@ func classifyOpenError(err error) error {
 	if errors.Is(err, unix.ELOOP) || errors.Is(err, unix.ENOTDIR) {
 		return ErrUnsafePath
 	}
-	return ErrNotFound
+	if errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM) {
+		return ErrPermission
+	}
+	if errors.Is(err, unix.ENOENT) || errors.Is(err, os.ErrNotExist) {
+		return ErrNotFound
+	}
+	return ErrIO
 }
