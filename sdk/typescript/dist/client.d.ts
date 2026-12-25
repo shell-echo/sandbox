@@ -3,6 +3,7 @@ export interface ClientOptions {
     apiToken?: string;
     fetchImpl?: typeof fetch;
     timeoutMs?: number;
+    allowInsecureHttp?: boolean;
 }
 export interface CreateInstanceSpec {
     name?: string;
@@ -408,7 +409,7 @@ export interface ComposableControlLeaseReleaseResult {
     control_lease_id: string;
     released: boolean;
 }
-export interface IssueComposableGrantOptions {
+export interface IssueComposableGrantOptions extends ComposableGenerationPrecondition {
     accessMode?: ComposableAccessMode;
     autoAttach?: boolean;
 }

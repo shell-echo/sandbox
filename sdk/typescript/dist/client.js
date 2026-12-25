@@ -111,8 +111,17 @@ export class SandboxClient {
             (typeof options.timeoutMs !== "number" || !Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0)) {
             throw new Error("timeoutMs must be a positive finite number");
         }
+        const apiToken = options.apiToken?.trim() || undefined;
+        if (apiToken && parsed.protocol === "http:" && !options.allowInsecureHttp) {
+            const host = parsed.hostname.toLowerCase();
+            const isIPv4Loopback = /^127(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(host);
+            const isLoopback = host === "localhost" || host === "::1" || host === "[::1]" || isIPv4Loopback;
+            if (!isLoopback) {
+                throw new Error("Refusing to send apiToken over non-loopback plaintext http:// (use https:// or pass allowInsecureHttp: true)");
+            }
+        }
         this.endpoint = raw;
-        this.apiToken = options.apiToken?.trim() || undefined;
+        this.apiToken = apiToken;
         this.fetchFn = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
         this.timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     }
@@ -694,8 +703,14 @@ export class SandboxClient {
         if (options.autoAttach) {
             bodyObj.auto_attach = true;
         }
+        const expectedGeneration = validatePositiveGeneration(options.expectedGeneration, "expectedGeneration");
+        const ifMatch = formatIfMatch(options.ifMatch);
+        if (expectedGeneration !== undefined) {
+            bodyObj.expected_generation = expectedGeneration;
+        }
+        const headers = ifMatch !== undefined ? { "If-Match": ifMatch } : undefined;
         const body = Object.keys(bodyObj).length > 0 ? bodyObj : undefined;
-        const { data: payload, status } = await this.requestWithMeta("POST", `/composable/workspaces/${encodeURIComponent(id)}/slots/${encodeURIComponent(cap)}/grants`, body, undefined, "manual");
+        const { data: payload, status } = await this.requestWithMeta("POST", `/composable/workspaces/${encodeURIComponent(id)}/slots/${encodeURIComponent(cap)}/grants`, body, headers, "manual");
         const grant = unwrapEnvelope(payload, status);
         if (!grant || typeof grant !== "object" || Array.isArray(grant)) {
             throw new Error("sandbox returned invalid grant payload");
