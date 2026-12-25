@@ -123,7 +123,8 @@ inward-dependency packages:
   `config_override_locks` + caller CIDR allowlists + TTL + policy-preserving key
   rotation), Team sub-quotas, and billing tags.
 - `cmd/verify-posture` & `deploy/kubernetes/security/`: Automated OWASP Agentic
-  Top 10 (2026) posture/drift verifier, Cilium Tetragon `TracingPolicy`, Kyverno
+  Top 10 (2026) posture/drift verifier, namespace-scoped Cilium Tetragon
+  `TracingPolicyNamespaced`, Kyverno
   Kata annotation lockdown, and `kata-clh-runtime-rs` `RuntimeClass` manifests.
 
 ## Consequences

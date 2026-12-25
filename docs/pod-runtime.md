@@ -10,7 +10,7 @@
 
 Inside a single Pod (`restartPolicy: Never`, `shareProcessNamespace: false`, `runAsUser: 1000`, `runAsGroup: 1000`, `cap-drop ALL`, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`), a single binary `sandbox-pod-runtime` runs in three isolated roles:
 
-- **`supervisor` (UID 1000)**: holds private Ed25519 auth secrets (`caller.pub`, `server.priv`), private state/staging volumes, separated `/livez`, `/restore-ready`, `/readyz` probes, one-time UDS bootstrap listener (closed and unlinked immediately after worker handshake), authoritative exec receipts/tombstones, FD-confined file store, workspace coordinator, generational store, resumable transfer manager, and dynamic extension manager.
+- **`supervisor` (UID 1000)**: holds private Ed25519 auth secrets (`caller.pub`, `server.priv`), optional supervisor-only TLS/mTLS secrets (`tls.crt`, `tls.key`, `ca.crt` via `--tls-cert-file`, `--tls-key-file`, `--tls-client-ca-file`), private state/staging volumes, separated `/livez`, `/restore-ready`, `/readyz` probes (with optional dedicated HTTP `--probe-listen` port so kubelet probes work cleanly under mTLS), one-time UDS bootstrap listener (closed and unlinked immediately after worker handshake), authoritative exec receipts/tombstones, FD-confined file store, workspace coordinator, generational store, resumable transfer manager, and dynamic extension manager.
 - **`worker` (UID 1000, isolated PID/Mount NS, `worker-seccomp.json`)**: hardens itself with `PR_SET_DUMPABLE=0`, uses `PIDNamespaceSweeper` as Linux PID 1 (`SIGSTOP → SIGKILL → wait4` + double `/proc` check), executes non-interactive `0600` scripts with a minimal explicit `BaseEnv`, listens on zero network sockets, and mounts `/uploads` and `/extensions` kernel read-only (`ReadOnly: true`).
 - **`browser` (UID 1000, isolated PID/Mount NS, `chromium-seccomp.json`)**: single-flight lazy Chromium supervisor with optional idle shutdown, crash reaping without business replay, and a strictly confined `/cdp/*` proxy (`403` on non-`/cdp/` paths and non-loopback `Origin` headers).
 
@@ -28,7 +28,7 @@ Inside a single Pod (`restartPolicy: Never`, `shareProcessNamespace: false`, `ru
 | [`podruntime/supervisor/`](../podruntime/supervisor/) | Embeddable control-plane server combining probes, auth, exec leases, files, workspace, extensions, and custom authenticated Go extension handlers. |
 | [`podruntime/client/`](../podruntime/client/) | General-purpose Go client SDK with mutual signature verification, file R/W/search, extension management, and resumable cross-node incremental sync (`SyncWorkspaceCrossNode`). |
 | [`podruntime/seccomp/`](../podruntime/seccomp/) | Hardened worker seccomp profile ([`worker-seccomp.json`](../podruntime/seccomp/worker-seccomp.json)). |
-| [`driver/kubernetes/`](../driver/kubernetes/) | Multi-container `BuildRuntimePodSpec`, dependency-free Core v1 `RESTClient`, atomic `preconditions.uid` deletion, and generation-checked terminal Pod replacement. |
+| [`driver/kubernetes/`](../driver/kubernetes/) | Multi-container `BuildRuntimePodSpec` (including optional supervisor-only TLS/mTLS Secret projection via `SupervisorTLSSecretName` / `SupervisorTLSRequireClientAuth`, named `rpc`/`probe` container ports, and HTTPS or dedicated HTTP probe routing), dependency-free Core v1 `RESTClient`, atomic `preconditions.uid` deletion, and generation-checked terminal Pod replacement. |
 
 ## 3. Four Ways to Add Custom Scripts, Code, Tools & Software
 

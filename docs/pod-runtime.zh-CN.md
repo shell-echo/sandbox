@@ -16,8 +16,8 @@
         ▼
 ┌────────────────────────────────────────────────────────────────────┐
 │ supervisor (UID 1000)                                              │
-│  • 私有 Secret 卷（caller.pub / server.priv）与私有状态/暂存卷     │
-│  • 三态探针：GET /livez、GET /restore-ready、GET /readyz           │
+│  • 私有 Secret 卷（caller.pub / server.priv）与可选 TLS/mTLS 卷    │
+│  • 三态探针：/livez、/restore-ready、/readyz（mTLS 可独立探针端口）│
 │  • 一次性 UDS 引导握手（建连后立即关闭并 unlink 监听 socket）      │
 │  • 权威执行账本与取消墓碑、目录 FD 受限文件读写与搜索              │
 │  • 工作区协调器、代际增量存储、断点续传会话、只读扩展包管理        │
@@ -48,7 +48,7 @@
 | [`podruntime/supervisor/`](../podruntime/supervisor/) | 可嵌入控制面服务器，统一编排探针、鉴权、执行租约、文件、工作区、扩展包与自定义 Go 扩展路由。 |
 | [`podruntime/client/`](../podruntime/client/) | 通用 Go 客户端 SDK，封装双向验签、非重放 `Lookup`、流式分块下载、扩展管理与跨节点增量断点续传（`SyncWorkspaceCrossNode`）。 |
 | [`podruntime/seccomp/`](../podruntime/seccomp/) | Worker 专用收紧 Seccomp 配置（[`worker-seccomp.json`](../podruntime/seccomp/worker-seccomp.json)）。 |
-| [`driver/kubernetes/`](../driver/kubernetes/) | 多容器安全 Pod 规范构建器（`BuildRuntimePodSpec`）、零外部依赖 K8s REST Client（`RESTClient`）、原子 `preconditions.uid` 删除与世代校验终端态替换。 |
+| [`driver/kubernetes/`](../driver/kubernetes/) | 多容器安全 Pod 规范构建器（`BuildRuntimePodSpec`，支持 `SupervisorTLSSecretName` / `SupervisorTLSRequireClientAuth` 仅向 supervisor 投射 TLS/mTLS Secret、命名 `rpc`/`probe` 端口及单向 HTTPS 探针或 mTLS 专用 `--probe-listen` HTTP 探针）、零外部依赖 K8s REST Client（`RESTClient`）、原子 `preconditions.uid` 删除与世代校验终端态替换。 |
 
 ## 3. 核心 HTTP 控制面（经 Ed25519 双向鉴权）
 
