@@ -31,6 +31,24 @@ FLEET_ENABLE_ALL=1 ./examples/fleet-console/run-solo-fleet-demo.sh
 
 随后在浏览器打开 `http://127.0.0.1:8088/login`，输入脚本打印的专用 `fleet_admin` 令牌即可登录（切勿将令牌放入 URL）。
 
+---
+
+## 真实 Docker 演示：实时 RFB 3.8 画面观看、人工接管与可拖动 WebM 回放
+
+如需在 Fleet Console 中直接体验**真实沙箱桌面实时观看、带 Fencing 鼠标/键盘人工接管、按需 PNG 帧预览与 Seekable WebM 录屏回放**，可一键运行 Docker 演示脚本（自动检测本机 `sandbox/full:local` / `sandbox/full:veronica`，不存在时自动从 `profiles/full` 构建）：
+
+```bash
+./examples/fleet-console/run-docker-fleet-live-demo.sh
+```
+
+脚本会启动真实的 Docker `full` 桌面工作区（`ws-desktop-live`），同时开启 `[composable.live]`、`[composable.frame_capture]`、`[composable.recording]` 与全部 `[fleet.capabilities.*]`，在容器 `DISPLAY=:99` 中打开交互式演示桌面并预录一段 Seekable WebM 视频，随后打印登录地址（`http://127.0.0.1:18088/login`）与临时 `fleet_admin` 令牌：
+
+| 实时 RFB 3.8 观看与人工接管 | 单槽位按需帧预览 | Seekable WebM HTTP 206 回放 |
+| :---: | :---: | :---: |
+| ![实时 RFB 接管](../../docs/assets/demos/fleet-live-takeover.png) | ![按需帧预览](../../docs/assets/demos/fleet-frame-preview.png) | ![WebM 录屏回放](../../docs/assets/demos/fleet-webm-playback.png) |
+
+---
+
 ### 可选：以纯净 Core 模式运行（关闭或编译期裁剪 Fleet）
 
 ```bash
@@ -48,6 +66,7 @@ go build -tags nofleet -o sandbox-core .
 
 - [`config.example.toml`](config.example.toml) — Solo 开发最小示例配置，演示 `[server.api_auth]` 与 `[fleet.auth]` 凭据域分离。
 - [`enterprise.example.toml`](enterprise.example.toml) — Enterprise 生产态独立进程 `sandbox fleet serve` 示例配置（HTTPS + OIDC JWKS + Kubernetes `k8ssource` + 哈希链审计账本 + 低基数 Prometheus `/metrics`）。
-- [`run-solo-fleet-demo.sh`](run-solo-fleet-demo.sh) — Solo 自包含启动脚本，自动创建示例工作区并安全清理临时目录。
+- [`run-solo-fleet-demo.sh`](run-solo-fleet-demo.sh) — 零 Docker（`fake` 驱动）Solo 演示脚本，用于快速体验只读脱敏元数据与应急操作。
+- [`run-docker-fleet-live-demo.sh`](run-docker-fleet-live-demo.sh) — 真实 Docker 一键演示脚本，完整演示按需帧预览、实时 RFB 3.8 画面观看、人工接管与可拖动 WebM 录屏回放。
 
 完整安全边界与 API 规范请参阅 [Fleet Console 指南](../../docs/fleet-console.zh-CN.md)、[ADR 0059](../../docs/adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md)、[ADR 0060](../../docs/adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md) 与 [ADR 0064](../../docs/adr/0064-enterprise-production-fleet-console.md)。

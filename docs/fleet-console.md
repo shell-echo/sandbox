@@ -169,6 +169,22 @@ All extended capabilities are **independently opt-in** under `[fleet.capabilitie
 
 See [ADR 0060](adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md) for the complete modular capability threat model and CSP boundaries.
 
+### Real Docker Live View, Human Takeover & Seekable WebM Playback Captures
+
+Run `./examples/fleet-console/run-docker-fleet-live-demo.sh` against a real `sandbox/full` Docker container to experience every opt-in Phase 2 capability end-to-end:
+
+![Fleet Console — Live RFB 3.8 Observation & Fenced Human Takeover](assets/demos/fleet-live-takeover.png)
+
+*Live RFB 3.8 `<canvas>` streaming a real Docker `DISPLAY=:99` desktop over a same-origin session-bound WebSocket, upgraded to `mode: control (fence #1)` with an interactive operator click (`Approve Agent Step (+1)`) executed inside the container.*
+
+![Fleet Console — On-Demand Single-Slot Frame Preview](assets/demos/fleet-frame-preview.png)
+
+*Audited on-demand `1280x720` PNG keyframe capture (`desktop_display`, zero background thumbnail walls).*
+
+![Fleet Console — Grant-Gated Seekable VP8 WebM Playback](assets/demos/fleet-webm-playback.png)
+
+*Explicitly authorized HTTP `206 Partial Content` Range playback of a finalized Seekable VP8 WebM slot recording.*
+
 ---
 
 ## Enterprise Production Mode (`sandbox fleet serve`, ADR 0064)

@@ -169,6 +169,22 @@ credentials_file = "/absolute/path/to/fleet-admins.json"
 
 完整模块化能力威胁模型与动态 CSP 边界请参阅 [ADR 0060](adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md)。
 
+### 真实 Docker 实时观看、人工接管与可拖动 WebM 录屏回放实拍
+
+运行 `./examples/fleet-console/run-docker-fleet-live-demo.sh` 启动真实 `sandbox/full` Docker 容器，即可在 Fleet Console 中端到端体验全部 Phase 2 可选能力：
+
+![Fleet Console — 实时 RFB 3.8 画面观看与带 Fencing 人工接管](assets/demos/fleet-live-takeover.png)
+
+*同源会话绑定 WebSocket 实时推流真实 Docker `DISPLAY=:99` 桌面（`RFB 3.8 connected 1280x720`），升级为 `mode: control (fence #1)` 后直接在 `<canvas>` 内点击容器中的 `Approve Agent Step (+1)` 按钮完成人工接管。*
+
+![Fleet Console — 单槽位按需关键帧预览](assets/demos/fleet-frame-preview.png)
+
+*经审计的单槽位按需 `1280x720` PNG 关键帧抓取（`desktop_display`，零后台缩略图墙）。*
+
+![Fleet Console — 显式授权 Seekable VP8 WebM 录屏回放](assets/demos/fleet-webm-playback.png)
+
+*显式审计授权后的 HTTP `206 Partial Content` Range 可拖动 Seekable VP8 WebM 录屏回放。*
+
 ---
 
 ## Enterprise 生产模式（`sandbox fleet serve`，ADR 0064）

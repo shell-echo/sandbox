@@ -31,6 +31,24 @@ FLEET_ENABLE_ALL=1 ./examples/fleet-console/run-solo-fleet-demo.sh
 
 Then open `http://127.0.0.1:8088/login` and paste the dedicated `fleet_admin` token printed by the script (never pass the token in a URL).
 
+---
+
+## Real Docker Demo: Live RFB 3.8 Viewing, Human Takeover & Seekable WebM Playback
+
+To experience **real sandbox desktop observation, live mouse/keyboard human takeover, on-demand PNG frame preview, and Seekable WebM recording playback** inside Fleet Console, run the Docker-backed launcher (auto-detects local `sandbox/full:local` / `sandbox/full:veronica` or builds `profiles/full`):
+
+```bash
+./examples/fleet-console/run-docker-fleet-live-demo.sh
+```
+
+The script boots a real Docker `full` workspace (`ws-desktop-live`) with `[composable.live]`, `[composable.frame_capture]`, `[composable.recording]`, and all `[fleet.capabilities.*]` toggles enabled, opens an interactive desktop target page inside `DISPLAY=:99`, captures an initial Seekable WebM recording, and prints the login URL (`http://127.0.0.1:18088/login`) and ephemeral `fleet_admin` token.
+
+| Live RFB 3.8 Observation & Human Takeover | On-Demand Frame Preview | Seekable WebM HTTP 206 Playback |
+| :---: | :---: | :---: |
+| ![Live RFB Takeover](../../docs/assets/demos/fleet-live-takeover.png) | ![Frame Preview](../../docs/assets/demos/fleet-frame-preview.png) | ![WebM Playback](../../docs/assets/demos/fleet-webm-playback.png) |
+
+---
+
 ### Optional: Verify Pure Core Without Fleet Console
 
 ```bash
@@ -48,6 +66,7 @@ go build -tags nofleet -o sandbox-core .
 
 - [`config.example.toml`](config.example.toml) — Minimal Solo development configuration showing separate `[server.api_auth]` and `[fleet.auth]` credential domains.
 - [`enterprise.example.toml`](enterprise.example.toml) — Enterprise production configuration for the independent `sandbox fleet serve` command (HTTPS + OIDC JWKS + Kubernetes `k8ssource` + hash-chained audit ledger + low-cardinality Prometheus `/metrics`).
-- [`run-solo-fleet-demo.sh`](run-solo-fleet-demo.sh) — Self-contained Solo launcher that creates sample workspaces, prints the dedicated `fleet_admin` token, and cleans up temporary state on exit.
+- [`run-solo-fleet-demo.sh`](run-solo-fleet-demo.sh) — Zero-Docker Solo launcher (`runtime.driver = "fake"`) for read-only metadata and fenced Ops.
+- [`run-docker-fleet-live-demo.sh`](run-docker-fleet-live-demo.sh) — Real Docker launcher demonstrating On-Demand Frame Preview, Live RFB 3.8 `<canvas>` viewing, fenced Human Takeover, and Seekable WebM Range playback.
 
 See [Fleet Console Guide](../../docs/fleet-console.md), [ADR 0059](../../docs/adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md), [ADR 0060](../../docs/adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md), and [ADR 0064](../../docs/adr/0064-enterprise-production-fleet-console.md) for the complete Solo & Enterprise security boundaries.

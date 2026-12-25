@@ -15,6 +15,6 @@
 | [`agent-integrations/`](agent-integrations/README.zh-CN.md) | OpenAI 兼容 Tool-Calling Agent、LangChain `BaseTool` / LangGraph 适配器，以及 Browser（CDP）+ Coding `site_to_markdown` 流水线。 | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |
 | [`streaming-viewer/`](streaming-viewer/README.zh-CN.md) | 零依赖 `SandboxViewer` WebRTC 实时播放器（Desktop / Browser / Terminal `fromGrant()`、键鼠与中文接管控制、`403` 实时吊销与 `.webm` 零转码回放）。 | `python3 examples/streaming-viewer/serve.py` |
 | [`mcp-client/`](mcp-client/README.zh-CN.md) | 原生 stdio MCP 配置模板（`mcp-config.json`）与真实可运行的 JSON-RPC 2.0 客户端（`mcp_stdio_demo.py`），直观展示 `cmd/mcp-server` 动态能力发现。 | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
-| [`fleet-console/`](fleet-console/README.zh-CN.md) | 可选只读脱敏 Solo Fleet Console（`fleet.enabled = true` 与独立 `fleet_admin` 会话认证）以及纯净 Core（`fleet.enabled = false` / `-tags nofleet`）运行示例。 | `./examples/fleet-console/run-solo-fleet-demo.sh` |
+| [`fleet-console/`](fleet-console/README.zh-CN.md) | 可选 Solo Fleet Console（零 Docker 只读与应急操作演示、真实 Docker **实时 RFB 3.8 画面观看、人工接管、按需帧预览与 Seekable WebM 录屏回放**）、Enterprise HTTPS 配置模板与纯净 Core（`-tags nofleet`）指南。 | `./examples/fleet-console/run-docker-fleet-live-demo.sh` |
 | [`deerflow/`](deerflow/) | 将 `sandbox` 作为 DeerFlow `SandboxProvider` 后端的 `deerflow-config.yaml` 与 `sandbox-config.toml` 模板。详见 [`docs/deerflow-integration.zh-CN.md`](../docs/deerflow-integration.zh-CN.md)。 | 详见接入指南 |
 | [`curl-quickstart.sh`](curl-quickstart.sh) | 面向本地 `sandbox serve` 的最简 `/health`、`/instances`、`/metrics` 快速验证脚本。 | `./examples/curl-quickstart.sh` |
