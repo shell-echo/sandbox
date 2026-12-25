@@ -44,7 +44,7 @@
 | :---: | :---: |
 | ![Unified Composable Capability Slots Panel](docs/assets/demos/capability-slots.png) | ![Real On-Demand VS Code Web IDE (code-server)](docs/assets/demos/vscode-live.png) |
 
-| Real On-Demand JupyterLab (`jupyter` UDS Slot · UID 1000) | Zero-Dependency WebRTC Live Control (`1920×1080` Native CDP) |
+| Real On-Demand JupyterLab (UDS · UID 1000) | Zero-Dependency WebRTC Live Control (`1920×1080` CDP) |
 | :---: | :---: |
 | ![Real On-Demand JupyterLab over Isolated UDS](docs/assets/demos/jupyter-live.png) | ![Zero-Dependency WebRTC Live Control (SandboxViewer)](docs/assets/demos/webrtc-live-viewer.png) |
 

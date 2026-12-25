@@ -182,12 +182,12 @@ demo_browser() {
   <meta charset="utf-8"/>
   <title>Sandbox · Browser Profile</title>
   <style>
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "DejaVu Sans", sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; }
-    .card { background: #1e293b; border: 2px solid #38bdf8; border-radius: 16px; padding: 40px 56px; max-width: 780px; box-shadow: 0 20px 50px rgba(0,0,0,0.45); }
-    .badge { display: inline-block; background: #0284c7; color: #fff; padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; letter-spacing: 0.05em; }
-    h1 { margin: 18px 0 10px; font-size: 34px; color: #e0f2fe; }
-    p { color: #cbd5e1; font-size: 18px; line-height: 1.6; }
-    .meta { margin-top: 24px; padding-top: 16px; border-top: 1px solid #334155; font-family: monospace; font-size: 14px; color: #7dd3fc; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "DejaVu Sans", sans-serif; background: #fafafa; color: #09090b; display: flex; align-items: center; justify-content: center; height: 100vh; }
+    .card { background: #ffffff; border: 1px solid #e4e4e7; border-radius: 12px; padding: 40px 56px; max-width: 780px; box-shadow: 0 1px 3px rgba(9,9,11,0.06); }
+    .badge { display: inline-block; background: #18181b; color: #fafafa; padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; }
+    h1 { margin: 18px 0 10px; font-size: 32px; color: #09090b; letter-spacing: -0.02em; }
+    p { color: #3f3f46; font-size: 17px; line-height: 1.6; }
+    .meta { margin-top: 24px; padding-top: 16px; border-top: 1px solid #e4e4e7; font-family: monospace; font-size: 13px; color: #71717a; }
   </style>
 </head>
 <body>
@@ -281,9 +281,9 @@ DOCKERFILE
       openbox >/tmp/openbox.log 2>&1 &
       OB_PID=$!
       sleep 1
-      xsetroot -display :99 -solid "#1e293b"
+      xsetroot -display :99 -solid "#fafafa"
       ffmpeg -y -loglevel error -f x11grab -video_size 1280x720 -i :99 -frames:v 1 \
-        -vf "drawbox=x=120:y=120:w=1040:h=480:color=#0f172a@0.92:t=fill,drawbox=x=120:y=120:w=1040:h=480:color=#22c55e:t=3,drawtext=fontfile=/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf:text=SANDBOX DESKTOP PROFILE (Xvfb + Openbox + FFmpeg):x=165:y=250:fontsize=23:fontcolor=#86efac,drawtext=fontfile=/usr/share/fonts/dejavu/DejaVuSans.ttf:text=Non-root UID 1000 / GID 1000 | Read-only rootfs | cap-drop ALL | 1280x720 X11:x=165:y=330:fontsize=19:fontcolor=#e2e8f0" \
+        -vf "drawbox=x=120:y=120:w=1040:h=480:color=#ffffff@0.98:t=fill,drawbox=x=120:y=120:w=1040:h=480:color=#e4e4e7:t=2,drawtext=fontfile=/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf:text=SANDBOX DESKTOP PROFILE (Xvfb + Openbox + FFmpeg):x=165:y=250:fontsize=23:fontcolor=#09090b,drawtext=fontfile=/usr/share/fonts/dejavu/DejaVuSans.ttf:text=Non-root UID 1000 / GID 1000 | Read-only rootfs | cap-drop ALL | 1280x720 X11:x=165:y=330:fontsize=19:fontcolor=#52525b" \
         /mnt/user-data/outputs/desktop-demo.png
       kill $OB_PID $XVFB_PID 2>/dev/null || true
     '
@@ -336,11 +336,11 @@ demo_full() {
 
       cat > /tmp/full-page.html <<HTML
 <!doctype html><html><head><meta charset="utf-8"/><title>Sandbox · Full Profile</title></head>
-<body style="margin:0;background:#111827;color:#f9fafb;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;">
-<div style="background:#1f2937;border:2px solid #a855f7;border-radius:16px;padding:40px 56px;max-width:820px;">
-  <div style="color:#c084fc;font-weight:700;letter-spacing:0.05em;">SANDBOX · FULL COMPOSITE PROFILE</div>
-  <h1 style="margin:16px 0 12px;font-size:32px;">Python + Node + Chromium CDP + Xvfb in One Hardened Container</h1>
-  <p style="color:#d1d5db;font-size:18px;line-height:1.5;">Non-root 1000:1000 · network=none · cap-drop=ALL · Custom chromium-seccomp.json · Shared /mnt/user-data</p>
+<body style="margin:0;background:#fafafa;color:#09090b;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;">
+<div style="background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:40px 56px;max-width:820px;box-shadow:0 1px 3px rgba(9,9,11,0.06);">
+  <div style="display:inline-block;background:#18181b;color:#fafafa;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:600;letter-spacing:0.04em;">SANDBOX · FULL COMPOSITE PROFILE</div>
+  <h1 style="margin:16px 0 12px;font-size:30px;color:#09090b;letter-spacing:-0.02em;">Python + Node + Chromium CDP + Xvfb in One Hardened Container</h1>
+  <p style="color:#52525b;font-size:17px;line-height:1.5;">Non-root 1000:1000 · network=none · cap-drop=ALL · Custom chromium-seccomp.json · Shared /mnt/user-data</p>
 </div></body></html>
 HTML
 
@@ -364,9 +364,9 @@ HTML
         FONT_FILE="$(find /usr/share/fonts -name "*.ttf" ! -name "*Oblique*" ! -name "*Italic*" 2>/dev/null | head -n 1 || true)"
       fi
       if [[ -n "${FONT_FILE}" ]]; then
-        VF="drawbox=x=0:y=0:w=1280:h=720:color=#1e1b4b:t=fill,drawbox=x=120:y=140:w=1040:h=440:color=#0f172a@0.95:t=fill,drawbox=x=120:y=140:w=1040:h=440:color=#a855f7:t=3,drawtext=fontfile=${FONT_FILE}:text=SANDBOX FULL PROFILE DESKTOP (Xvfb + Openbox + FFmpeg):x=160:y=255:fontsize=23:fontcolor=#d8b4fe,drawtext=fontfile=${FONT_FILE}:text=Live X11 Display 99 1280x720 Framebuffer | Same Container as Python+Node+Chromium:x=160:y=335:fontsize=18:fontcolor=#e2e8f0"
+        VF="drawbox=x=0:y=0:w=1280:h=720:color=#fafafa:t=fill,drawbox=x=120:y=140:w=1040:h=440:color=#ffffff:t=fill,drawbox=x=120:y=140:w=1040:h=440:color=#e4e4e7:t=2,drawtext=fontfile=${FONT_FILE}:text=SANDBOX FULL PROFILE DESKTOP (Xvfb + Openbox + FFmpeg):x=160:y=255:fontsize=23:fontcolor=#09090b,drawtext=fontfile=${FONT_FILE}:text=Live X11 Display 99 1280x720 Framebuffer | Same Container as Python+Node+Chromium:x=160:y=335:fontsize=18:fontcolor=#52525b"
       else
-        VF="drawbox=x=0:y=0:w=1280:h=720:color=#1e1b4b:t=fill,drawbox=x=120:y=140:w=1040:h=440:color=#0f172a:t=fill,drawbox=x=120:y=140:w=1040:h=440:color=#a855f7:t=4"
+        VF="drawbox=x=0:y=0:w=1280:h=720:color=#fafafa:t=fill,drawbox=x=120:y=140:w=1040:h=440:color=#ffffff:t=fill,drawbox=x=120:y=140:w=1040:h=440:color=#e4e4e7:t=2"
       fi
       ffmpeg -y -loglevel error -f x11grab -video_size 1280x720 -i :99 -frames:v 1 \
         -vf "${VF}" \
