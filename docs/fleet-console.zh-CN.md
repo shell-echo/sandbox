@@ -20,6 +20,10 @@ go build -tags nofleet -o sandbox .
 
 ---
 
+## 分层架构与安全边界
+
+![Sandbox Fleet Console 可选附加模块与安全边界](assets/fleet-architecture.zh-CN.svg)
+
 ## 纯基础设施定位与基线边界
 
 默认开启 `fleet.enabled = true`（且 `[fleet.capabilities.*]` 全部保持 `false`）时，Fleet Console 仅观测**通用的沙箱基础设施运行元数据**：

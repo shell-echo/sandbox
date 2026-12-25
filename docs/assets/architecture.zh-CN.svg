@@ -1,12 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 632" width="1080" height="632" role="img" aria-label="Sandbox 系统架构总览">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 752" width="1120" height="752" role="img" aria-label="Sandbox 系统架构总览">
   <defs>
     <style>
       .title { font: 700 18px -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif; fill: #0F172A; }
       .subtitle { font: 400 12px -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif; fill: #64748B; }
       .layer-label { font: 700 13px -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif; }
-      .card-title { font: 600 13px -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif; }
-      .card-sub { font: 400 11px -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif; opacity: 0.85; }
+      .card-title { font: 600 12.5px -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif; }
+      .card-sub { font: 400 10.8px -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif; opacity: 0.88; }
+      .strip-text { font: 600 11px -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif; }
       .arrow-label { font: 500 11px -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif; fill: #64748B; }
+      .badge-text { font: 700 10px -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif; letter-spacing: 0.2px; }
     </style>
     <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B"/>
@@ -17,139 +19,184 @@
     <marker id="arrow-h-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#7C3AED"/>
     </marker>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
   </defs>
 
   <!-- Outer Canvas -->
-  <rect x="0" y="0" width="1080" height="632" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="0" y="0" width="1120" height="752" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
 
   <!-- Header -->
-  <text x="28" y="34" class="title">Sandbox · 系统架构总览</text>
-  <text x="1052" y="34" text-anchor="end" class="subtitle">契约锁定 · 动态热插拔槽位 · 非 Root / 只读根 / 定制 Seccomp</text>
+  <text x="28" y="34" class="title">Sandbox · 系统架构总览（Core 内核、控制面与可选附加模块）</text>
+  <text x="1092" y="34" text-anchor="end" class="subtitle">契约锁定 · 动态热插拔槽位 · K8s RuntimePod · 可裁剪 Fleet 控制台（-tags nofleet）</text>
 
   <!-- ==================== LAYER 1: CLIENTS ==================== -->
   <g>
-    <rect x="28" y="50" width="1024" height="90" rx="12" fill="#F8FAFF" stroke="#818CF8" stroke-width="1.5"/>
-    <text x="48" y="71" class="layer-label" fill="#312E81">1. 接入层 · Clients &amp; Agent Ecosystem</text>
+    <rect x="28" y="50" width="1064" height="88" rx="12" fill="#F8FAFF" stroke="#818CF8" stroke-width="1.5"/>
+    <text x="48" y="70" class="layer-label" fill="#312E81">1. 接入层 · Clients, Operators &amp; Agent Ecosystem</text>
 
-    <rect x="48" y="82" width="234" height="46" rx="8" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.2"/>
-    <text x="165" y="102" text-anchor="middle" class="card-title" fill="#1E1B4B">Web UI &amp; SandboxViewer</text>
-    <text x="165" y="119" text-anchor="middle" class="card-sub" fill="#3730A3">productweb · WebRTC 实时流与接管</text>
+    <rect x="48" y="80" width="244" height="46" rx="8" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.2"/>
+    <text x="170" y="100" text-anchor="middle" class="card-title" fill="#1E1B4B">Web UI &amp; SandboxViewer</text>
+    <text x="170" y="116" text-anchor="middle" class="card-sub" fill="#3730A3">productweb · Fleet UI · WebRTC/RFB</text>
 
-    <rect x="298" y="82" width="234" height="46" rx="8" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.2"/>
-    <text x="415" y="102" text-anchor="middle" class="card-title" fill="#1E1B4B">外部平台 / Agent 框架</text>
-    <text x="415" y="119" text-anchor="middle" class="card-sub" fill="#3730A3">Provider 契约 · DeerFlow 适配器</text>
+    <rect x="308" y="80" width="244" height="46" rx="8" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.2"/>
+    <text x="430" y="100" text-anchor="middle" class="card-title" fill="#1E1B4B">外部平台 / Agent 框架</text>
+    <text x="430" y="116" text-anchor="middle" class="card-sub" fill="#3730A3">Provider 契约 · DeerFlow 适配器</text>
 
-    <rect x="548" y="82" width="234" height="46" rx="8" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.2"/>
-    <text x="665" y="102" text-anchor="middle" class="card-title" fill="#1E1B4B">MCP Server</text>
-    <text x="665" y="119" text-anchor="middle" class="card-sub" fill="#3730A3">cmd/mcp-server（动态能力发现）</text>
+    <rect x="568" y="80" width="244" height="46" rx="8" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.2"/>
+    <text x="690" y="100" text-anchor="middle" class="card-title" fill="#1E1B4B">MCP Server</text>
+    <text x="690" y="116" text-anchor="middle" class="card-sub" fill="#3730A3">cmd/mcp-server（动态能力发现）</text>
 
-    <rect x="798" y="82" width="234" height="46" rx="8" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.2"/>
-    <text x="915" y="102" text-anchor="middle" class="card-title" fill="#1E1B4B">Python / TypeScript SDK</text>
-    <text x="915" y="119" text-anchor="middle" class="card-sub" fill="#3730A3">零依赖 · /instances · /composable/*</text>
+    <rect x="828" y="80" width="244" height="46" rx="8" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.2"/>
+    <text x="950" y="100" text-anchor="middle" class="card-title" fill="#1E1B4B">Go / Python / TypeScript SDK</text>
+    <text x="950" y="116" text-anchor="middle" class="card-sub" fill="#3730A3">零依赖 · /instances · /composable/*</text>
   </g>
 
   <!-- Connector 1 -> 2 -->
-  <line x1="540" y1="140" x2="540" y2="160" stroke="#64748B" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="420" y1="138" x2="420" y2="158" stroke="#64748B" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="936" y1="138" x2="936" y2="158" stroke="#475569" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-slate)"/>
 
-  <!-- ==================== LAYER 2: CONTROL SURFACES ==================== -->
+  <!-- ==================== LAYER 2: CONTROL SURFACES + OPTIONAL FLEET ADDON ==================== -->
   <g>
-    <rect x="28" y="164" width="1024" height="90" rx="12" fill="#F0F9FF" stroke="#38BDF8" stroke-width="1.5"/>
-    <text x="48" y="185" class="layer-label" fill="#075985">2. 控制面 · Three Decoupled Control Surfaces</text>
+    <rect x="28" y="162" width="754" height="106" rx="12" fill="#F0F9FF" stroke="#38BDF8" stroke-width="1.5"/>
+    <text x="46" y="182" class="layer-label" fill="#075985">2. 三面解耦控制面（核心单向依赖，不反向依赖控制台）</text>
 
-    <rect x="48" y="196" width="310" height="46" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.2"/>
-    <text x="203" y="216" text-anchor="middle" class="card-title" fill="#0C4A6E">Product API &amp; Web BFF</text>
-    <text x="203" y="233" text-anchor="middle" class="card-sub" fill="#0369A1">工作区 · 权限 · 文件 · 传输 · 加密录制</text>
+    <rect x="46" y="193" width="224" height="62" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.2"/>
+    <text x="158" y="213" text-anchor="middle" class="card-title" fill="#0C4A6E">Product API &amp; Web BFF</text>
+    <text x="158" y="229" text-anchor="middle" class="card-sub" fill="#0369A1">product-contract/ · 工作区控制面</text>
+    <text x="158" y="244" text-anchor="middle" class="card-sub" fill="#0369A1">权限 · 文件 · 传输 · 加密录制</text>
 
-    <line x1="358" y1="219" x2="381" y2="219" stroke="#0284C7" stroke-width="1.6" marker-end="url(#arrow-h)"/>
+    <line x1="270" y1="224" x2="292" y2="224" stroke="#0284C7" stroke-width="1.6" marker-end="url(#arrow-h)"/>
 
-    <rect x="385" y="196" width="310" height="46" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.2"/>
-    <text x="540" y="216" text-anchor="middle" class="card-title" fill="#0C4A6E">契约锁定 Provider API</text>
-    <text x="540" y="233" text-anchor="middle" class="card-sub" fill="#0369A1">contract/ · 受控执行 · 异步生命周期</text>
+    <rect x="296" y="193" width="224" height="62" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.2"/>
+    <text x="408" y="213" text-anchor="middle" class="card-title" fill="#0C4A6E">契约锁定 Provider API</text>
+    <text x="408" y="229" text-anchor="middle" class="card-sub" fill="#0369A1">contract/ · 受控执行与证据</text>
+    <text x="408" y="244" text-anchor="middle" class="card-sub" fill="#0369A1">异步生命周期 · 出口网络隔离</text>
 
-    <rect x="722" y="196" width="310" height="46" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.2"/>
-    <text x="877" y="216" text-anchor="middle" class="card-title" fill="#0C4A6E">本地与可组合 API (serve)</text>
-    <text x="877" y="233" text-anchor="middle" class="card-sub" fill="#0369A1">/instances · /composable/* · 生产 Fail-Closed</text>
+    <rect x="540" y="193" width="224" height="62" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.2"/>
+    <text x="652" y="213" text-anchor="middle" class="card-title" fill="#0C4A6E">本地与可组合 API</text>
+    <text x="652" y="229" text-anchor="middle" class="card-sub" fill="#0369A1">sandbox serve · /instances</text>
+    <text x="652" y="244" text-anchor="middle" class="card-sub" fill="#0369A1">/composable/* · 生产 Fail-Closed</text>
+
+    <!-- Strictly Optional Fleet Console Addon (Bypass) -->
+    <rect x="798" y="162" width="294" height="106" rx="12" fill="#F8FAFC" stroke="#475569" stroke-width="1.6" stroke-dasharray="6 4"/>
+    <text x="814" y="182" class="layer-label" fill="#1E293B">可选 Fleet Console 附加模块</text>
+    <rect x="1008" y="169" width="72" height="17" rx="4" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1"/>
+    <text x="1044" y="181" text-anchor="middle" class="badge-text" fill="#334155">-tags nofleet</text>
+
+    <rect x="814" y="193" width="262" height="62" rx="8" fill="#FFFFFF" stroke="#64748B" stroke-width="1.2"/>
+    <text x="945" y="212" text-anchor="middle" class="card-title" fill="#0F172A">Solo 回环 HTTP · Enterprise HTTPS</text>
+    <text x="945" y="228" text-anchor="middle" class="card-sub" fill="#334155">OIDC / mTLS · 双人审批 Break-Glass</text>
+    <text x="945" y="244" text-anchor="middle" class="card-sub" fill="#475569">哈希链审计 · /metrics · Ops/RFB/回放</text>
   </g>
 
-  <!-- Connector 2 -> 3 -->
-  <line x1="540" y1="254" x2="540" y2="274" stroke="#64748B" stroke-width="2" marker-end="url(#arrow)"/>
+  <!-- Connectors 2 -> 3 -->
+  <line x1="420" y1="268" x2="420" y2="290" stroke="#64748B" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="945" y1="268" x2="945" y2="290" stroke="#475569" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrow-slate)"/>
+  <text x="955" y="283" class="arrow-label">旁路只读投影（零干扰）</text>
 
-  <!-- ==================== LAYER 3: ORCHESTRATION & GATEWAY ==================== -->
+  <!-- ==================== LAYER 3: ORCHESTRATION, GOVERNANCE & GATEWAYS ==================== -->
   <g>
-    <rect x="28" y="278" width="1024" height="90" rx="12" fill="#FAF5FF" stroke="#A78BFA" stroke-width="1.5"/>
-    <text x="48" y="299" class="layer-label" fill="#5B21B6">3. 动态编排与流式网关 · Orchestration &amp; Streaming Gateway</text>
+    <rect x="28" y="294" width="1064" height="104" rx="12" fill="#FAF5FF" stroke="#A78BFA" stroke-width="1.5"/>
+    <text x="48" y="314" class="layer-label" fill="#5B21B6">3. 动态编排、生命周期治理与流式网关 · Orchestration, Governance &amp; Gateways</text>
 
-    <rect x="48" y="310" width="310" height="46" rx="8" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1.2"/>
-    <text x="203" y="330" text-anchor="middle" class="card-title" fill="#3B0764">声明式 Capability Registry</text>
-    <text x="203" y="347" text-anchor="middle" class="card-sub" fill="#6D28D9">internal/composable · ETag · WorkspaceSession</text>
+    <rect x="48" y="324" width="248" height="62" rx="8" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1.2"/>
+    <text x="172" y="344" text-anchor="middle" class="card-title" fill="#3B0764">能力注册表与配额计量</text>
+    <text x="172" y="360" text-anchor="middle" class="card-sub" fill="#6D28D9">internal/composable · ETag · 插件标准</text>
+    <text x="172" y="375" text-anchor="middle" class="card-sub" fill="#6D28D9">四级配额账本 · 持久化 WAL 计量</text>
 
-    <line x1="358" y1="333" x2="381" y2="333" stroke="#7C3AED" stroke-width="1.6" marker-end="url(#arrow-h-purple)"/>
+    <line x1="296" y1="355" x2="312" y2="355" stroke="#7C3AED" stroke-width="1.5" marker-end="url(#arrow-h-purple)"/>
 
-    <rect x="385" y="310" width="310" height="46" rx="8" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1.2"/>
-    <text x="540" y="330" text-anchor="middle" class="card-title" fill="#3B0764">Warm Pool 容器预热池</text>
-    <text x="540" y="347" text-anchor="middle" class="card-sub" fill="#6D28D9">internal/warmpool · 断网无租户 · 严格单次使用</text>
+    <rect x="316" y="324" width="248" height="62" rx="8" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1.2"/>
+    <text x="440" y="344" text-anchor="middle" class="card-title" fill="#3B0764">Warm Pool 与冷热休眠/擦除</text>
+    <text x="440" y="360" text-anchor="middle" class="card-sub" fill="#6D28D9">internal/warmpool · 断网单次使用</text>
+    <text x="440" y="375" text-anchor="middle" class="card-sub" fill="#6D28D9">单一代际休眠 · 可验证物理合规擦除</text>
 
-    <rect x="722" y="310" width="310" height="46" rx="8" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1.2"/>
-    <text x="877" y="330" text-anchor="middle" class="card-title" fill="#3B0764">流式与独立 Origin UDS 网关</text>
-    <text x="877" y="347" text-anchor="middle" class="card-sub" fill="#6D28D9">PTY · CDP 围栏 · WebRTC · UDS 实时吊销</text>
+    <rect x="580" y="324" width="248" height="62" rx="8" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1.2"/>
+    <text x="704" y="344" text-anchor="middle" class="card-title" fill="#3B0764">流式、旁路录屏与 UDS 网关</text>
+    <text x="704" y="360" text-anchor="middle" class="card-sub" fill="#6D28D9">PTY · CDP 围栏 · WebRTC / RFB 3.8</text>
+    <text x="704" y="375" text-anchor="middle" class="card-sub" fill="#6D28D9">Seekable WebM · 独立 Origin UDS</text>
+
+    <rect x="844" y="324" width="228" height="62" rx="8" fill="#F1F5F9" stroke="#64748B" stroke-width="1.2" stroke-dasharray="4 3"/>
+    <text x="958" y="344" text-anchor="middle" class="card-title" fill="#1E293B">脱敏 Fleet 数据源</text>
+    <text x="958" y="360" text-anchor="middle" class="card-sub" fill="#475569">solosource (开发) · k8ssource (企业)</text>
+    <text x="958" y="375" text-anchor="middle" class="card-sub" fill="#475569">HMAC 别名 · CI archguard 守卫</text>
   </g>
 
   <!-- Connector 3 -> 4 -->
-  <line x1="540" y1="368" x2="540" y2="388" stroke="#64748B" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="560" y1="398" x2="560" y2="418" stroke="#64748B" stroke-width="2" marker-end="url(#arrow)"/>
 
-  <!-- ==================== LAYER 4: HARDENED RUNTIME ==================== -->
+  <!-- ==================== LAYER 4: HARDENED MULTI-BACKEND RUNTIME ==================== -->
   <g>
-    <rect x="28" y="392" width="1024" height="106" rx="12" fill="#F0FDF4" stroke="#4ADE80" stroke-width="1.5"/>
-    <text x="48" y="413" class="layer-label" fill="#166534">4. 统一可组合能力层 · 加固容器运行时（非 Root · 只读根 · 定制 Seccomp）</text>
+    <rect x="28" y="422" width="1064" height="176" rx="12" fill="#F0FDF4" stroke="#4ADE80" stroke-width="1.5"/>
+    <text x="48" y="442" class="layer-label" fill="#166534">4. 统一可组合能力层与加固多后端运行时（非 Root · 只读根 · 定制 Seccomp）</text>
 
-    <rect x="48" y="424" width="186" height="44" rx="8" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/>
-    <text x="141" y="443" text-anchor="middle" class="card-title" fill="#14532D">Coding 底座</text>
-    <text x="141" y="459" text-anchor="middle" class="card-sub" fill="#15803D">Alpine · Shell · Guest Agent</text>
+    <rect x="48" y="453" width="194" height="44" rx="8" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/>
+    <text x="145" y="472" text-anchor="middle" class="card-title" fill="#14532D">Coding 与代码解释器</text>
+    <text x="145" y="488" text-anchor="middle" class="card-sub" fill="#15803D">Alpine · PTY · 亚 5ms Python</text>
 
-    <rect x="247.5" y="424" width="186" height="44" rx="8" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/>
-    <text x="340.5" y="443" text-anchor="middle" class="card-title" fill="#14532D">Browser 槽位</text>
-    <text x="340.5" y="459" text-anchor="middle" class="card-sub" fill="#15803D">Chromium CDP · 出口隔离</text>
+    <rect x="255.5" y="453" width="194" height="44" rx="8" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/>
+    <text x="352.5" y="472" text-anchor="middle" class="card-title" fill="#14532D">Browser 槽位</text>
+    <text x="352.5" y="488" text-anchor="middle" class="card-sub" fill="#15803D">Chromium CDP · 出口代理隔离</text>
 
-    <rect x="447" y="424" width="186" height="44" rx="8" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/>
-    <text x="540" y="443" text-anchor="middle" class="card-title" fill="#14532D">Desktop 槽位</text>
-    <text x="540" y="459" text-anchor="middle" class="card-sub" fill="#15803D">Xvfb · Openbox · FFmpeg</text>
+    <rect x="463" y="453" width="194" height="44" rx="8" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/>
+    <text x="560" y="472" text-anchor="middle" class="card-title" fill="#14532D">Desktop 槽位</text>
+    <text x="560" y="488" text-anchor="middle" class="card-sub" fill="#15803D">Xvfb · Openbox · FFmpeg</text>
 
-    <rect x="646.5" y="424" width="186" height="44" rx="8" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/>
-    <text x="739.5" y="443" text-anchor="middle" class="card-title" fill="#14532D">VS Code / Jupyter</text>
-    <text x="739.5" y="459" text-anchor="middle" class="card-sub" fill="#15803D">0/0 按需 · 原生 Linux UDS</text>
+    <rect x="670.5" y="453" width="194" height="44" rx="8" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/>
+    <text x="767.5" y="472" text-anchor="middle" class="card-title" fill="#14532D">VS Code / Jupyter</text>
+    <text x="767.5" y="488" text-anchor="middle" class="card-sub" fill="#15803D">0/0 按需 · 原生 Linux UDS</text>
 
-    <rect x="846" y="424" width="186" height="44" rx="8" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/>
-    <text x="939" y="443" text-anchor="middle" class="card-title" fill="#14532D">自定义 &amp; Full</text>
-    <text x="939" y="459" text-anchor="middle" class="card-sub" fill="#15803D">[capabilities.*] · profiles/full</text>
+    <rect x="878" y="453" width="194" height="44" rx="8" fill="#DCFCE7" stroke="#16A34A" stroke-width="1.2"/>
+    <text x="975" y="472" text-anchor="middle" class="card-title" fill="#14532D">自定义插件 &amp; Full</text>
+    <text x="975" y="488" text-anchor="middle" class="card-sub" fill="#15803D">sandbox.capability/v1 · full</text>
+
+    <!-- Runtime Backends Row -->
+    <rect x="48" y="507" width="332" height="50" rx="8" fill="#ECFDF5" stroke="#059669" stroke-width="1.2"/>
+    <text x="214" y="526" text-anchor="middle" class="card-title" fill="#064E3B">Docker 引擎驱动 (driver/docker)</text>
+    <text x="214" y="543" text-anchor="middle" class="card-sub" fill="#047857">runc · gVisor (runsc) · Kata · 本地与 Provider</text>
+
+    <rect x="394" y="507" width="380" height="50" rx="8" fill="#ECFDF5" stroke="#059669" stroke-width="1.4"/>
+    <text x="584" y="526" text-anchor="middle" class="card-title" fill="#064E3B">Kubernetes RuntimePod (driver/kubernetes + podruntime)</text>
+    <text x="584" y="543" text-anchor="middle" class="card-sub" fill="#047857">RuntimeClass 校验 · 身份锚点 · Pod-UID Ed25519 RPC</text>
+
+    <rect x="788" y="507" width="284" height="50" rx="8" fill="#ECFDF5" stroke="#059669" stroke-width="1.2"/>
+    <text x="930" y="526" text-anchor="middle" class="card-title" fill="#064E3B">Apple Container &amp; Fake 驱动</text>
+    <text x="930" y="543" text-anchor="middle" class="card-sub" fill="#047857">macOS 单机微虚拟机 · 内存模拟测试</text>
 
     <!-- Shared Workspace Volume Strip -->
-    <rect x="48" y="474" width="984" height="18" rx="6" fill="#CCFBF1" stroke="#0D9488" stroke-width="1.2"/>
-    <text x="540" y="487" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="11" font-weight="600" fill="#134E4A">Shared Workspace Session（/mnt/user-data · docker_volume / posix）— 跨槽位零拷贝互通</text>
+    <rect x="48" y="566" width="1024" height="22" rx="6" fill="#CCFBF1" stroke="#0D9488" stroke-width="1.2"/>
+    <text x="560" y="581" text-anchor="middle" class="strip-text" fill="#134E4A">共享工作区（/mnt/user-data · docker_volume / posix / Bound PVC）— 原子快照 · 跨节点增量同步 · SHA-256 合规擦除</text>
   </g>
 
   <!-- Connector 4 -> 5 -->
-  <line x1="540" y1="498" x2="540" y2="518" stroke="#94A3B8" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
-  <text x="552" y="512" class="arrow-label">持久化 / 吊销 / mTLS / 指标与追踪</text>
+  <line x1="560" y1="598" x2="560" y2="622" stroke="#94A3B8" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+  <text x="572" y="615" class="arrow-label">状态持久化 / 实时吊销 / 内部 mTLS / 审计与低基数指标</text>
 
   <!-- ==================== LAYER 5: SECURITY & PERSISTENCE ==================== -->
   <g>
-    <rect x="28" y="522" width="1024" height="90" rx="12" fill="#FFFBEB" stroke="#FBBF24" stroke-width="1.5"/>
-    <text x="48" y="543" class="layer-label" fill="#92400E">5. 安全、存储与可观测底座 · Security, Persistence &amp; Observability</text>
+    <rect x="28" y="626" width="1064" height="104" rx="12" fill="#FFFBEB" stroke="#FBBF24" stroke-width="1.5"/>
+    <text x="48" y="646" class="layer-label" fill="#92400E">5. 安全、存储与可观测底座 · Security, Persistence &amp; Observability</text>
 
-    <rect x="48" y="554" width="234" height="46" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.2"/>
-    <text x="165" y="574" text-anchor="middle" class="card-title" fill="#78350F">PostgreSQL 16</text>
-    <text x="165" y="591" text-anchor="middle" class="card-sub" fill="#92400E">业务状态 + 最小权限 Witness</text>
+    <rect x="48" y="657" width="244" height="58" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.2"/>
+    <text x="170" y="677" text-anchor="middle" class="card-title" fill="#78350F">PostgreSQL 16</text>
+    <text x="170" y="693" text-anchor="middle" class="card-sub" fill="#92400E">控制面状态 · 最小权限 Witness</text>
+    <text x="170" y="707" text-anchor="middle" class="card-sub" fill="#92400E">配额账本 · PITR 备份</text>
 
-    <rect x="298" y="554" width="234" height="46" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.2"/>
-    <text x="415" y="574" text-anchor="middle" class="card-title" fill="#78350F">Valkey / Redis 8</text>
-    <text x="415" y="591" text-anchor="middle" class="card-sub" fill="#92400E">共享容量配额 + 会话实时吊销</text>
+    <rect x="308" y="657" width="244" height="58" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.2"/>
+    <text x="430" y="677" text-anchor="middle" class="card-title" fill="#78350F">Valkey / Redis 8</text>
+    <text x="430" y="693" text-anchor="middle" class="card-sub" fill="#92400E">共享容量配额</text>
+    <text x="430" y="707" text-anchor="middle" class="card-sub" fill="#92400E">会话与授权实时吊销</text>
 
-    <rect x="548" y="554" width="234" height="46" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.2"/>
-    <text x="665" y="574" text-anchor="middle" class="card-title" fill="#78350F">S3 / MinIO &amp; Vault / KMS</text>
-    <text x="665" y="591" text-anchor="middle" class="card-sub" fill="#92400E">大对象存储 · 分域密钥管理</text>
+    <rect x="568" y="657" width="244" height="58" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.2"/>
+    <text x="690" y="677" text-anchor="middle" class="card-title" fill="#78350F">S3 / MinIO &amp; Vault / KMS</text>
+    <text x="690" y="693" text-anchor="middle" class="card-sub" fill="#92400E">录屏与休眠归档对象存储</text>
+    <text x="690" y="707" text-anchor="middle" class="card-sub" fill="#92400E">分域密钥 · ADR 0054 仲裁</text>
 
-    <rect x="798" y="554" width="234" height="46" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.2"/>
-    <text x="915" y="574" text-anchor="middle" class="card-title" fill="#78350F">内部 mTLS &amp; 可观测</text>
-    <text x="915" y="591" text-anchor="middle" class="card-sub" fill="#92400E">PKI / CRL · W3C 追踪 · PITR / SLO</text>
+    <rect x="828" y="657" width="244" height="58" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.2"/>
+    <text x="950" y="677" text-anchor="middle" class="card-title" fill="#78350F">内部 mTLS、审计与遥测</text>
+    <text x="950" y="693" text-anchor="middle" class="card-sub" fill="#92400E">PKI / CRL · 哈希链持久化审计</text>
+    <text x="950" y="707" text-anchor="middle" class="card-sub" fill="#92400E">低基数 Prometheus /metrics</text>
   </g>
 </svg>

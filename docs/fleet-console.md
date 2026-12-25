@@ -20,6 +20,10 @@ If a `-tags nofleet` binary is started with `fleet.enabled = false` (default), i
 
 ---
 
+## Architecture & Security Boundaries
+
+![Sandbox Fleet Console Optional Addon & Security Boundary](assets/fleet-architecture.svg)
+
 ## Pure Infrastructure Positioning & Baseline Scope
 
 By default (when `fleet.enabled = true` and all `[fleet.capabilities.*]` toggles remain `false`), Fleet Console observes **generic sandbox infrastructure metadata only**:
