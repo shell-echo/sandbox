@@ -26,6 +26,11 @@ Provider surface.
   secrets, or credentials through stable APIs.
 - Use focused optional capability interfaces rather than expanding every
   driver for features it cannot support.
+- All Web UIs across this repository (consoles, workbenches, viewers, and BFF
+  pages) must follow the unified **shadcn/ui** Zinc Neutral design system
+  (`ui.shadcn.com`: Light default + True Neutral Dark theme tokens, crisp
+  1px hairline borders, restrained Card/Badge/Button/Input/Table/Sheet
+  primitives, zero external CDN requests, strict CSP, and zero `innerHTML`).
 - Preserve unrelated worktree changes and avoid broad refactors in feature
   slices.
 

@@ -495,6 +495,32 @@ func (m *Manager) ObservationFeaturesForSpec(spec CapabilitySpec) ObservationFea
 	return features
 }
 
+// SupportsFrameCapture honestly reports whether a real SlotFrameCapturer is
+// wired and frame capture policy is enabled on this Manager.
+func (m *Manager) SupportsFrameCapture() bool {
+	if m == nil {
+		return false
+	}
+	return m.frameCapturer != nil && m.effectiveFrameCapturePolicy().Enabled
+}
+
+// ObservationFeaturesForCapability looks up capName in the active registry and
+// returns its honest runtime-verified ObservationFeatures (H7).
+func (m *Manager) ObservationFeaturesForCapability(capName Capability) (ObservationFeatures, bool) {
+	if m == nil {
+		return ObservationFeatures{}, false
+	}
+	reg := m.registry.Load()
+	if reg == nil {
+		return ObservationFeatures{}, false
+	}
+	spec, ok := reg.Get(string(capName))
+	if !ok {
+		return ObservationFeatures{}, false
+	}
+	return m.ObservationFeaturesForSpec(spec), true
+}
+
 func (m *Manager) clearFrameStateForSlot(slotID string) {
 	if m.frameCoord != nil {
 		m.frameCoord.revokeSlot(slotID)

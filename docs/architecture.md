@@ -46,18 +46,18 @@ Capabilities compose around a shared Workspace using a lightweight `coding` base
 
 ---
 
-## Package Structure
+## Package Structure & Layered Core / Addon Boundaries
 
-| Layer | Packages | Responsibility |
+`sandbox` preserves all existing package paths while enforcing four unidirectional architectural layers via automated CI import-guard tests (`internal/archguard/import_guard_test.go`, [ADR 0059](adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md)):
+
+| Architectural Layer | Packages | Responsibility & Unidirectional Guard |
 | :--- | :--- | :--- |
-| Entrypoints & Composition | `cmd/`, `roleprocess/`, `config/` | CLI parsing, config loading, fail-closed startup validation, process wiring |
-| Contracts & Conformance | `contract/`, `product-contract/`, `compatibility/`, `internal/contractlock/`, `internal/conformance/` | Locked OpenAPI/JSON schemas, semantic rules, fixtures, and conformance runners |
-| Provider | `providerapi/`, `provider/` | Admission, capability discovery, async lifecycle, restricted networking, coding/browser/desktop execution |
-| Product | `productapi/`, `productweb/`, `product/` | Workspace domain, HTTP API, web BFF, PostgreSQL/S3/guest/recording adapters |
-| Gateway & Guest | `gateway/`, `guestagent/` | Streaming proxy, CDP fencing, shared capacity/revocation, in-sandbox file & development handlers |
-| Runtime Drivers | `driver/docker/`, `driver/fake/` | Container engine adapters with focused optional capability interfaces |
-| Security & Infrastructure | `internal/workloadpki/`, `internal/workloadtlsagent/`, `internal/secretref/`, `internal/breakglass/`, `internal/artifactverify/` | Internal mTLS/PKI, CRL/witness guards, scoped secrets/KMS, break-glass, startup artifact verification |
-| Operations Libraries | `internal/backup/`, `internal/telemetry/`, `internal/rollout/` | Backup/PITR verification, low-cardinality metrics/SLO/W3C trace continuity, rollout/canary/DR planning |
+| **1. Sandbox Core** | `blocks/`, `capabilities/`, `driver/`, `podruntime/`, `guestagent/`, `storage/`, `instance/`, `internal/composable/`, `internal/egresscore/`, `internal/egressgateway/`, `internal/egressrelay/`, `internal/netpolicy/`, `internal/warmpool/`, `internal/recordingwebm/`, `server`, `server/api/` | Standalone sandbox runtime, workspace storage, capability orchestration, and Local `/instances` + `/composable/*` transport. **Never** imports `productweb/`, `internal/fleet/`, or `server/fleet/`. |
+| **Shared Foundation** | `config/`, `logger/`, `option/`, `profiles/`, `internal/secretfile/`, `internal/telemetry/` | Cross-cutting config, logging, low-cardinality telemetry, and runtime profiles. **Never** imports Optional Addons. |
+| **2. Enterprise Control Plane** | `provider/`, `providerapi/`, `product/`, `productapi/`, `gateway/`, `roleprocess/`, `internal/workloadpki/`, `internal/workloadtlsagent/`, `internal/secretref/`, `internal/breakglass/`, `internal/artifactverify/`, `internal/backup/`, `internal/rollout/` | Contract-locked Provider/Product control planes, streaming gateway, process wiring, and Phase-6 security/ops libraries. Isolated from `instance/`, `driver/`, `internal/composable/`, and Fleet addons. |
+| **3. Optional Addons** | `productweb/`, `internal/fleet/`, `internal/fleet/solosource/`, `server/fleet/` | Strictly optional, default-off browser BFFs and the read-only sanitized [Fleet Console](fleet-console.md). Fleet UI assets are embedded exclusively inside `server/fleet/` and stripped at compile time with `go build -tags nofleet .`. |
+| **4. Verification, Contracts & Gates** | `contract/`, `product-contract/`, `compatibility/`, `internal/archguard/`, `internal/contractlock/`, `internal/conformance/`, `productphase3gate/`–`productphase6gate/`, `qualification/`, `benchmarks/`, `e2e/` | Locked OpenAPI/JSON schemas, conformance runners, import-guard tests, qualification gates, and benchmarks. |
+| **Entrypoints & Composition** | `cmd/` | CLI parsing, fail-closed startup prechecks, and build-tag conditional wiring (`cmd/fleet_enabled.go` vs `cmd/fleet_disabled.go`). |
 
 ---
 

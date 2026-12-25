@@ -49,6 +49,7 @@ func runDataPlaneServe(ctx context.Context, role config.DataPlaneRole, section s
 		"guest_process":    config.GuestProcess != nil && config.GuestProcess.Enabled && role != config.DataPlaneGuest,
 		"browser_process":  config.BrowserProcess != nil && config.BrowserProcess.Enabled && role != config.DataPlaneBrowser,
 		"desktop_process":  config.DesktopProcess != nil && config.DesktopProcess.Enabled && role != config.DataPlaneDesktop,
+		"fleet":            config.Fleet != nil && config.Fleet.Enabled,
 	} {
 		if enabled {
 			return errors.New(name + " cannot share one command with " + string(role) + " authority")

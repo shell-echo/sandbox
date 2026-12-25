@@ -1,0 +1,83 @@
+# Minimal Solo development configuration enabling the optional read-only
+# Sandbox Fleet Console (ADR 0059).
+#
+# Replace the two absolute credential paths with physically distinct,
+# token-disjoint mode-0600 JSON files
+# (or run ./examples/fleet-console/run-solo-fleet-demo.sh to generate them).
+
+[application]
+name = "sandbox-solo-fleet"
+mode = "development"
+
+[logger]
+level = "info"
+
+[server.api]
+host = "127.0.0.1"
+port = 8080
+
+[server.api_auth]
+mode = "bearer_file"
+credentials_file = "/REPLACE/WITH/ABSOLUTE/PATH/local-auth.json"
+
+[repository]
+driver = "memory"
+
+[runtime]
+driver = "fake"
+
+[composable]
+enabled = true
+slot_idle_ttl_seconds = 600
+
+# For zero-Docker fake runtime demos, disable shared-volume mounting on coding:
+[capabilities.coding]
+enabled = true
+workspace_mount_mode = "none"
+
+# Strictly optional read-only operational console (defaults to enabled = false).
+# Remove this section or set enabled = false to run pure Sandbox Core with
+# zero console listeners, zero routes, and zero background goroutines.
+[fleet]
+enabled = true
+host = "127.0.0.1"
+port = 8088 # 1..65535 (excluding 80 in Solo HTTP mode); distinct from API/Provider/Gateway/Live ports
+allowed_origins = ["http://127.0.0.1:8088"]
+session_ttl_seconds = 1800
+idle_ttl_seconds = 900
+max_sessions = 64
+sync_interval_seconds = 5
+min_sync_interval_ms = 1000
+stale_after_seconds = 15
+max_workspaces = 512
+max_quarantined = 256
+max_event_queue = 256
+max_concurrent_requests = 32
+
+[fleet.auth]
+mode = "bearer_file"
+credentials_file = "/REPLACE/WITH/ABSOLUTE/PATH/fleet-admins.json"
+
+# Optional Phase 2 modular capabilities (ALL default to false — ADR 0060).
+# Uncomment any block below AND grant the matching scope(s) in fleet-admins.json
+# (fleet:ops, fleet:frame, fleet:live, fleet:takeover, fleet:playback, fleet:breakglass).
+# Note: Frame Preview, Live Terminal/RFB, and Seekable WebM Playback require
+# runtime.driver = "docker" with [composable.live] / [composable.recording] enabled.
+#
+# [fleet.capabilities.ops]
+# enabled = true
+#
+# [fleet.capabilities.frame_preview]
+# enabled = true
+# require_breakglass_ticket = false
+#
+# [fleet.capabilities.live]
+# enabled = true
+# allow_takeover = true
+# require_breakglass_ticket = false
+# max_ticket_ttl_seconds = 30 # 10..60
+#
+# [fleet.capabilities.playback]
+# enabled = true
+# allow_control = true
+# require_breakglass_ticket = false

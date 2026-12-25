@@ -81,3 +81,22 @@ See the complete demo walkthrough in [`examples/demo/README.md`](../examples/dem
 ## 7. Unified Composable Capabilities (`coding` + `browser` / `desktop` / `vscode` / `jupyter` / Custom)
 
 To compose peer on-demand slots around one Local Workspace (including `0/0` zero-resident `vscode` / `jupyter` over isolated native Linux UDS + Web Gateway, or custom declarative `[capabilities.<id>]` entries), follow the [Composable Capability Layer Guide](composable-capabilities.md) (with Python/TypeScript SDK examples) and adapt the ready-to-use templates in [`examples/composable/`](../examples/composable/).
+
+---
+
+## 8. Optional Read-Only Fleet Console & Pure Core (`-tags nofleet`)
+
+By default, `fleet.enabled = false` runs pure Sandbox Core with zero console listeners, routes, projection state, or background goroutines. To try the optional Solo read-only sanitized operational console (with dedicated `fleet_admin` credentials and zero-Docker fake runtime):
+
+```bash
+./examples/fleet-console/run-solo-fleet-demo.sh
+# Open http://127.0.0.1:8088/login and sign in with the printed ephemeral token
+```
+
+To compile a stripped pure Core binary with zero Fleet packages or embedded UI assets:
+
+```bash
+go build -tags nofleet -o sandbox .
+```
+
+See the [Fleet Console Guide](fleet-console.md) and [`examples/fleet-console/README.md`](../examples/fleet-console/README.md) for the live UI preview, security boundaries, and read-only API reference.

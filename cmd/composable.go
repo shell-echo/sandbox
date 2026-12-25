@@ -35,11 +35,15 @@ import (
 )
 
 type composableAssembly struct {
-	auth    *middleware.LocalAuthenticator
-	deps    *router.ComposableDeps
-	gateway server.Server
-	live    server.Server
-	reload  func(ctx context.Context) error
+	auth         *middleware.LocalAuthenticator
+	deps         *router.ComposableDeps
+	allocator    *composable.DualSlotAllocator
+	gateway      server.Server
+	gatewaySrv   *gateway.Server
+	live         server.Server
+	liveSrv      *live.Server
+	recordingSvc *recording.Service
+	reload       func(ctx context.Context) error
 }
 
 func noOpComposableClose() error { return nil }
@@ -56,7 +60,7 @@ func validateProductionComposablePrecheck(
 	if appCfg == nil || appCfg.Mode != config.ApplicationProductionMode {
 		return nil
 	}
-	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled || compCfg.EgressGateway.Enabled || compCfg.Live.Enabled || compCfg.Recording.Enabled || compCfg.Recording.StorageDir != "" || compCfg.BlocksDir != "" || compCfg.PluginsDir != "" || len(compCfg.EnabledPlugins) > 0 || len(compCfg.NetworkPolicies) > 0 || compCfg.UDS.EgressSocketRoot != "" || compCfg.UDS.EgressBridgeBinary != "" || compCfg.UDS.EgressBridgePort != 0 || (compCfg.FrameCapture.Enabled != nil && *compCfg.FrameCapture.Enabled)) {
+	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled || compCfg.EgressGateway.Enabled || compCfg.Live.Enabled || compCfg.Recording.Enabled || compCfg.Recording.StorageDir != "" || compCfg.Quota.Enabled || compCfg.Metering.Enabled || compCfg.Hibernation.Enabled || compCfg.Erasure.Enabled || compCfg.BlocksDir != "" || compCfg.PluginsDir != "" || len(compCfg.EnabledPlugins) > 0 || len(compCfg.NetworkPolicies) > 0 || compCfg.UDS.EgressSocketRoot != "" || compCfg.UDS.EgressBridgeBinary != "" || compCfg.UDS.EgressBridgePort != 0 || (compCfg.FrameCapture.Enabled != nil && *compCfg.FrameCapture.Enabled)) {
 		return errors.New("production mode rejects Local Composable / Web IDE / Live / Egress / plugin runtime until production release gates pass")
 	}
 	for id, capCfg := range capsCfg {
@@ -708,8 +712,38 @@ func newComposableRuntime(
 		)
 	}
 
+	quotaLedger, usageMeter, platformMetrics, qmErr := initComposableQuotaAndMetering(ctx, compCfg, repoCfg, serverCfg, config.Fleet)
+	if qmErr != nil {
+		if recSvc != nil {
+			_ = recSvc.Close(context.Background())
+		}
+		_ = store.Close()
+		_ = egressMgr.Close()
+		_ = egressGWProv.Close()
+		_ = allocator.Close(context.Background())
+		return nil, noOpComposableClose, qmErr
+	}
+	closeQuotaMeter := func() {
+		if usageMeter != nil {
+			_ = usageMeter.Close()
+		}
+		if quotaLedger != nil {
+			_ = quotaLedger.Close()
+		}
+	}
+	if quotaLedger != nil {
+		mgrOpts = append(mgrOpts, composable.WithQuotaController(&quotaLedgerAdapter{ledger: quotaLedger}))
+	}
+	if usageMeter != nil {
+		mgrOpts = append(mgrOpts, composable.WithUsageSink(&usageMeterAdapter{meter: usageMeter}))
+	}
+	if platformMetrics != nil {
+		mgrOpts = append(mgrOpts, composable.WithLifecycleMetrics(platformMetrics))
+	}
+
 	mgr, err := composable.NewManager(nil, mgrOpts...)
 	if err != nil {
+		closeQuotaMeter()
 		if recSvc != nil {
 			_ = recSvc.Close(context.Background())
 		}
@@ -730,6 +764,7 @@ func newComposableRuntime(
 	}
 	if isDocker {
 		if sweepErr := dockerDrv.SweepOrphanedVolumePrepContainers(ctx); sweepErr != nil {
+			closeQuotaMeter()
 			if recSvc != nil {
 				_ = recSvc.Close(context.Background())
 			}
@@ -741,6 +776,7 @@ func newComposableRuntime(
 		}
 	}
 	if err := mgr.Recover(ctx); err != nil {
+		closeQuotaMeter()
 		if recSvc != nil {
 			_ = recSvc.Close(context.Background())
 		}
@@ -752,6 +788,7 @@ func newComposableRuntime(
 	}
 	if recSvc != nil {
 		if err := recSvc.Recover(ctx); err != nil {
+			closeQuotaMeter()
 			_ = recSvc.Close(context.Background())
 			_ = store.Close()
 			_ = egressMgr.Close()
@@ -765,6 +802,7 @@ func newComposableRuntime(
 		activeLeases := mgr.ActiveEgressGatewayLeaseIDs()
 		if _, _, sweepErr := egressGWProv.SweepOrphanedGateways(ctx, activeLeases); sweepErr != nil {
 			stopRecReaper()
+			closeQuotaMeter()
 			if recSvc != nil {
 				_ = recSvc.Close(context.Background())
 			}
@@ -785,32 +823,71 @@ func newComposableRuntime(
 		return mgr.ReloadRegistry(nextReg)
 	}
 
+	var storagePurger WorkspaceStoragePurger
+	if wsMgr, ok := wsCoordinator.(*workspace.Manager); ok && wsMgr != nil {
+		storagePurger = wsMgr
+	}
+	lifecycleRT, lifeErr := initComposableLifecycle(ctx, compCfg, repoCfg, runtimeCfg, serverCfg, config.Fleet, mgr, storagePurger)
+	if lifeErr != nil {
+		stopReaper()
+		stopRecReaper()
+		closeQuotaMeter()
+		if recSvc != nil {
+			_ = recSvc.Close(context.Background())
+		}
+		_ = store.Close()
+		_ = egressMgr.Close()
+		_ = egressGWProv.Close()
+		_ = allocator.Close(context.Background())
+		return nil, noOpComposableClose, lifeErr
+	}
+
 	deps := &router.ComposableDeps{Manager: mgr, ReloadCapabilities: reloadFn}
+	if usageMeter != nil {
+		deps.Metering = &usageMeterAdapter{meter: usageMeter}
+	}
+	if lifecycleRT != nil {
+		deps.Hibernation = lifecycleRT.hibSvc
+		deps.Erasure = lifecycleRT.erasureSvc
+	}
 	asm := &composableAssembly{
-		auth:   localAuth,
-		deps:   deps,
-		reload: reloadFn,
+		auth:      localAuth,
+		deps:      deps,
+		allocator: allocator,
+		reload:    reloadFn,
 	}
 	if gwServer != nil {
 		deps.Grants = gwServer
 		asm.gateway = gwServer
+		asm.gatewaySrv = gwServer
 	}
 	if liveServer != nil {
 		deps.Live = liveServer
 		asm.live = liveServer
+		asm.liveSrv = liveServer
 	}
 	if recSvc != nil {
 		deps.Recordings = recSvc
+		asm.recordingSvc = recSvc
 	}
 	return asm, func() error {
 		stopReaper()
 		stopRecReaper()
-		var recCloseErr error
+		var recCloseErr, quotaCloseErr, meterCloseErr, lifeCloseErr error
+		if lifecycleRT != nil {
+			lifeCloseErr = lifecycleRT.Close()
+		}
 		if recSvc != nil {
 			recCloseErr = recSvc.Close(context.Background())
 		}
+		if usageMeter != nil {
+			meterCloseErr = usageMeter.Close()
+		}
+		if quotaLedger != nil {
+			quotaCloseErr = quotaLedger.Close()
+		}
 		mgr.CloseCodeContexts()
-		return errors.Join(recCloseErr, egressMgr.Close(), egressGWProv.Close(), allocator.Close(context.Background()), store.Close())
+		return errors.Join(lifeCloseErr, recCloseErr, meterCloseErr, quotaCloseErr, egressMgr.Close(), egressGWProv.Close(), allocator.Close(context.Background()), store.Close())
 	}, nil
 }
 

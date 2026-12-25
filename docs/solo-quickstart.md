@@ -22,6 +22,10 @@ mode = "development"
 host = "127.0.0.1"
 port = 8080
 
+[server.api_auth]
+mode = "bearer_file"
+credentials_file = "/absolute/path/to/local-auth.json" # mode 0600 JSON (required when composable.enabled = true)
+
 [repository]
 driver = "file"
 
@@ -93,6 +97,17 @@ FULL_SCREEN = "1920x1080"
 </script>
 
 <sandbox-viewer theme="auto" style="width: 100%; height: 720px;"></sandbox-viewer>
+```
+
+## Optional: Read-Only Fleet Console & Pure Core (`-tags nofleet`)
+
+By default, `fleet.enabled = false` starts **zero** console listeners, routes, or background projection goroutines and requires **no** Fleet configuration.
+
+- **Enable Solo Read-Only Fleet Console**: Add `[fleet] enabled = true` and a dedicated mode-`0600` `[fleet.auth]` credentials file (distinct from `server.api_auth.credentials_file`) to observe sanitized workspace/slot metadata at `http://127.0.0.1:8088/login` without affecting idle-slot TTL reclamation. See [Fleet Console Guide](fleet-console.md) and [`examples/fleet-console/`](../examples/fleet-console/README.md).
+- **Build Pure Core Without Fleet**: Strip all Fleet Go packages and embedded frontend assets at compile time:
+
+```bash
+go build -tags nofleet -o sandbox .
 ```
 
 ## Smooth Upgrade Path to Enterprise

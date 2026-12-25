@@ -23,6 +23,7 @@ func TestBuildRuntimePodSpecThreeContainersSecretsExtensionsAndRESTClient(t *tes
 		gotAuthHeader    string
 	)
 
+	wantPodName := podNameForOwnedSlot("tenant-1", "ws-1", "slot-rt-1")
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		mu.Lock()
@@ -37,13 +38,13 @@ func TestBuildRuntimePodSpecThreeContainersSecretsExtensionsAndRESTClient(t *tes
 			mu.Unlock()
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"metadata":{"uid":"uid-k8s-1"}}`))
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/namespaces/sandbox-prod/pods/sbx-slot-rt-1":
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/namespaces/sandbox-prod/pods/"+wantPodName:
 			_, _ = w.Write([]byte(`{
-				"metadata":{"uid":"uid-k8s-1","name":"sbx-slot-rt-1","namespace":"sandbox-prod","labels":{"sandbox.shell-echo.io/managed":"true","sandbox.shell-echo.io/controller-id":"ctrl-1"}},
+				"metadata":{"uid":"uid-k8s-1","name":"` + wantPodName + `","namespace":"sandbox-prod","labels":{"sandbox.shell-echo.io/managed":"true","sandbox.shell-echo.io/controller-id":"ctrl-1"}},
 				"spec":{"nodeName":"node-c"},
 				"status":{"phase":"Running","podIP":"10.244.9.10","conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[{"restartCount":0}]}
 			}`))
-		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/namespaces/sandbox-prod/pods/sbx-slot-rt-1":
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/namespaces/sandbox-prod/pods/"+wantPodName:
 			var delOpts struct {
 				Preconditions struct {
 					UID string `json:"uid"`
@@ -60,7 +61,7 @@ func TestBuildRuntimePodSpecThreeContainersSecretsExtensionsAndRESTClient(t *tes
 			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/namespaces/sandbox-prod/pods":
 			if r.URL.Query().Get("continue") == "" {
-				_, _ = w.Write([]byte(`{"metadata":{"continue":"page-2"},"items":[{"metadata":{"uid":"uid-k8s-1","name":"sbx-slot-rt-1","namespace":"sandbox-prod"},"spec":{"nodeName":"node-c"},"status":{"phase":"Running","podIP":"10.244.9.10"}}]}`))
+				_, _ = w.Write([]byte(`{"metadata":{"continue":"page-2"},"items":[{"metadata":{"uid":"uid-k8s-1","name":"` + wantPodName + `","namespace":"sandbox-prod"},"spec":{"nodeName":"node-c"},"status":{"phase":"Running","podIP":"10.244.9.10"}}]}`))
 			} else {
 				_, _ = w.Write([]byte(`{"metadata":{},"items":[{"metadata":{"uid":"uid-k8s-2","name":"sbx-slot-rt-2","namespace":"sandbox-prod"},"spec":{"nodeName":"node-d"},"status":{"phase":"Running","podIP":"10.244.9.11"}}]}`))
 			}
@@ -168,7 +169,7 @@ func TestBuildRuntimePodSpecThreeContainersSecretsExtensionsAndRESTClient(t *tes
 		t.Fatalf("unexpected auth/create payload: auth=%q", authHdr)
 	}
 
-	st, err := restClient.GetPod(ctx, "sandbox-prod", "sbx-slot-rt-1")
+	st, err := restClient.GetPod(ctx, "sandbox-prod", wantPodName)
 	if err != nil || st.UID != "uid-k8s-1" || st.NodeName != "node-c" || st.NotReady {
 		t.Fatalf("GetPod = (%+v, %v)", st, err)
 	}
@@ -179,7 +180,7 @@ func TestBuildRuntimePodSpecThreeContainersSecretsExtensionsAndRESTClient(t *tes
 		t.Fatalf("ListManagedPods pagination = (%+v, %v)", list, err)
 	}
 
-	if err := drv.DeleteSlotPodWithUID(ctx, "slot-rt-1", "uid-wrong"); !errors.Is(err, ErrPodUIDMismatch) {
+	if err := drv.DeleteSlotPodWithUID(ctx, "tenant-1", "ws-1", "slot-rt-1", "uid-wrong"); !errors.Is(err, ErrPodUIDMismatch) {
 		t.Fatalf("expected ErrPodUIDMismatch, got %v", err)
 	}
 	mu.Lock()
@@ -188,7 +189,7 @@ func TestBuildRuntimePodSpecThreeContainersSecretsExtensionsAndRESTClient(t *tes
 	if delUID != "uid-wrong" {
 		t.Fatalf("expected preconditions.uid sent in DELETE body, got %q", delUID)
 	}
-	if err := drv.DeleteSlotPodWithUID(ctx, "slot-rt-1", "uid-k8s-1"); err != nil {
+	if err := drv.DeleteSlotPodWithUID(ctx, "tenant-1", "ws-1", "slot-rt-1", "uid-k8s-1"); err != nil {
 		t.Fatalf("DeleteSlotPodWithUID matching: %v", err)
 	}
 

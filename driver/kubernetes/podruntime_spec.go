@@ -1,7 +1,10 @@
 package kubernetes
 
 import (
+	"errors"
 	"fmt"
+	"math"
+	"path"
 	"strconv"
 	"strings"
 
@@ -142,6 +145,7 @@ type RuntimePodPlan struct {
 	BootstrapTokenSecretName string // required: K8s Secret with token (mounted RO in supervisor & worker)
 	SupervisorPort           int    // defaults to 8443
 	BrowserCDPPort           int    // defaults to 9223
+	InitialReady             bool   // true ONLY for brand-new empty workspaces; false (default) enters StateRestoreReady (C-01)
 	EnableBrowser            bool
 	WorkerNanoCPUs           int64
 	WorkerMemoryBytes        int64
@@ -153,6 +157,32 @@ type RuntimePodPlan struct {
 	SupervisorEnv            map[string]string
 	WorkerEnv                map[string]string
 	ExtraContainers          []ExtraContainerPlan
+}
+
+func isValidLocalhostSeccompProfile(p string) bool {
+	p = strings.TrimSpace(p)
+	if p == "" || len(p) > 256 || strings.HasPrefix(p, "/") || strings.Contains(p, "\\") || strings.ContainsAny(p, " \t\r\n\x00") {
+		return false
+	}
+	cleaned := path.Clean(p)
+	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") || cleaned != p {
+		return false
+	}
+	return true
+}
+
+func checkedAddInt64(vals ...int64) (int64, error) {
+	var total int64
+	for _, v := range vals {
+		if v < 0 {
+			return 0, fmt.Errorf("negative resource quantity %d", v)
+		}
+		if v > math.MaxInt64-total {
+			return 0, errors.New("resource quantity sum overflows int64")
+		}
+		total += v
+	}
+	return total, nil
 }
 
 // BuildRuntimePodSpec compiles a validated multi-container PodSpec enforcing
@@ -186,7 +216,7 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 	if err != nil {
 		return RuntimePodSpec{}, fmt.Errorf("%w: %v", ErrInvalidPodPlan, err)
 	}
-	runtimeClass, err := d.runtimeCaps.ResolveK8sRuntimeClass(iso)
+	runtimeClass, err := d.resolveK8sRuntimeClass(iso)
 	if err != nil {
 		return RuntimePodSpec{}, err
 	}
@@ -194,8 +224,11 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 	if netRef == "" || !validNetworkPolicyRefPattern.MatchString(netRef) || strings.Contains(netRef, "..") {
 		return RuntimePodSpec{}, fmt.Errorf("%w: valid network_policy_ref is required", ErrInvalidPodPlan)
 	}
-	if plan.EnableBrowser && strings.TrimSpace(plan.BrowserSeccompLocalhost) == "" {
-		return RuntimePodSpec{}, fmt.Errorf("%w: browser seccomp localhost profile path is required when browser is enabled", ErrInvalidPodPlan)
+	if plan.EnableBrowser && !isValidLocalhostSeccompProfile(plan.BrowserSeccompLocalhost) {
+		return RuntimePodSpec{}, fmt.Errorf("%w: clean relative browser seccomp localhost profile path is required when browser is enabled", ErrInvalidPodPlan)
+	}
+	if strings.TrimSpace(plan.WorkerSeccompLocalhost) != "" && !isValidLocalhostSeccompProfile(plan.WorkerSeccompLocalhost) {
+		return RuntimePodSpec{}, fmt.Errorf("%w: worker seccomp localhost profile must be a clean relative path", ErrInvalidPodPlan)
 	}
 	if len(plan.SupervisorEnv) > 0 {
 		if err := capabilities.ValidateEnvMap(plan.SupervisorEnv); err != nil {
@@ -213,27 +246,59 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 		binPath = "/usr/local/bin/sandbox-pod-runtime"
 	}
 	supPort := plan.SupervisorPort
-	if supPort <= 0 {
+	if supPort == 0 {
 		supPort = 8443
 	}
+	if supPort < 1 || supPort > 65535 {
+		return RuntimePodSpec{}, fmt.Errorf("%w: supervisor_port %d out of range [1,65535]", ErrInvalidPodPlan, supPort)
+	}
 	cdpPort := plan.BrowserCDPPort
-	if cdpPort <= 0 {
+	if cdpPort == 0 {
 		cdpPort = 9223
 	}
+	if cdpPort < 1 || cdpPort > 65535 {
+		return RuntimePodSpec{}, fmt.Errorf("%w: browser_cdp_port %d out of range [1,65535]", ErrInvalidPodPlan, cdpPort)
+	}
+	if plan.EnableBrowser && cdpPort == supPort {
+		return RuntimePodSpec{}, fmt.Errorf("%w: supervisor_port and browser_cdp_port must be distinct (%d)", ErrInvalidPodPlan, supPort)
+	}
 	wsLimit := plan.WorkspaceSizeLimitBytes
-	if wsLimit <= 0 {
+	if wsLimit < 0 {
+		return RuntimePodSpec{}, fmt.Errorf("%w: workspace sizeLimit must be non-negative", ErrInvalidPodPlan)
+	}
+	if wsLimit == 0 {
 		wsLimit = defaultEphemeralStorageBytes
 	}
 	if wsLimit > maxEphemeralStorageBytes {
 		return RuntimePodSpec{}, fmt.Errorf("%w: workspace sizeLimit out of bounds", ErrInvalidPodPlan)
 	}
 	scratchLimit := plan.ScratchTmpSizeLimitBytes
-	if scratchLimit <= 0 {
+	if scratchLimit < 0 {
+		return RuntimePodSpec{}, fmt.Errorf("%w: scratch tmp sizeLimit must be non-negative", ErrInvalidPodPlan)
+	}
+	if scratchLimit == 0 {
 		scratchLimit = defaultScratchTmpBytes
 	}
+	if scratchLimit > maxEphemeralStorageBytes {
+		return RuntimePodSpec{}, fmt.Errorf("%w: scratch tmp sizeLimit out of bounds", ErrInvalidPodPlan)
+	}
 	extLimit := plan.ExtensionsSizeLimitBytes
-	if extLimit <= 0 {
+	if extLimit < 0 {
+		return RuntimePodSpec{}, fmt.Errorf("%w: extensions sizeLimit must be non-negative", ErrInvalidPodPlan)
+	}
+	if extLimit == 0 {
 		extLimit = defaultExtensionsBytes
+	}
+	if extLimit > maxEphemeralStorageBytes {
+		return RuntimePodSpec{}, fmt.Errorf("%w: extensions sizeLimit out of bounds", ErrInvalidPodPlan)
+	}
+	supEphemeral, err := checkedAddInt64(defaultSupervisorStateBytes, wsLimit, extLimit)
+	if err != nil {
+		return RuntimePodSpec{}, fmt.Errorf("%w: supervisor ephemeral storage: %v", ErrInvalidPodPlan, err)
+	}
+	wrkEphemeral, err := checkedAddInt64(scratchLimit, wsLimit)
+	if err != nil {
+		return RuntimePodSpec{}, fmt.Errorf("%w: worker ephemeral storage: %v", ErrInvalidPodPlan, err)
 	}
 
 	capID := strings.TrimSpace(plan.CapabilityID)
@@ -304,28 +369,33 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 	wrkEnv := copyEnvMap(plan.WorkerEnv)
 	wrkEnv["SANDBOX_BOOT_GENERATION"] = plan.BootGeneration
 
+	supArgs := []string{
+		"supervisor",
+		"--listen", fmt.Sprintf("0.0.0.0:%d", supPort),
+		"--bootstrap-socket", "/run/sandbox/bootstrap.sock",
+		"--bootstrap-token-file", "/run/secrets/bootstrap/token",
+		"--caller-pubkey-file", "/run/secrets/auth/caller.pub",
+		"--server-privkey-file", "/run/secrets/auth/server.priv",
+		"--workspace-dir", "/workspace",
+		"--staging-dir", "/var/lib/sandbox-staging",
+		"--state-dir", "/var/lib/sandbox-supervisor/state",
+		"--extensions-dir", "/extensions",
+	}
+	if plan.InitialReady {
+		supArgs = append(supArgs, "--initial-ready=true")
+	}
+
 	containers := []ContainerSpec{
 		{
-			Name:    "supervisor",
-			Image:   plan.Image,
-			Command: []string{binPath},
-			Args: []string{
-				"supervisor",
-				"--listen", fmt.Sprintf("0.0.0.0:%d", supPort),
-				"--bootstrap-socket", "/run/sandbox/bootstrap.sock",
-				"--bootstrap-token-file", "/run/secrets/bootstrap/token",
-				"--caller-pubkey-file", "/run/secrets/auth/caller.pub",
-				"--server-privkey-file", "/run/secrets/auth/server.priv",
-				"--workspace-dir", "/workspace",
-				"--staging-dir", "/var/lib/sandbox-staging",
-				"--state-dir", "/var/lib/sandbox-supervisor/state",
-				"--extensions-dir", "/extensions",
-			},
+			Name:                         "supervisor",
+			Image:                        plan.Image,
+			Command:                      []string{binPath},
+			Args:                         supArgs,
 			Env:                          supEnv,
 			NanoCPUs:                     500_000_000,
 			MemoryBytes:                  256 << 20,
-			EphemeralStorageRequestBytes: defaultSupervisorStateBytes + wsLimit + extLimit,
-			EphemeralStorageLimitBytes:   defaultSupervisorStateBytes + wsLimit + extLimit,
+			EphemeralStorageRequestBytes: supEphemeral,
+			EphemeralStorageLimitBytes:   supEphemeral,
 			VolumeMounts: []VolumeMountSpec{
 				{Name: "run-sandbox", MountPath: "/run/sandbox"},
 				{Name: "workspace-vol", MountPath: "/workspace"},
@@ -356,8 +426,8 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 			WorkingDir:                   "/workspace",
 			NanoCPUs:                     plan.WorkerNanoCPUs,
 			MemoryBytes:                  plan.WorkerMemoryBytes,
-			EphemeralStorageRequestBytes: scratchLimit + wsLimit,
-			EphemeralStorageLimitBytes:   scratchLimit + wsLimit,
+			EphemeralStorageRequestBytes: wrkEphemeral,
+			EphemeralStorageLimitBytes:   wrkEphemeral,
 			VolumeMounts: []VolumeMountSpec{
 				{Name: "run-sandbox", MountPath: "/run/sandbox"},
 				{Name: "workspace-vol", MountPath: "/workspace"},
@@ -445,16 +515,20 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 		LabelControllerID:     d.controllerID,
 		LabelTenantHash:       stableShortHash(plan.TenantID),
 		LabelWorkspaceHash:    stableShortHash(plan.TenantID + "/" + plan.WorkspaceID),
-		LabelSlotID:           plan.SlotID,
+		LabelSlotHash:         slotOwnershipHash(plan.TenantID, plan.WorkspaceID, plan.SlotID),
+		LabelSlotID:           safeLabelSlotID(plan.SlotID),
 		LabelSlotGeneration:   strconv.FormatUint(plan.SlotGeneration, 10),
 		LabelCapabilityID:     capID,
 		LabelIsolationProfile: string(iso),
 		LabelNetworkPolicyRef: netRef,
 		LabelNodePool:         string(poolClass),
 	}
+	if err := validatePodLabels(labels); err != nil {
+		return RuntimePodSpec{}, err
+	}
 
 	return RuntimePodSpec{
-		Name:                         podNameForSlot(plan.SlotID),
+		Name:                         podNameForOwnedSlot(plan.TenantID, plan.WorkspaceID, plan.SlotID),
 		Namespace:                    d.namespace,
 		Labels:                       labels,
 		RestartPolicy:                "Never",

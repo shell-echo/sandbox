@@ -1,0 +1,77 @@
+//go:build !nofleet
+
+package cmd
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+
+	"github.com/shell-echo/sandbox/config"
+	k8sdriver "github.com/shell-echo/sandbox/driver/kubernetes"
+	"github.com/shell-echo/sandbox/internal/fleet"
+	"github.com/shell-echo/sandbox/internal/fleet/k8ssource"
+)
+
+type k8sDriverPodObserver struct {
+	driver *k8sdriver.Driver
+}
+
+func (o *k8sDriverPodObserver) ObserveManagedPods(ctx context.Context) (k8ssource.ObservedCluster, error) {
+	if o == nil || o.driver == nil {
+		return k8ssource.ObservedCluster{}, fleet.ErrUnavailable
+	}
+	inv, err := o.driver.ObserveClusterInventory(ctx)
+	if err != nil {
+		return k8ssource.ObservedCluster{}, err
+	}
+	pods := make([]k8ssource.ObservedPod, 0, len(inv.Pods))
+	for _, p := range inv.Pods {
+		rawGen := strings.TrimSpace(p.Labels[k8sdriver.LabelSlotGeneration])
+		slotGen, gErr := strconv.ParseUint(rawGen, 10, 64)
+		invalidGen := rawGen == "" || gErr != nil || slotGen == 0
+		// Intentionally strip PodIP, PodUID, NodeName, Namespace, and raw event text.
+		pods = append(pods, k8ssource.ObservedPod{
+			ControllerID:          p.Labels[k8sdriver.LabelControllerID],
+			TenantHash:            p.Labels[k8sdriver.LabelTenantHash],
+			WorkspaceHash:         p.Labels[k8sdriver.LabelWorkspaceHash],
+			SlotID:                p.Labels[k8sdriver.LabelSlotID],
+			SlotGeneration:        slotGen,
+			InvalidSlotGeneration: invalidGen,
+			CapabilityID:          p.Labels[k8sdriver.LabelCapabilityID],
+			IsolationProfile:      p.Labels[k8sdriver.LabelIsolationProfile],
+			RuntimeClassName:      p.RuntimeClassName,
+			NetworkPolicyRef:      p.Labels[k8sdriver.LabelNetworkPolicyRef],
+			Phase:                 p.Phase,
+			NotReady:              p.NotReady,
+			Terminating:           strings.TrimSpace(p.DeletionTimestamp) != "",
+			ContainerRestartCount: p.ContainerRestartCount,
+			WaitingReason:         p.WaitingReason,
+			TerminatedReason:      p.TerminatedReason,
+			MemoryLimitBytes:      p.MemoryLimitBytes,
+			CreatedAt:             p.CreatedAt,
+			StartedAt:             p.StartedAt,
+			ReadyTransitionAt:     p.ReadyTransitionAt,
+		})
+	}
+	return k8ssource.ObservedCluster{
+		ObservedAt: inv.ObservedAt,
+		Degraded:   inv.Degraded,
+		Pods:       pods,
+	}, nil
+}
+
+// NewKubernetesFleetSource wraps a Kubernetes Driver into a sanitized read-only
+// fleet.InventorySource without leaking PodIP, PodUID, NodeName, or Namespace.
+func NewKubernetesFleetSource(drv *k8sdriver.Driver, cfg config.RuntimeKubernetesConfig) (*k8ssource.Source, error) {
+	if drv == nil {
+		return nil, errors.New("kubernetes fleet source requires driver")
+	}
+	return k8ssource.New(k8ssource.Options{
+		Observer:             &k8sDriverPodObserver{driver: drv},
+		ExpectedControllerID: cfg.ControllerID,
+		HardenedRuntimeClass: cfg.HardenedRuntimeClass,
+		MicroVMRuntimeClass:  cfg.MicroVMRuntimeClass,
+	})
+}

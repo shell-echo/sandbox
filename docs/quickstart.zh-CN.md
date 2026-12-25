@@ -81,3 +81,22 @@ SANDBOX_URL=http://127.0.0.1:8080 go run ./cmd/mcp-server
 ## 7. 统一可组合能力层（`coding` + `browser` / `desktop` / `vscode` / `jupyter` / 自定义能力）
 
 如需围绕同一 Local Workspace 按需插拔平级能力槽位（含原生 Linux 本地 Docker 下 `0/0` 零常驻的 `vscode` / `jupyter` 独立 Origin UDS Web Gateway，或自定义 `[capabilities.<id>]` 声明式能力），请参阅 [可组合能力层指南](composable-capabilities.zh-CN.md)（内含 Python/TypeScript SDK 示例）与 [`examples/composable/`](../examples/composable/) 中的配置模板及 `curl` 演练脚本。
+
+---
+
+## 8. 可选只读 Fleet Console 与纯净 Core（`-tags nofleet`）
+
+默认 `fleet.enabled = false` 以纯净 Sandbox Core 模式运行（零控制台监听器、零路由、零投影状态、零后台协程）。如需一键体验可选的 Solo 只读脱敏基础设施运维台（零 Docker 内存驱动 + 独立 `fleet_admin` 凭据）：
+
+```bash
+./examples/fleet-console/run-solo-fleet-demo.sh
+# 打开 http://127.0.0.1:8088/login 并输入脚本打印的临时管理员令牌
+```
+
+如需在编译期彻底剥离全部 Fleet Go 包与嵌入式前端静态资源：
+
+```bash
+go build -tags nofleet -o sandbox .
+```
+
+控制台实拍预览、安全边界与只读 API 说明请参阅 [Fleet Console 指南](fleet-console.zh-CN.md) 与 [`examples/fleet-console/README.zh-CN.md`](../examples/fleet-console/README.zh-CN.md)。

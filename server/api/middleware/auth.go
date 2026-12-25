@@ -23,11 +23,12 @@ const (
 	maxLocalAuthFileBytes = 64 << 10
 	principalContextKey   = "sandbox.local.principal"
 
-	ScopeInstancesAdmin    = "instances:admin"
-	ScopeComposableRd      = "composable:read"
-	ScopeComposableRW      = "composable:rw"
-	ScopeComposableGrt     = "composable:grant"
-	ScopeComposableGrtView = "composable:grant:view"
+	ScopeInstancesAdmin     = "instances:admin"
+	ScopeComposableRd       = "composable:read"
+	ScopeComposableRW       = "composable:rw"
+	ScopeComposableGrt      = "composable:grant"
+	ScopeComposableGrtView  = "composable:grant:view"
+	ScopeComposableMetering = "composable:metering"
 )
 
 // Principal represents an authenticated Local control-plane caller.
@@ -63,9 +64,22 @@ type storedPrincipal struct {
 // a mode-0600 credentials file using constant-time comparison, and supports
 // atomic Reload() without dropping in-flight verification on invalid updates.
 type LocalAuthenticator struct {
-	path    string
-	mu      sync.RWMutex
-	entries []storedPrincipal
+	path            string
+	mu              sync.RWMutex
+	entries         []storedPrincipal
+	reloadValidator func(tokenHashes [][32]byte) error
+}
+
+// SetReloadValidator registers an optional pre-commit validation callback
+// invoked during Reload() before swapping active principals. If it returns an
+// error, Reload() fails closed and retains the previous credentials.
+func (a *LocalAuthenticator) SetReloadValidator(fn func(tokenHashes [][32]byte) error) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.reloadValidator = fn
+	a.mu.Unlock()
 }
 
 // LoadLocalAuthenticator strictly reads and validates a mode-0600 credentials file.
@@ -83,7 +97,7 @@ func LoadLocalAuthenticator(path string) (*LocalAuthenticator, error) {
 }
 
 // Reload atomically re-reads and validates the backing credentials file.
-// On any read or validation failure, the previous principal set stays active.
+// On any read, parse, or validator failure, the previous principal set stays active.
 func (a *LocalAuthenticator) Reload() error {
 	if a == nil || a.path == "" {
 		return errors.New("local authenticator is not backed by a credentials file")
@@ -95,6 +109,14 @@ func (a *LocalAuthenticator) Reload() error {
 	next, err := ParseLocalAuthenticator(raw)
 	if err != nil {
 		return err
+	}
+	a.mu.RLock()
+	validator := a.reloadValidator
+	a.mu.RUnlock()
+	if validator != nil {
+		if err := validator(next.TokenHashes()); err != nil {
+			return err
+		}
 	}
 	a.mu.Lock()
 	a.entries = next.entries
@@ -150,7 +172,7 @@ func ParseLocalAuthenticator(raw []byte) (*LocalAuthenticator, error) {
 		scopes := make(map[string]bool, len(rec.Scopes))
 		for _, sc := range rec.Scopes {
 			switch sc {
-			case ScopeInstancesAdmin, ScopeComposableRd, ScopeComposableRW, ScopeComposableGrt, ScopeComposableGrtView:
+			case ScopeInstancesAdmin, ScopeComposableRd, ScopeComposableRW, ScopeComposableGrt, ScopeComposableGrtView, ScopeComposableMetering:
 				scopes[sc] = true
 			default:
 				return nil, fmt.Errorf("principal[%d]: unsupported scope %q", i, sc)
@@ -166,6 +188,21 @@ func ParseLocalAuthenticator(raw []byte) (*LocalAuthenticator, error) {
 		})
 	}
 	return &LocalAuthenticator{entries: entries}, nil
+}
+
+// TokenHashes returns a copy of all active SHA-256 token digests (used by
+// composition-layer startup checks to enforce disjoint auth domains).
+func (a *LocalAuthenticator) TokenHashes() [][32]byte {
+	if a == nil {
+		return nil
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	out := make([][32]byte, len(a.entries))
+	for i := range a.entries {
+		out[i] = a.entries[i].tokenHash
+	}
+	return out
 }
 
 // Authenticate validates an HTTP Authorization header containing a Bearer token.

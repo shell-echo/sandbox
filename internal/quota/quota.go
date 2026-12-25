@@ -1,7 +1,7 @@
 // Package quota implements an atomic four-tier resource quota reservation
-// ledger (Cluster/Global -> Tenant -> Principal -> Workspace) to prevent noisy
-// neighbors across both Solo single-host and Enterprise multi-tenant deployments
-// (ADR 0057 P2).
+// ledger (Cluster/Global -> Tenant -> Principal -> Workspace) with pluggable
+// durable persistence, optimistic revision fencing, bounded tombstone
+// retention, and startup crash reconciliation (ADR 0057 / ADR 0061).
 package quota
 
 import (
@@ -9,11 +9,16 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
 
-const defaultReservationTTL = 2 * time.Minute
+const (
+	defaultReservationTTL      = 2 * time.Minute
+	defaultMaxRetainedReleased = 4096
+)
 
 type Tier string
 
@@ -52,12 +57,12 @@ func (e *QuotaExceededError) Unwrap() error { return ErrQuotaExceeded }
 // for that specific dimension ONLY when explicitly permitted; DefaultSoloConfig
 // sets conservative positive bounds for every dimension.
 type Limits struct {
-	MaxWorkspaces        int64
-	MaxNanoCPUs          int64
-	MaxMemoryBytes       int64
-	MaxGUISlots          int64
-	MaxStorageBytes      int64
-	MaxEgressBytesPerSec int64
+	MaxWorkspaces        int64 `json:"max_workspaces"`
+	MaxNanoCPUs          int64 `json:"max_nano_cpus"`
+	MaxMemoryBytes       int64 `json:"max_memory_bytes"`
+	MaxGUISlots          int64 `json:"max_gui_slots"`
+	MaxStorageBytes      int64 `json:"max_storage_bytes"`
+	MaxEgressBytesPerSec int64 `json:"max_egress_bytes_per_sec"`
 }
 
 func (l Limits) validate() error {
@@ -70,12 +75,12 @@ func (l Limits) validate() error {
 
 // Usage represents a resource delta or current accumulated consumption.
 type Usage struct {
-	Workspaces        int64
-	NanoCPUs          int64
-	MemoryBytes       int64
-	GUISlots          int64
-	StorageBytes      int64
-	EgressBytesPerSec int64
+	Workspaces        int64 `json:"workspaces"`
+	NanoCPUs          int64 `json:"nano_cpus"`
+	MemoryBytes       int64 `json:"memory_bytes"`
+	GUISlots          int64 `json:"gui_slots"`
+	StorageBytes      int64 `json:"storage_bytes"`
+	EgressBytesPerSec int64 `json:"egress_bytes_per_sec"`
 }
 
 func (u Usage) validate() error {
@@ -181,13 +186,15 @@ func checkFit(tier Tier, cur, req Usage, lim Limits) error {
 
 // Config configures the four-tier quota ledger.
 type Config struct {
-	Cluster          Limits
-	DefaultTenant    Limits
-	TenantOverrides  map[string]Limits
-	DefaultPrincipal Limits
-	DefaultWorkspace Limits
-	ReservationTTL   time.Duration
-	Clock            func() time.Time
+	Cluster             Limits
+	DefaultTenant       Limits
+	TenantOverrides     map[string]Limits
+	DefaultPrincipal    Limits
+	DefaultWorkspace    Limits
+	ReservationTTL      time.Duration
+	MaxRetainedReleased int
+	Store               Store
+	Clock               func() time.Time
 }
 
 // DefaultSoloConfig returns conservative, zero-ceremony defaults suitable for
@@ -226,6 +233,7 @@ func DefaultSoloConfig() Config {
 			MaxStorageBytes:      20 << 30,
 			MaxEgressBytesPerSec: 25 << 20,
 		},
+		MaxRetainedReleased: defaultMaxRetainedReleased,
 	}
 }
 
@@ -246,29 +254,60 @@ type ReserveRequest struct {
 	Delta         Usage
 }
 
-// Reservation is an atomic, idempotent quota hold across all four tiers.
-type Reservation struct {
+// ActiveAllocation describes one live recovered workspace or slot presented to
+// Ledger.Reconcile on startup recovery.
+type ActiveAllocation struct {
 	ReservationID string
 	TenantID      string
 	PrincipalID   string
 	WorkspaceID   string
 	Delta         Usage
-	State         ReservationState
-	CreatedAt     time.Time
-	ExpiresAt     time.Time
+}
+
+// ReconcileResult summarizes startup quota reconciliation outcomes.
+type ReconcileResult struct {
+	ReleasedOrphans int
+	AdoptedLive     int
+	Revision        uint64
+}
+
+// Snapshot is a sanitized, tenant-free aggregate view of cluster quota state.
+type Snapshot struct {
+	Revision           uint64
+	ActiveReservations int
+	ClusterUsage       Usage
+	ClusterLimits      Limits
+	StoreHealthy       bool
+}
+
+// Reservation is an atomic, idempotent quota hold across all four tiers.
+type Reservation struct {
+	ReservationID string           `json:"reservation_id"`
+	TenantID      string           `json:"tenant_id"`
+	PrincipalID   string           `json:"principal_id"`
+	WorkspaceID   string           `json:"workspace_id"`
+	Delta         Usage            `json:"delta"`
+	State         ReservationState `json:"state"`
+	CreatedAt     time.Time        `json:"created_at"`
+	ExpiresAt     time.Time        `json:"expires_at"`
+	ReleasedAt    time.Time        `json:"released_at,omitempty"`
 }
 
 // Ledger is the concurrency-safe four-tier quota reservation engine.
 type Ledger struct {
-	mu               sync.Mutex
-	clusterLimit     Limits
-	defaultTenant    Limits
-	tenantOverrides  map[string]Limits
-	defaultPrincipal Limits
-	defaultWorkspace Limits
-	reservationTTL   time.Duration
-	clock            func() time.Time
+	mu                  sync.Mutex
+	clusterLimit        Limits
+	defaultTenant       Limits
+	tenantOverrides     map[string]Limits
+	defaultPrincipal    Limits
+	defaultWorkspace    Limits
+	reservationTTL      time.Duration
+	maxRetainedReleased int
+	store               Store
+	clock               func() time.Time
 
+	revision       uint64
+	storeHealthy   bool
 	clusterUsage   Usage
 	tenantUsage    map[string]Usage
 	principalUsage map[string]Usage
@@ -276,7 +315,9 @@ type Ledger struct {
 	reservations   map[string]*Reservation
 }
 
-// NewLedger constructs a validated four-tier atomic quota ledger.
+// NewLedger constructs a validated in-memory four-tier atomic quota ledger
+// (or a Store-backed ledger without initial replay; prefer OpenLedger when
+// Config.Store is set).
 func NewLedger(cfg Config) (*Ledger, error) {
 	if err := cfg.Cluster.validate(); err != nil {
 		return nil, err
@@ -301,23 +342,72 @@ func NewLedger(cfg Config) (*Ledger, error) {
 	if ttl <= 0 {
 		ttl = defaultReservationTTL
 	}
+	maxReleased := cfg.MaxRetainedReleased
+	if maxReleased <= 0 {
+		maxReleased = defaultMaxRetainedReleased
+	}
 	clk := cfg.Clock
 	if clk == nil {
 		clk = func() time.Time { return time.Now().UTC() }
 	}
 	return &Ledger{
-		clusterLimit:     cfg.Cluster,
-		defaultTenant:    cfg.DefaultTenant,
-		tenantOverrides:  overrides,
-		defaultPrincipal: cfg.DefaultPrincipal,
-		defaultWorkspace: cfg.DefaultWorkspace,
-		reservationTTL:   ttl,
-		clock:            clk,
-		tenantUsage:      make(map[string]Usage),
-		principalUsage:   make(map[string]Usage),
-		workspaceUsage:   make(map[string]Usage),
-		reservations:     make(map[string]*Reservation),
+		clusterLimit:        cfg.Cluster,
+		defaultTenant:       cfg.DefaultTenant,
+		tenantOverrides:     overrides,
+		defaultPrincipal:    cfg.DefaultPrincipal,
+		defaultWorkspace:    cfg.DefaultWorkspace,
+		reservationTTL:      ttl,
+		maxRetainedReleased: maxReleased,
+		store:               cfg.Store,
+		clock:               clk,
+		storeHealthy:        true,
+		tenantUsage:         make(map[string]Usage),
+		principalUsage:      make(map[string]Usage),
+		workspaceUsage:      make(map[string]Usage),
+		reservations:        make(map[string]*Reservation),
 	}, nil
+}
+
+// OpenLedger constructs a Ledger, loads persisted state from cfg.Store (if
+// configured), reaps expired uncommitted reservations, and deterministically
+// recomputes all four tier usage totals from active reservations.
+func OpenLedger(ctx context.Context, cfg Config) (*Ledger, error) {
+	l, err := NewLedger(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if l.store == nil {
+		return l, nil
+	}
+	persisted, err := l.store.Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.revision = persisted.Revision
+	now := l.clock().UTC()
+	reaped := 0
+	for _, r := range persisted.Reservations {
+		copied := r
+		if copied.State == StateReserved && !now.Before(copied.ExpiresAt) {
+			copied.State = StateReleased
+			copied.ReleasedAt = now
+			reaped++
+		}
+		l.reservations[copied.ReservationID] = &copied
+	}
+	if err := l.recomputeUsageLocked(); err != nil {
+		return nil, fmt.Errorf("%w: recompute persisted usage: %v", ErrStoreCorrupted, err)
+	}
+	l.pruneReleasedLocked()
+	if reaped > 0 {
+		if err := l.persistLocked(ctx, now); err != nil {
+			return nil, fmt.Errorf("persist reaped expired reservations on open: %w", err)
+		}
+	}
+	return l, nil
 }
 
 func principalKey(tenantID, principalID string) string {
@@ -328,10 +418,122 @@ func workspaceKey(tenantID, workspaceID string) string {
 	return tenantID + "\x00" + workspaceID
 }
 
+func (l *Ledger) recomputeUsageLocked() error {
+	cluster := Usage{}
+	tenants := make(map[string]Usage)
+	principals := make(map[string]Usage)
+	workspaces := make(map[string]Usage)
+	for _, rec := range l.reservations {
+		if rec.State != StateReserved && rec.State != StateCommitted {
+			continue
+		}
+		var err error
+		if cluster, err = cluster.addChecked(rec.Delta); err != nil {
+			return err
+		}
+		if tenants[rec.TenantID], err = tenants[rec.TenantID].addChecked(rec.Delta); err != nil {
+			return err
+		}
+		pKey := principalKey(rec.TenantID, rec.PrincipalID)
+		if principals[pKey], err = principals[pKey].addChecked(rec.Delta); err != nil {
+			return err
+		}
+		wKey := workspaceKey(rec.TenantID, rec.WorkspaceID)
+		if workspaces[wKey], err = workspaces[wKey].addChecked(rec.Delta); err != nil {
+			return err
+		}
+	}
+	l.clusterUsage = cluster
+	l.tenantUsage = tenants
+	l.principalUsage = principals
+	l.workspaceUsage = workspaces
+	return nil
+}
+
+func (l *Ledger) cloneReservationsLocked() map[string]*Reservation {
+	out := make(map[string]*Reservation, len(l.reservations))
+	for id, rec := range l.reservations {
+		cp := *rec
+		out[id] = &cp
+	}
+	return out
+}
+
+func (l *Ledger) restoreReservationsLocked(prev map[string]*Reservation, prevRev uint64) {
+	l.reservations = prev
+	l.revision = prevRev
+	_ = l.recomputeUsageLocked()
+}
+
+func (l *Ledger) pruneReleasedLocked() {
+	var released []*Reservation
+	for _, rec := range l.reservations {
+		if rec.State == StateReleased {
+			released = append(released, rec)
+		}
+	}
+	if len(released) <= l.maxRetainedReleased {
+		return
+	}
+	slices.SortFunc(released, func(a, b *Reservation) int {
+		at := a.ReleasedAt
+		if at.IsZero() {
+			at = a.CreatedAt
+		}
+		bt := b.ReleasedAt
+		if bt.IsZero() {
+			bt = b.CreatedAt
+		}
+		if at.Before(bt) {
+			return -1
+		}
+		if at.After(bt) {
+			return 1
+		}
+		return strings.Compare(a.ReservationID, b.ReservationID)
+	})
+	drop := len(released) - l.maxRetainedReleased
+	for i := 0; i < drop; i++ {
+		delete(l.reservations, released[i].ReservationID)
+	}
+}
+
+func (l *Ledger) persistLocked(ctx context.Context, now time.Time) error {
+	if l.revision == math.MaxUint64 {
+		return fmt.Errorf("%w: quota revision overflow", ErrInvalidQuota)
+	}
+	nextRev := l.revision + 1
+	if l.store == nil {
+		l.revision = nextRev
+		return nil
+	}
+	list := make([]Reservation, 0, len(l.reservations))
+	for _, rec := range l.reservations {
+		list = append(list, *rec)
+	}
+	slices.SortFunc(list, func(a, b Reservation) int {
+		return strings.Compare(a.ReservationID, b.ReservationID)
+	})
+	err := l.store.Save(ctx, l.revision, PersistedState{
+		Version:      persistedQuotaFormatVersion,
+		Revision:     nextRev,
+		UpdatedAt:    now,
+		Reservations: list,
+	})
+	if err != nil {
+		l.storeHealthy = false
+		return err
+	}
+	l.revision = nextRev
+	l.storeHealthy = true
+	return nil
+}
+
 // Reserve atomically checks all four tiers (Cluster -> Tenant -> Principal ->
-// Workspace) and deducts capacity in a single critical section. Repeating the
+// Workspace), persists the reservation before returning (fail-closed on store
+// failure), and deducts capacity in a single critical section. Repeating the
 // same ReservationID with identical parameters is idempotent.
-func (l *Ledger) Reserve(_ context.Context, req ReserveRequest) (Reservation, error) {
+func (l *Ledger) Reserve(ctx context.Context, req ReserveRequest) (Reservation, error) {
 	if req.ReservationID == "" || req.TenantID == "" || req.PrincipalID == "" || req.WorkspaceID == "" {
 		return Reservation{}, fmt.Errorf("%w: reservation_id, tenant_id, principal_id, and workspace_id are required", ErrInvalidQuota)
 	}
@@ -342,7 +544,10 @@ func (l *Ledger) Reserve(_ context.Context, req ReserveRequest) (Reservation, er
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.clock().UTC()
-	l.reapExpiredLocked(now)
+	prevRes := l.cloneReservationsLocked()
+	prevRev := l.revision
+
+	reaped := l.reapExpiredLocked(now)
 
 	if existing, ok := l.reservations[req.ReservationID]; ok {
 		if existing.TenantID == req.TenantID &&
@@ -350,7 +555,16 @@ func (l *Ledger) Reserve(_ context.Context, req ReserveRequest) (Reservation, er
 			existing.WorkspaceID == req.WorkspaceID &&
 			existing.Delta == req.Delta &&
 			existing.State != StateReleased {
+			if reaped > 0 {
+				if err := l.persistLocked(ctx, now); err != nil {
+					l.restoreReservationsLocked(prevRes, prevRev)
+					return Reservation{}, err
+				}
+			}
 			return *existing, nil
+		}
+		if reaped > 0 {
+			l.restoreReservationsLocked(prevRes, prevRev)
 		}
 		return Reservation{}, ErrReservationConflict
 	}
@@ -363,39 +577,58 @@ func (l *Ledger) Reserve(_ context.Context, req ReserveRequest) (Reservation, er
 	wKey := workspaceKey(req.TenantID, req.WorkspaceID)
 
 	if err := checkFit(TierCluster, l.clusterUsage, req.Delta, l.clusterLimit); err != nil {
+		if reaped > 0 {
+			l.restoreReservationsLocked(prevRes, prevRev)
+		}
 		return Reservation{}, err
 	}
 	if err := checkFit(TierTenant, l.tenantUsage[req.TenantID], req.Delta, tLim); err != nil {
+		if reaped > 0 {
+			l.restoreReservationsLocked(prevRes, prevRev)
+		}
 		return Reservation{}, err
 	}
 	if err := checkFit(TierPrincipal, l.principalUsage[pKey], req.Delta, l.defaultPrincipal); err != nil {
+		if reaped > 0 {
+			l.restoreReservationsLocked(prevRes, prevRev)
+		}
 		return Reservation{}, err
 	}
 	if err := checkFit(TierWorkspace, l.workspaceUsage[wKey], req.Delta, l.defaultWorkspace); err != nil {
+		if reaped > 0 {
+			l.restoreReservationsLocked(prevRes, prevRev)
+		}
 		return Reservation{}, err
 	}
 
 	nextCluster, err := l.clusterUsage.addChecked(req.Delta)
 	if err != nil {
+		if reaped > 0 {
+			l.restoreReservationsLocked(prevRes, prevRev)
+		}
 		return Reservation{}, err
 	}
 	nextTenant, err := l.tenantUsage[req.TenantID].addChecked(req.Delta)
 	if err != nil {
+		if reaped > 0 {
+			l.restoreReservationsLocked(prevRes, prevRev)
+		}
 		return Reservation{}, err
 	}
 	nextPrincipal, err := l.principalUsage[pKey].addChecked(req.Delta)
 	if err != nil {
+		if reaped > 0 {
+			l.restoreReservationsLocked(prevRes, prevRev)
+		}
 		return Reservation{}, err
 	}
 	nextWorkspace, err := l.workspaceUsage[wKey].addChecked(req.Delta)
 	if err != nil {
+		if reaped > 0 {
+			l.restoreReservationsLocked(prevRes, prevRev)
+		}
 		return Reservation{}, err
 	}
-
-	l.clusterUsage = nextCluster
-	l.tenantUsage[req.TenantID] = nextTenant
-	l.principalUsage[pKey] = nextPrincipal
-	l.workspaceUsage[wKey] = nextWorkspace
 
 	rec := &Reservation{
 		ReservationID: req.ReservationID,
@@ -408,15 +641,42 @@ func (l *Ledger) Reserve(_ context.Context, req ReserveRequest) (Reservation, er
 		ExpiresAt:     now.Add(l.reservationTTL),
 	}
 	l.reservations[req.ReservationID] = rec
+	l.pruneReleasedLocked()
+	if err := l.persistLocked(ctx, now); err != nil {
+		l.restoreReservationsLocked(prevRes, prevRev)
+		return Reservation{}, err
+	}
+	l.clusterUsage = nextCluster
+	l.tenantUsage[req.TenantID] = nextTenant
+	l.principalUsage[pKey] = nextPrincipal
+	l.workspaceUsage[wKey] = nextWorkspace
 	return *rec, nil
 }
 
 // ReapExpired releases any uncommitted StateReserved holds whose ExpiresAt has
 // elapsed (preventing crashed callers from leaking cluster/tenant capacity).
 func (l *Ledger) ReapExpired() int {
+	n, _ := l.ReapExpiredContext(context.Background())
+	return n
+}
+
+// ReapExpiredContext is the context-aware durable variant of ReapExpired.
+func (l *Ledger) ReapExpiredContext(ctx context.Context) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.reapExpiredLocked(l.clock().UTC())
+	now := l.clock().UTC()
+	prevRes := l.cloneReservationsLocked()
+	prevRev := l.revision
+	reaped := l.reapExpiredLocked(now)
+	if reaped == 0 {
+		return 0, nil
+	}
+	l.pruneReleasedLocked()
+	if err := l.persistLocked(ctx, now); err != nil {
+		l.restoreReservationsLocked(prevRes, prevRev)
+		return 0, err
+	}
+	return reaped, nil
 }
 
 func (l *Ledger) reapExpiredLocked(now time.Time) int {
@@ -430,6 +690,7 @@ func (l *Ledger) reapExpiredLocked(now time.Time) int {
 			l.principalUsage[pKey] = l.principalUsage[pKey].sub(rec.Delta)
 			l.workspaceUsage[wKey] = l.workspaceUsage[wKey].sub(rec.Delta)
 			rec.State = StateReleased
+			rec.ReleasedAt = now
 			reaped++
 		}
 	}
@@ -438,20 +699,42 @@ func (l *Ledger) reapExpiredLocked(now time.Time) int {
 
 // Commit marks a reserved quota hold as committed after compute/storage creation succeeds.
 func (l *Ledger) Commit(reservationID string) error {
+	return l.CommitContext(context.Background(), reservationID)
+}
+
+// CommitContext is the context-aware durable variant of Commit.
+func (l *Ledger) CommitContext(ctx context.Context, reservationID string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.reapExpiredLocked(l.clock().UTC())
+	now := l.clock().UTC()
+	prevRes := l.cloneReservationsLocked()
+	prevRev := l.revision
+	l.reapExpiredLocked(now)
 	rec, ok := l.reservations[reservationID]
 	if !ok || rec.State == StateReleased {
+		l.restoreReservationsLocked(prevRes, prevRev)
 		return ErrReservationMissing
 	}
+	if rec.State == StateCommitted {
+		return nil
+	}
 	rec.State = StateCommitted
+	l.pruneReleasedLocked()
+	if err := l.persistLocked(ctx, now); err != nil {
+		l.restoreReservationsLocked(prevRes, prevRev)
+		return err
+	}
 	return nil
 }
 
 // Release (or Rollback) idempotently returns reserved or committed capacity to
 // all four tiers. Calling Release twice is a safe no-op and never underflows.
 func (l *Ledger) Release(reservationID string) error {
+	return l.ReleaseContext(context.Background(), reservationID)
+}
+
+// ReleaseContext is the context-aware durable variant of Release.
+func (l *Ledger) ReleaseContext(ctx context.Context, reservationID string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	rec, ok := l.reservations[reservationID]
@@ -461,15 +744,96 @@ func (l *Ledger) Release(reservationID string) error {
 	if rec.State == StateReleased {
 		return nil
 	}
+	now := l.clock().UTC()
+	prevRes := l.cloneReservationsLocked()
+	prevRev := l.revision
+
 	pKey := principalKey(rec.TenantID, rec.PrincipalID)
 	wKey := workspaceKey(rec.TenantID, rec.WorkspaceID)
+	rec.State = StateReleased
+	rec.ReleasedAt = now
+	l.pruneReleasedLocked()
+	if err := l.persistLocked(ctx, now); err != nil {
+		l.restoreReservationsLocked(prevRes, prevRev)
+		return err
+	}
 
 	l.clusterUsage = l.clusterUsage.sub(rec.Delta)
 	l.tenantUsage[rec.TenantID] = l.tenantUsage[rec.TenantID].sub(rec.Delta)
 	l.principalUsage[pKey] = l.principalUsage[pKey].sub(rec.Delta)
 	l.workspaceUsage[wKey] = l.workspaceUsage[wKey].sub(rec.Delta)
-	rec.State = StateReleased
 	return nil
+}
+
+// Reconcile synchronizes persisted quota reservations against the authoritative
+// list of live recovered workloads on startup:
+//   - Any persisted reservation not present in active is released (preventing
+//     permanent capacity leaks after a crash between runtime destroy and release).
+//   - Any active allocation missing from persisted committed reservations is
+//     adopted as StateCommitted (so restarted controllers always count live
+//     workloads against four-tier limits).
+func (l *Ledger) Reconcile(ctx context.Context, active []ActiveAllocation) (ReconcileResult, error) {
+	liveByID := make(map[string]ActiveAllocation, len(active))
+	for i, a := range active {
+		if a.ReservationID == "" || a.TenantID == "" || a.PrincipalID == "" || a.WorkspaceID == "" {
+			return ReconcileResult{}, fmt.Errorf("%w: active[%d] missing required identifiers", ErrInvalidQuota, i)
+		}
+		if err := a.Delta.validate(); err != nil {
+			return ReconcileResult{}, fmt.Errorf("active[%d]: %w", i, err)
+		}
+		liveByID[a.ReservationID] = a
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.clock().UTC()
+	prevRes := l.cloneReservationsLocked()
+	prevRev := l.revision
+
+	var res ReconcileResult
+	for id, rec := range l.reservations {
+		if rec.State == StateReleased {
+			continue
+		}
+		if _, alive := liveByID[id]; !alive {
+			rec.State = StateReleased
+			rec.ReleasedAt = now
+			res.ReleasedOrphans++
+		}
+	}
+	for id, a := range liveByID {
+		cur, exists := l.reservations[id]
+		if !exists || cur.State != StateCommitted ||
+			cur.TenantID != a.TenantID || cur.PrincipalID != a.PrincipalID ||
+			cur.WorkspaceID != a.WorkspaceID || cur.Delta != a.Delta {
+			l.reservations[id] = &Reservation{
+				ReservationID: a.ReservationID,
+				TenantID:      a.TenantID,
+				PrincipalID:   a.PrincipalID,
+				WorkspaceID:   a.WorkspaceID,
+				Delta:         a.Delta,
+				State:         StateCommitted,
+				CreatedAt:     now,
+				ExpiresAt:     now.Add(l.reservationTTL),
+			}
+			res.AdoptedLive++
+		}
+	}
+
+	if err := l.recomputeUsageLocked(); err != nil {
+		l.restoreReservationsLocked(prevRes, prevRev)
+		return ReconcileResult{}, err
+	}
+	l.pruneReleasedLocked()
+
+	if res.ReleasedOrphans > 0 || res.AdoptedLive > 0 {
+		if err := l.persistLocked(ctx, now); err != nil {
+			l.restoreReservationsLocked(prevRes, prevRev)
+			return ReconcileResult{}, err
+		}
+	}
+	res.Revision = l.revision
+	return res, nil
 }
 
 // ClusterUsage returns current global cluster consumption.
@@ -484,4 +848,34 @@ func (l *Ledger) TenantUsage(tenantID string) Usage {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.tenantUsage[tenantID]
+}
+
+// Snapshot returns a sanitized, tenant-free aggregate cluster quota view.
+func (l *Ledger) Snapshot() Snapshot {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	active := 0
+	for _, rec := range l.reservations {
+		if rec.State == StateReserved || rec.State == StateCommitted {
+			active++
+		}
+	}
+	return Snapshot{
+		Revision:           l.revision,
+		ActiveReservations: active,
+		ClusterUsage:       l.clusterUsage,
+		ClusterLimits:      l.clusterLimit,
+		StoreHealthy:       l.storeHealthy,
+	}
+}
+
+// Close closes the backing Store if one is configured.
+func (l *Ledger) Close() error {
+	l.mu.Lock()
+	st := l.store
+	l.mu.Unlock()
+	if st != nil {
+		return st.Close()
+	}
+	return nil
 }

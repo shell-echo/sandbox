@@ -81,7 +81,18 @@ func New(cfg Config) (*Client, error) {
 	if hc == nil {
 		// Keep client timeout >= default command timeout so long execs are not
 		// prematurely aborted by a short default HTTP client timeout.
-		hc = &http.Client{Timeout: 360 * time.Second}
+		// C-02: Disable redirects and environment proxies to prevent SSRF/redirect
+		// leakage of signed commands or workspace data.
+		tr := &http.Transport{
+			Proxy: nil,
+		}
+		hc = &http.Client{
+			Timeout:   360 * time.Second,
+			Transport: tr,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
 	}
 	chunk := cfg.ChunkSize
 	if chunk <= 0 {
@@ -184,6 +195,33 @@ func (c *Client) doJSON(ctx context.Context, method, path string, reqBody any, o
 
 func (c *Client) SetState(ctx context.Context, state podboot.PodState) error {
 	return c.doJSON(ctx, http.MethodPost, "/v1/state", map[string]podboot.PodState{"state": state}, nil)
+}
+
+// VerifyPeerIdentity performs a zero-body mutually authenticated Ed25519
+// handshake pinned to c.podUID, c.instanceID, c.bootGeneration, and
+// c.serverPubKey so callers can prove peer identity BEFORE transmitting any
+// sensitive command, environment variable, or file payload (C-02).
+func (c *Client) VerifyPeerIdentity(ctx context.Context) error {
+	_, _, err := c.doSigned(ctx, http.MethodGet, "/v1/workspace/state", "", nil, nil)
+	return err
+}
+
+// ProbeRestoreReady checks the supervisor's /restore-ready endpoint (C-01).
+func (c *Client) ProbeRestoreReady(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/restore-ready", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("supervisor /restore-ready returned HTTP %d", resp.StatusCode)
+	}
+	return nil
 }
 
 func (c *Client) Exec(ctx context.Context, req podexec.Request) (podexec.Result, error) {

@@ -245,6 +245,15 @@ func (a *DualSlotAllocator) HasWarmPool() bool {
 	return a.warmPool != nil
 }
 
+// WarmPoolStats returns a point-in-time read-only snapshot of warm-pool
+// counters when a warm pool is active.
+func (a *DualSlotAllocator) WarmPoolStats() (warmpool.Stats, bool) {
+	if a == nil || a.warmPool == nil {
+		return warmpool.Stats{}, false
+	}
+	return a.warmPool.Stats(), true
+}
+
 // StartWarmPool starts any deferred background warm-pool replenish loop after
 // startup recovery completes cleanly.
 func (a *DualSlotAllocator) StartWarmPool() {

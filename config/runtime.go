@@ -27,8 +27,9 @@ var defaultRuntimeDockerCommand = []string{"/bin/sh", "-c", "trap 'exit 0' TERM 
 type RuntimeDriver string
 
 const (
-	RuntimeFakeDriver   RuntimeDriver = "fake"
-	RuntimeDockerDriver RuntimeDriver = "docker"
+	RuntimeFakeDriver       RuntimeDriver = "fake"
+	RuntimeDockerDriver     RuntimeDriver = "docker"
+	RuntimeKubernetesDriver RuntimeDriver = "kubernetes"
 )
 
 // DockerPullPolicy controls when the Docker driver pulls its configured image.
@@ -81,15 +82,19 @@ type RuntimeDockerConfig struct {
 
 // RuntimeConfig selects the runtime backend and configures its implementation.
 type RuntimeConfig struct {
-	Driver RuntimeDriver       `mapstructure:"driver"`
-	Docker RuntimeDockerConfig `mapstructure:"docker"`
+	Driver     RuntimeDriver           `mapstructure:"driver"`
+	Docker     RuntimeDockerConfig     `mapstructure:"docker"`
+	Kubernetes RuntimeKubernetesConfig `mapstructure:"kubernetes"`
 }
 
 func (c *RuntimeConfig) validate() error {
 	switch c.Driver {
-	case RuntimeFakeDriver, RuntimeDockerDriver:
+	case RuntimeFakeDriver, RuntimeDockerDriver, RuntimeKubernetesDriver:
 	default:
-		return fmt.Errorf("runtime.driver %q invalid (%s|%s)", c.Driver, RuntimeFakeDriver, RuntimeDockerDriver)
+		return fmt.Errorf("runtime.driver %q invalid (%s|%s|%s)", c.Driver, RuntimeFakeDriver, RuntimeDockerDriver, RuntimeKubernetesDriver)
+	}
+	if err := c.Kubernetes.validate(c.Driver == RuntimeKubernetesDriver); err != nil {
+		return err
 	}
 	if c.Driver != RuntimeDockerDriver {
 		return nil
@@ -161,6 +166,12 @@ func (c *RuntimeConfig) load(v *viper.Viper) error {
 			return fmt.Errorf("parse config %q: %w", "runtime.docker.workspace_storage", err)
 		}
 	}
+	if k8sSection := v.Sub("runtime.kubernetes"); k8sSection != nil {
+		var strictK8s RuntimeKubernetesConfig
+		if err := k8sSection.UnmarshalExact(&strictK8s); err != nil {
+			return fmt.Errorf("parse config %q: %w", "runtime.kubernetes", err)
+		}
+	}
 	*c = wrap.Runtime
 	return c.validate()
 }
@@ -182,6 +193,7 @@ func defaultRuntimeConfig() *RuntimeConfig {
 			Namespace:               defaultRuntimeDockerNamespace,
 			WorkspaceStorage:        defaultWorkspaceStorageConfig(),
 		},
+		Kubernetes: defaultRuntimeKubernetesConfig(),
 	}
 }
 

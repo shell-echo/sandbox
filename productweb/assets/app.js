@@ -9,7 +9,7 @@ const capabilityProfiles = new Map([
   ["product.desktop", "product-desktop.v1"],
 ]);
 const state = {
-  csrf: "", capabilities: new Map(), workspaces: [], workspace: null, sessions: [], socket: null,
+  csrf: "", capabilities: new Map(), workspaces: [], workspace: null, workspaceSwitchSeq: 0, sessions: [], socket: null,
   peer: null, channel: null, browserLease: null, browserGeneration: 0,
   reconnectAttempts: 0, reconnectTimer: null, intentionalBrowserClose: false,
   sequence: 0, pendingControls: new Map(),
@@ -117,8 +117,26 @@ async function loadWorkspaces() {
 }
 
 async function selectWorkspace(workspaceId) {
-  if (state.workspace?.workspace_id !== workspaceId) await Promise.all([disconnectBrowser(true), disconnectDesktop(true)]);
+  const switchSeq = ++state.workspaceSwitchSeq;
+  if (state.workspace?.workspace_id !== workspaceId) {
+    // H-10: Capture previous workspace ID to release its browser/desktop
+    // leases cleanly, then synchronously clear old workspace/session state and
+    // disable connection controls BEFORE awaiting disconnects or getWorkspace.
+    const prevWorkspaceId = state.workspace?.workspace_id || null;
+    state.workspace = null;
+    state.sessions = [];
+    disconnectTerminal();
+    $("#terminal").textContent = "";
+    $("#new-terminal").disabled = true;
+    $("#connect-terminal").disabled = true;
+    renderSessionSelect("#session-select", [], "正在切换工作空间…");
+    renderSessionSelect("#browser-session-select", [], "正在切换工作空间…");
+    renderSessionSelect("#desktop-session-select", [], "正在切换工作空间…");
+    await Promise.all([disconnectBrowser(true, prevWorkspaceId), disconnectDesktop(true, prevWorkspaceId)]);
+    if (switchSeq !== state.workspaceSwitchSeq) return;
+  }
   const workspace = await callProduct("getWorkspace", { path: { workspace_id: workspaceId } });
+  if (switchSeq !== state.workspaceSwitchSeq) return;
   state.workspace = workspace;
   $("#workspace-title").textContent = workspace.display_name;
   $("#workspace-state").textContent = `${workspace.observed_state} · v${workspace.version}`;
@@ -129,8 +147,8 @@ async function selectWorkspace(workspaceId) {
   $("#refresh-recordings").disabled = !(capabilityReady("product.browser") || capabilityReady("product.desktop"));
   renderBrowserSlot();
   renderDesktopSlot();
-  const recordings = capabilityReady("product.browser") || capabilityReady("product.desktop") ? loadRecordings() : Promise.resolve();
-  await Promise.all([loadSessions(), recordings]);
+  const recordings = capabilityReady("product.browser") || capabilityReady("product.desktop") ? loadRecordings(switchSeq) : Promise.resolve();
+  await Promise.all([loadSessions(switchSeq), recordings]);
 }
 
 function browserSlot() { return state.workspace?.slots?.find((slot) => slot.slot_key === "browser-main") || null; }
@@ -191,8 +209,11 @@ async function putDesktopSlot(desiredState) {
   await selectWorkspace(state.workspace.workspace_id);
 }
 
-async function loadSessions() {
-  const page = await callProduct("listWorkspaceSessions", { path: { workspace_id: state.workspace.workspace_id }, query: { limit: "100" } });
+async function loadSessions(expectedSeq = state.workspaceSwitchSeq) {
+  const targetWorkspaceId = state.workspace?.workspace_id;
+  if (!targetWorkspaceId) return;
+  const page = await callProduct("listWorkspaceSessions", { path: { workspace_id: targetWorkspaceId }, query: { limit: "100" } });
+  if (expectedSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) return;
   state.sessions = page.items;
   renderSessionSelect("#session-select", state.sessions.filter((item) => item.kind === "terminal"), "暂无终端会话");
   renderSessionSelect("#browser-session-select", state.sessions.filter((item) => item.kind === "browser_live"), "暂无浏览器会话");
@@ -281,12 +302,28 @@ function updateBrowserControls() {
 
 async function ensureBrowserLease(session) {
   if (!session.requires_control_lease || $("#browser-access").value !== "control") return null;
-  if (state.browserLease && Date.parse(state.browserLease.expires_at) > Date.now() + 10000) return state.browserLease;
-  state.workspace = await callProduct("getWorkspace", { path: { workspace_id: state.workspace.workspace_id } });
-  state.browserLease = await callProduct("acquireControlLease", {
-    path: { workspace_id: state.workspace.workspace_id }, headers: mutationHeaders("browser-control"),
-    body: { expected_workspace_version: state.workspace.version, scope: { scope_type: "session", scope_id: session.session_id }, duration_seconds: 120 },
+  if (!state.workspace) throw new Error("当前未选择工作空间");
+  const switchSeq = state.workspaceSwitchSeq;
+  const targetWorkspaceId = state.workspace.workspace_id;
+  if (state.browserLease && state.browserLease._workspaceId === targetWorkspaceId && Date.parse(state.browserLease.expires_at) > Date.now() + 10000) return state.browserLease;
+  const freshWorkspace = await callProduct("getWorkspace", { path: { workspace_id: targetWorkspaceId } });
+  if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) throw new Error("工作空间已切换，取消获取浏览器控制租约");
+  state.workspace = freshWorkspace;
+  const lease = await callProduct("acquireControlLease", {
+    path: { workspace_id: targetWorkspaceId }, headers: mutationHeaders("browser-control"),
+    body: { expected_workspace_version: freshWorkspace.version, scope: { scope_type: "session", scope_id: session.session_id }, duration_seconds: 120 },
   });
+  if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) {
+    try {
+      await callProduct("releaseControlLease", {
+        path: { workspace_id: targetWorkspaceId, lease_id: lease.lease_id }, headers: mutationHeaders("browser-release"),
+        body: { fence: lease.fence, reason: "workspace switched during lease acquire" },
+      });
+    } catch (_ignored) {}
+    throw new Error("工作空间已切换，已释放过期浏览器控制租约");
+  }
+  lease._workspaceId = targetWorkspaceId;
+  state.browserLease = lease;
   return state.browserLease;
 }
 
@@ -427,16 +464,17 @@ function cleanupBrowserPeer() {
   updateBrowserControls();
 }
 
-async function disconnectBrowser(releaseLease = true) {
+async function disconnectBrowser(releaseLease = true, workspaceId = state.workspace?.workspace_id) {
   state.intentionalBrowserClose = true;
   state.browserGeneration++;
   cleanupBrowserPeer();
-  if (releaseLease && state.browserLease && state.workspace) {
-    const lease = state.browserLease;
-    state.browserLease = null;
+  const lease = state.browserLease;
+  state.browserLease = null;
+  const targetWorkspaceId = workspaceId || lease?._workspaceId;
+  if (releaseLease && lease && targetWorkspaceId) {
     try {
       await callProduct("releaseControlLease", {
-        path: { workspace_id: state.workspace.workspace_id, lease_id: lease.lease_id }, headers: mutationHeaders("browser-release"),
+        path: { workspace_id: targetWorkspaceId, lease_id: lease.lease_id }, headers: mutationHeaders("browser-release"),
         body: { fence: lease.fence, reason: "web client disconnected" },
       });
     } catch (error) { report(error); }
@@ -483,12 +521,28 @@ function updateDesktopControls() {
 
 async function ensureDesktopLease(session) {
   if (!session.requires_control_lease || $("#desktop-access").value !== "control") return null;
-  if (state.desktopLease && Date.parse(state.desktopLease.expires_at) > Date.now() + 10000) return state.desktopLease;
-  state.workspace = await callProduct("getWorkspace", { path: { workspace_id: state.workspace.workspace_id } });
-  state.desktopLease = await callProduct("acquireControlLease", {
-    path: { workspace_id: state.workspace.workspace_id }, headers: mutationHeaders("desktop-control"),
-    body: { expected_workspace_version: state.workspace.version, scope: { scope_type: "session", scope_id: session.session_id }, duration_seconds: 120 },
+  if (!state.workspace) throw new Error("当前未选择工作空间");
+  const switchSeq = state.workspaceSwitchSeq;
+  const targetWorkspaceId = state.workspace.workspace_id;
+  if (state.desktopLease && state.desktopLease._workspaceId === targetWorkspaceId && Date.parse(state.desktopLease.expires_at) > Date.now() + 10000) return state.desktopLease;
+  const freshWorkspace = await callProduct("getWorkspace", { path: { workspace_id: targetWorkspaceId } });
+  if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) throw new Error("工作空间已切换，取消获取桌面控制租约");
+  state.workspace = freshWorkspace;
+  const lease = await callProduct("acquireControlLease", {
+    path: { workspace_id: targetWorkspaceId }, headers: mutationHeaders("desktop-control"),
+    body: { expected_workspace_version: freshWorkspace.version, scope: { scope_type: "session", scope_id: session.session_id }, duration_seconds: 120 },
   });
+  if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) {
+    try {
+      await callProduct("releaseControlLease", {
+        path: { workspace_id: targetWorkspaceId, lease_id: lease.lease_id }, headers: mutationHeaders("desktop-release"),
+        body: { fence: lease.fence, reason: "workspace switched during lease acquire" },
+      });
+    } catch (_ignored) {}
+    throw new Error("工作空间已切换，已释放过期桌面控制租约");
+  }
+  lease._workspaceId = targetWorkspaceId;
+  state.desktopLease = lease;
   return state.desktopLease;
 }
 
@@ -635,16 +689,17 @@ function cleanupDesktopPeer() {
   updateDesktopControls();
 }
 
-async function disconnectDesktop(releaseLease = true) {
+async function disconnectDesktop(releaseLease = true, workspaceId = state.workspace?.workspace_id) {
   state.intentionalDesktopClose = true;
   state.desktopGeneration++;
   cleanupDesktopPeer();
-  if (releaseLease && state.desktopLease && state.workspace) {
-    const lease = state.desktopLease;
-    state.desktopLease = null;
+  const lease = state.desktopLease;
+  state.desktopLease = null;
+  const targetWorkspaceId = workspaceId || lease?._workspaceId;
+  if (releaseLease && lease && targetWorkspaceId) {
     try {
       await callProduct("releaseControlLease", {
-        path: { workspace_id: state.workspace.workspace_id, lease_id: lease.lease_id }, headers: mutationHeaders("desktop-release"),
+        path: { workspace_id: targetWorkspaceId, lease_id: lease.lease_id }, headers: mutationHeaders("desktop-release"),
         body: { fence: lease.fence, reason: "web desktop client disconnected" },
       });
     } catch (error) { report(error); }
@@ -696,6 +751,9 @@ async function navigateBrowser() {
 }
 
 async function uploadBrowserFile() {
+  if (!state.workspace) throw new Error("当前未选择工作空间");
+  const switchSeq = state.workspaceSwitchSeq;
+  const targetWorkspaceId = state.workspace.workspace_id;
   const file = $("#browser-upload").files[0];
   if (!file) throw new Error("请选择要上传的文件");
   if (file.size > 64 * 1024 * 1024 || file.name === "." || file.name === ".." || /[/\\\0]/.test(file.name)) throw new Error("文件名或大小不符合 Web 传输限制");
@@ -703,13 +761,16 @@ async function uploadBrowserFile() {
   const bytes = await file.arrayBuffer();
   const digestBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   const digest = `sha256:${Array.from(digestBytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-  state.workspace = await callProduct("getWorkspace", { path: { workspace_id: state.workspace.workspace_id } });
-  const query = new URLSearchParams({ workspace_id: state.workspace.workspace_id, expected_workspace_version: String(state.workspace.version), digest, size_bytes: String(file.size) });
+  const freshWorkspace = await callProduct("getWorkspace", { path: { workspace_id: targetWorkspaceId } });
+  if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) throw new Error("工作空间已切换，已取消文件上传");
+  state.workspace = freshWorkspace;
+  const query = new URLSearchParams({ workspace_id: targetWorkspaceId, expected_workspace_version: String(freshWorkspace.version), digest, size_bytes: String(file.size) });
   const response = await fetch(`/web/browser-transfers/uploads?${query}`, {
     method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "Idempotency-Key": idempotencyKey("browser-upload"), "X-CSRF-Token": state.csrf }, body: bytes,
   });
   const transfer = await response.json();
   if (!response.ok) throw new Error(transfer.message || "上传失败");
+  if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) throw new Error("工作空间已切换，已取消文件上传");
   await sendControl("input", { kind: "upload", files: [{ transfer_id: transfer.transfer_id, name: file.name, media_type: file.type || "application/octet-stream", digest, size_bytes: file.size }], user_activation: true, consent: true });
   announce("文件已校验并交给远程浏览器");
 }
@@ -737,6 +798,9 @@ async function downloadBrowserFile() {
 }
 
 async function uploadDesktopFile() {
+  if (!state.workspace) throw new Error("当前未选择工作空间");
+  const switchSeq = state.workspaceSwitchSeq;
+  const targetWorkspaceId = state.workspace.workspace_id;
   const file = $("#desktop-upload").files[0];
   const path = $("#desktop-upload-path").value.trim();
   if (!file) throw new Error("请选择要上传的文件");
@@ -745,13 +809,16 @@ async function uploadDesktopFile() {
   const bytes = await file.arrayBuffer();
   const digestBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   const digest = `sha256:${Array.from(digestBytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-  state.workspace = await callProduct("getWorkspace", { path: { workspace_id: state.workspace.workspace_id } });
-  const query = new URLSearchParams({ workspace_id: state.workspace.workspace_id, expected_workspace_version: String(state.workspace.version), digest, size_bytes: String(file.size) });
+  const freshWorkspace = await callProduct("getWorkspace", { path: { workspace_id: targetWorkspaceId } });
+  if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) throw new Error("工作空间已切换，已取消桌面上传");
+  state.workspace = freshWorkspace;
+  const query = new URLSearchParams({ workspace_id: targetWorkspaceId, expected_workspace_version: String(freshWorkspace.version), digest, size_bytes: String(file.size) });
   const response = await fetch(`/web/transfers/uploads?${query}`, {
     method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "Idempotency-Key": idempotencyKey("desktop-upload"), "X-CSRF-Token": state.csrf }, body: bytes,
   });
   const transfer = await response.json();
   if (!response.ok) throw new Error(transfer.message || "桌面上传失败");
+  if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) throw new Error("工作空间已切换，已取消桌面上传");
   await sendDesktopControl("input", { action: { kind: "transfer.upload", files: [{ transfer_id: transfer.transfer_id, path, media_type: file.type || "application/octet-stream", digest, size_bytes: file.size }], user_activation: true, consent: true } });
   announce("文件已校验并交给远程桌面");
 }
@@ -779,9 +846,11 @@ async function downloadDesktopFile() {
   announce("桌面下载已通过 Product 授权并完成");
 }
 
-async function loadRecordings() {
-  if (!state.workspace) return;
-  const page = await callProduct("listWorkspaceRecordings", { path: { workspace_id: state.workspace.workspace_id }, query: { limit: "100" } });
+async function loadRecordings(expectedSeq = state.workspaceSwitchSeq) {
+  const targetWorkspaceId = state.workspace?.workspace_id;
+  if (!targetWorkspaceId) return;
+  const page = await callProduct("listWorkspaceRecordings", { path: { workspace_id: targetWorkspaceId }, query: { limit: "100" } });
+  if (expectedSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) return;
   const body = $("#recording-list");
   body.replaceChildren();
   for (const recording of page.items) {
@@ -798,32 +867,54 @@ async function loadRecordings() {
 
 async function connectTerminal() {
   const session = state.sessions.find((item) => item.session_id === $("#session-select").value);
-  if (!session) return;
+  if (!session || !state.workspace) return;
+  const switchSeq = state.workspaceSwitchSeq;
+  const targetWorkspaceId = state.workspace.workspace_id;
   let control = {};
   if (session.requires_control_lease) {
-    state.workspace = await callProduct("getWorkspace", { path: { workspace_id: state.workspace.workspace_id } });
+    const freshWorkspace = await callProduct("getWorkspace", { path: { workspace_id: targetWorkspaceId } });
+    if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) return;
+    state.workspace = freshWorkspace;
     const lease = await callProduct("acquireControlLease", {
-      path: { workspace_id: state.workspace.workspace_id }, headers: mutationHeaders("control"),
-      body: { expected_workspace_version: state.workspace.version, scope: { scope_type: "session", scope_id: session.session_id }, duration_seconds: 120 },
+      path: { workspace_id: targetWorkspaceId }, headers: mutationHeaders("control"),
+      body: { expected_workspace_version: freshWorkspace.version, scope: { scope_type: "session", scope_id: session.session_id }, duration_seconds: 120 },
     });
+    if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) return;
     control = { control_lease_id: lease.lease_id, control_fence: lease.fence };
   }
   const grant = await callProduct("createSessionConnectionGrant", {
     path: { session_id: session.session_id }, headers: mutationHeaders("connect"),
     body: { expected_session_version: session.version, protocol_profile: "product-terminal.v1", ...control },
   });
+  if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) return;
   disconnectTerminal();
   const socket = new WebSocket(grant.gateway_uri, ["product-terminal.v1", `product-ticket.${grant.connection_ticket}`]);
   socket.binaryType = "arraybuffer";
-  socket.addEventListener("open", () => { announce("终端已连接"); setTerminalEnabled(true); });
+  state.socket = socket;
+  socket.addEventListener("open", () => {
+    if (state.socket !== socket || switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) {
+      socket.close(1000, "stale terminal socket");
+      return;
+    }
+    announce("终端已连接");
+    setTerminalEnabled(true);
+  });
   socket.addEventListener("message", (event) => {
+    if (state.socket !== socket) return;
     const bytes = event.data instanceof ArrayBuffer ? new Uint8Array(event.data) : new TextEncoder().encode(String(event.data));
     $("#terminal").textContent += new TextDecoder().decode(bytes);
     $("#terminal").scrollTop = $("#terminal").scrollHeight;
   });
-  socket.addEventListener("close", () => { setTerminalEnabled(false); announce("终端连接已关闭"); });
-  socket.addEventListener("error", () => announce("终端连接失败", true));
-  state.socket = socket;
+  socket.addEventListener("close", () => {
+    if (state.socket !== socket) return;
+    state.socket = null;
+    setTerminalEnabled(false);
+    announce("终端连接已关闭");
+  });
+  socket.addEventListener("error", () => {
+    if (state.socket !== socket) return;
+    announce("终端连接失败", true);
+  });
 }
 
 function setTerminalEnabled(enabled) {
@@ -982,7 +1073,13 @@ $("#terminate-browser-slot").addEventListener("click", () => putBrowserSlot("ter
 $("#new-browser").addEventListener("click", () => createBrowserSession().catch(report));
 $("#browser-session-select").addEventListener("change", updateBrowserControls);
 $("#browser-access").addEventListener("change", updateBrowserControls);
-$("#connect-browser").addEventListener("click", () => connectBrowser().catch(async (error) => { await disconnectBrowser(true); report(error); }));
+$("#connect-browser").addEventListener("click", () => {
+  const switchSeq = state.workspaceSwitchSeq;
+  connectBrowser().catch(async (error) => {
+    if (switchSeq === state.workspaceSwitchSeq) await disconnectBrowser(true);
+    report(error);
+  });
+});
 $("#disconnect-browser").addEventListener("click", () => disconnectBrowser(true).catch(report));
 $("#close-browser").addEventListener("click", () => closeBrowserSession().catch(report));
 $("#browser-navigate").addEventListener("click", () => navigateBrowser().catch(report));
@@ -996,7 +1093,13 @@ $("#terminate-desktop-slot").addEventListener("click", () => putDesktopSlot("ter
 $("#new-desktop").addEventListener("click", () => createDesktopSession().catch(report));
 $("#desktop-session-select").addEventListener("change", updateDesktopControls);
 $("#desktop-access").addEventListener("change", updateDesktopControls);
-$("#connect-desktop").addEventListener("click", () => connectDesktop().catch(async (error) => { await disconnectDesktop(true); report(error); }));
+$("#connect-desktop").addEventListener("click", () => {
+  const switchSeq = state.workspaceSwitchSeq;
+  connectDesktop().catch(async (error) => {
+    if (switchSeq === state.workspaceSwitchSeq) await disconnectDesktop(true);
+    report(error);
+  });
+});
 $("#disconnect-desktop").addEventListener("click", () => disconnectDesktop(true).catch(report));
 $("#close-desktop").addEventListener("click", () => closeDesktopSession().catch(report));
 $("#desktop-configure").addEventListener("click", () => configureDesktopStream().catch(report));
@@ -1020,6 +1123,17 @@ $("#desktop-video").addEventListener("keyup", (event) => desktopKeyboard(event, 
 for (const name of tabNames) {
   $(`#${name}-tab`).addEventListener("click", () => selectTab(name));
   $(`#${name}-tab`).addEventListener("keydown", handleTabKeyboard);
+}
+const themeToggle = $("#theme-toggle");
+if (themeToggle) {
+  themeToggle.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    const isDark = next === "dark";
+    document.documentElement.dataset.theme = next;
+    themeToggle.textContent = isDark ? "浅色" : "深色";
+    themeToggle.setAttribute("aria-pressed", String(isDark));
+    themeToggle.setAttribute("aria-label", isDark ? "切换浅色主题" : "切换深色主题");
+  });
 }
 
 restoreSession().catch(report);

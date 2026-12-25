@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -228,14 +229,19 @@ func loadViperWithRaw(v *viper.Viper, rawTOML []byte) error {
 		}
 	}
 	// Cross-section fail-closed production check BEFORE committing any globals:
-	// production mode rejects Local Composable, Web Gateway, and any enabled
-	// declarative [capabilities.*] entries.
+	// production mode rejects Local Composable, Web Gateway, any enabled
+	// declarative [capabilities.*] entries, and any Local Solo [fleet] config.
 	if strings.EqualFold(strings.TrimSpace(v.GetString("application.mode")), string(ApplicationProductionMode)) {
 		if v.GetBool("composable.enabled") || v.GetBool("composable.gateway.enabled") ||
+			v.GetBool("composable.quota.enabled") || v.GetBool("composable.metering.enabled") ||
 			strings.TrimSpace(v.GetString("composable.blocks_dir")) != "" ||
 			strings.TrimSpace(v.GetString("composable.plugins_dir")) != "" ||
 			len(v.GetStringSlice("composable.enabled_plugins")) > 0 {
 			return errors.New("production mode rejects Local Composable / Web IDE / plugin configuration until production release gates pass")
+		}
+		isEnterpriseFleet := v.GetBool("fleet.enabled") && strings.EqualFold(strings.TrimSpace(v.GetString("fleet.mode")), string(FleetModeEnterprise))
+		if !isEnterpriseFleet && (v.GetBool("fleet.enabled") || hasRawFleetTOMLSection(rawTOML) || hasFleetEnvOverrides()) {
+			return errors.New("production mode rejects Local Solo Fleet Console configuration; deploy an independent Enterprise read-only Fleet source once qualified")
 		}
 		if len(rawTOML) > 0 {
 			caps, err := ParseCapabilitiesTOML(rawTOML)
@@ -246,6 +252,29 @@ func loadViperWithRaw(v *viper.Viper, rawTOML []byte) error {
 				if capCfg.Enabled != nil && *capCfg.Enabled {
 					return fmt.Errorf("production mode rejects enabled local capability %q until production release gates pass", id)
 				}
+			}
+		}
+	}
+	if v.GetBool("fleet.enabled") {
+		fleetCreds := strings.TrimSpace(v.GetString("fleet.auth.credentials_file"))
+		localCreds := strings.TrimSpace(v.GetString("server.api_auth.credentials_file"))
+		if fleetCreds != "" && localCreds != "" && strings.EqualFold(filepath.Clean(fleetCreds), filepath.Clean(localCreds)) {
+			return errors.New("fleet.auth.credentials_file must be distinct from server.api_auth.credentials_file")
+		}
+		// M-03: Enforce full runtime.kubernetes validation whenever Enterprise
+		// Fleet enables kubernetes_enabled, even if runtime.driver != "kubernetes".
+		if strings.EqualFold(strings.TrimSpace(v.GetString("fleet.mode")), string(FleetModeEnterprise)) &&
+			v.GetBool("fleet.enterprise_source.kubernetes_enabled") {
+			var k8sWrap struct {
+				Runtime struct {
+					Kubernetes RuntimeKubernetesConfig `mapstructure:"kubernetes"`
+				} `mapstructure:"runtime"`
+			}
+			if err := v.Unmarshal(&k8sWrap); err != nil {
+				return fmt.Errorf("parse config %q: %w", "runtime.kubernetes", err)
+			}
+			if err := k8sWrap.Runtime.Kubernetes.validate(true); err != nil {
+				return err
 			}
 		}
 	}

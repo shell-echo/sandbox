@@ -103,3 +103,21 @@ For a ready-to-use `config.toml`, `curl` end-to-end walkthrough, and Python/Type
 - [`examples/composable/config.example.toml`](../composable/config.example.toml)
 - [`examples/composable/walkthrough.sh`](../composable/walkthrough.sh)
 - [Composable Capability Layer Guide](../../docs/composable-capabilities.md)
+
+---
+
+## 6. Optional Sandbox Fleet Console Demo (Solo & Enterprise)
+
+Explore the strictly optional, zero-CDN `shadcn/ui` Zinc Neutral Fleet Console (read-only sanitized inventory by default, plus opt-in fenced Ops, on-demand Frame Preview, Live Terminal & native RFB 3.8 `<canvas>` takeover, and Seekable WebM playback; or run Enterprise HTTPS `sandbox fleet serve`):
+
+![Sandbox Fleet Console Live Preview](../../docs/assets/demos/fleet-console-live.png)
+
+```bash
+# Zero-Docker Solo demo (read-only sanitized metadata)
+./examples/fleet-console/run-solo-fleet-demo.sh
+
+# Solo demo with fenced emergency Ops & hash-chained audit ledger
+FLEET_ENABLE_OPS=1 ./examples/fleet-console/run-solo-fleet-demo.sh
+```
+
+See [`examples/fleet-console/README.md`](../fleet-console/README.md), [`examples/fleet-console/enterprise.example.toml`](../fleet-console/enterprise.example.toml), and [Fleet Console Guide](../../docs/fleet-console.md).

@@ -40,12 +40,51 @@ type ScopedComposableGrantRevoker interface {
 	RevokeGrantScoped(grantID, tenantID string, onlyView bool) error
 }
 
+// ComposableUsageMeter exposes cursor-based export and compaction of durable
+// infrastructure metering records to callers holding composable:metering (M3).
+type ComposableUsageMeter interface {
+	ReadAfter(afterSeq uint64, limit int) (records []ComposableUsageMeterRecord, nextSeq uint64, hasMore bool)
+	AcknowledgeUpTo(ackSeq uint64) error
+	Stats() ComposableUsageMeterStats
+}
+
+// ComposableUsageMeterRecord is the wire DTO for one sequenced usage fact.
+type ComposableUsageMeterRecord struct {
+	Seq                 uint64    `json:"seq"`
+	RecordedAt          time.Time `json:"recorded_at"`
+	EventID             string    `json:"event_id"`
+	IdempotencyKey      string    `json:"idempotency_key"`
+	TenantID            string    `json:"tenant_id"`
+	PrincipalID         string    `json:"principal_id"`
+	WorkspaceID         string    `json:"workspace_id"`
+	WorkspaceGeneration uint64    `json:"workspace_generation"`
+	WindowStart         time.Time `json:"window_start"`
+	WindowEnd           time.Time `json:"window_end"`
+	CPUCoreSeconds      float64   `json:"cpu_core_seconds"`
+	MemoryGiBSeconds    float64   `json:"memory_gib_seconds"`
+	GUISlotSeconds      float64   `json:"gui_slot_seconds"`
+	StorageBytes        int64     `json:"storage_bytes"`
+	EgressBytes         int64     `json:"egress_bytes"`
+}
+
+// ComposableUsageMeterStats summarizes metering queue health.
+type ComposableUsageMeterStats struct {
+	PendingEvents      int    `json:"pending_events"`
+	LastSeq            uint64 `json:"last_seq"`
+	AckedSeq           uint64 `json:"acked_seq"`
+	RetainedDedupeKeys int    `json:"retained_dedupe_keys"`
+	StoreHealthy       bool   `json:"store_healthy"`
+}
+
 // ComposableDeps wires the Local Composable API routes.
 type ComposableDeps struct {
 	Manager            *composable.Manager
 	Grants             ComposableGrantAuthority        // optional: nil when Web Gateway is disabled
 	Live               ComposableLiveAuthority         // optional: nil when Local Live Authority is disabled
 	Recordings         ComposableRecordingService      // optional: nil when slot recording is disabled
+	Metering           ComposableUsageMeter            // optional: nil when composable.metering is disabled
+	Hibernation        ComposableHibernationService    // optional: nil when composable.hibernation is disabled
+	Erasure            ComposableErasureService        // optional: nil when composable.erasure is disabled
 	ReloadCapabilities func(ctx context.Context) error // optional: reloads plugins_dir into Manager atomically
 }
 
@@ -183,6 +222,9 @@ type composableHandler struct {
 	grants             ComposableGrantAuthority
 	live               ComposableLiveAuthority
 	recordings         ComposableRecordingService
+	metering           ComposableUsageMeter
+	hibernation        ComposableHibernationService
+	erasure            ComposableErasureService
 	reloadCapabilities func(ctx context.Context) error
 }
 
@@ -257,6 +299,89 @@ func (h composableHandler) reloadCapabilitiesHandler(c *gonic.Context) {
 	c.Resp(map[string]any{
 		"reloaded":     true,
 		"capabilities": h.capabilitySummaries(),
+	})
+}
+
+func (h composableHandler) readMeteringEvents(c *gonic.Context) {
+	p, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	if !p.HasScope(middleware.ScopeComposableMetering) {
+		c.AbortWithStatusJSON(http.StatusForbidden, map[string]any{"code": "forbidden", "message": "caller lacks composable:metering scope"})
+		return
+	}
+	if h.metering == nil {
+		c.Resp(internal.ErrInstanceUnsupported.Wrap(errors.New("composable metering is not enabled")))
+		return
+	}
+	var afterSeq uint64
+	if raw := strings.TrimSpace(c.Query("after_seq")); raw != "" {
+		v, err := strconv.ParseUint(raw, 10, 64)
+		if err != nil {
+			c.Resp(internal.ErrInstanceInvalidSpec.Wrap(errors.New("after_seq must be an unsigned integer")))
+			return
+		}
+		afterSeq = v
+	}
+	limit := 200
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 1 || v > 1000 {
+			c.Resp(internal.ErrInstanceInvalidSpec.Wrap(errors.New("limit must be between 1 and 1000")))
+			return
+		}
+		limit = v
+	}
+	recs, nextSeq, hasMore := h.metering.ReadAfter(afterSeq, limit)
+	c.Resp(map[string]any{
+		"records":  recs,
+		"next_seq": nextSeq,
+		"has_more": hasMore,
+		"stats":    h.metering.Stats(),
+	})
+}
+
+func (h composableHandler) ackMeteringEvents(c *gonic.Context) {
+	p, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	if !p.HasScope(middleware.ScopeComposableMetering) {
+		c.AbortWithStatusJSON(http.StatusForbidden, map[string]any{"code": "forbidden", "message": "caller lacks composable:metering scope"})
+		return
+	}
+	if h.metering == nil {
+		c.Resp(internal.ErrInstanceUnsupported.Wrap(errors.New("composable metering is not enabled")))
+		return
+	}
+	var body struct {
+		AckSeq uint64 `json:"ack_seq"`
+	}
+	dec := json.NewDecoder(io.LimitReader(c.Request.Body, 4<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(errors.New("invalid metering ack body")))
+		return
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(errors.New("unexpected trailing JSON data")))
+		return
+	}
+	if body.AckSeq == 0 {
+		c.Resp(internal.ErrInstanceInvalidSpec.Wrap(errors.New("ack_seq must be positive")))
+		return
+	}
+	if err := h.metering.AcknowledgeUpTo(body.AckSeq); err != nil {
+		c.Resp(internal.ErrSystem.Wrap(errors.New("failed to acknowledge metering events")))
+		return
+	}
+	c.Resp(map[string]any{
+		"acknowledged": true,
+		"stats":        h.metering.Stats(),
 	})
 }
 
@@ -1647,6 +1772,7 @@ func mapComposableError(err error) error {
 	case errors.Is(err, instance.ErrWorkspaceProtected),
 		errors.Is(err, composable.ErrSnapshotCorrupted),
 		errors.Is(err, composable.ErrSnapshotExpired),
+		errors.Is(err, composable.ErrSnapshotProtected),
 		errors.Is(err, composable.ErrRollbackUnauthorized):
 		return internal.ErrInstanceWorkspaceProtected.Wrap(err)
 	case errors.Is(err, composable.ErrCapacityExceeded),

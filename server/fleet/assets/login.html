@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sandbox Fleet Console — Sign In</title>
+  <link rel="stylesheet" href="/auth/login.css">
+</head>
+<body>
+  <div class="page-actions">
+    <button id="theme-toggle-btn" type="button" class="btn btn-outline btn-icon" aria-label="Toggle color theme" title="Toggle light/dark theme">
+      <svg class="icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2"></path><path d="M12 20v2"></path>
+        <path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path>
+        <path d="M2 12h2"></path><path d="M20 12h2"></path>
+        <path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>
+      </svg>
+      <svg class="icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+      </svg>
+    </button>
+  </div>
+
+  <main class="auth-shell">
+    <section class="card">
+      <div class="card-header">
+        <div class="brand-row">
+          <span class="brand-mark" aria-hidden="true">
+            <svg class="icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"></path>
+              <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"></path>
+              <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"></path>
+            </svg>
+          </span>
+          <span class="badge badge-secondary">
+            <span class="status-dot"></span>
+            Sanitized Operational Plane
+          </span>
+        </div>
+        <h1>Sandbox Fleet Console</h1>
+        <p class="subtitle">Authenticate with your dedicated Fleet administrator token to start a short-lived, server-revocable browser session.</p>
+      </div>
+
+      <div class="card-content">
+        <noscript>
+          <div class="alert alert-destructive" role="alert">
+            JavaScript is required to exchange credentials via POST /auth/session without placing tokens in URLs.
+          </div>
+        </noscript>
+
+        <form id="fleet-login-form" class="form" autocomplete="off">
+          <div class="field" id="token-field">
+            <label for="admin-token">Fleet Admin Token</label>
+            <input id="admin-token" class="input" type="password" autocomplete="off" spellcheck="false" required placeholder="Paste dedicated fleet_admin token">
+          </div>
+          <button class="btn btn-primary btn-full" id="submit-btn" type="submit" disabled>Sign in to Fleet Console</button>
+          <button class="btn btn-outline btn-full" id="mtls-btn" type="button" hidden>Sign in with Client Certificate (mTLS)</button>
+          <div id="login-error" class="alert alert-destructive" role="alert" hidden></div>
+        </form>
+      </div>
+
+      <div class="card-footer">
+        <p class="hint">Exchanged via <code>POST /auth/session</code> into an <code>HttpOnly; SameSite=Strict</code> cookie. Tokens are never stored in URLs or browser storage.</p>
+      </div>
+    </section>
+  </main>
+
+  <script src="/auth/login.js" defer></script>
+</body>
+</html>

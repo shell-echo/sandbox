@@ -41,18 +41,18 @@
 
 ---
 
-## 包目录结构
+## 包目录结构与 Core / Addons 分层边界
 
-| 层级 | 包路径 | 职责 |
+`sandbox` 在不搬移既有 Go 包路径与受锁契约目录的前提下，通过自动化 CI 架构依赖守卫测试（`internal/archguard/import_guard_test.go`，详见 [ADR 0059](adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md)）严格强制四层单向依赖：
+
+| 架构分层 | 包路径 | 职责与单向依赖守卫 |
 | :--- | :--- | :--- |
-| 入口与装配 | `cmd/`、`roleprocess/`、`config/` | CLI 参数解析、配置加载、启动即拒绝（fail-closed）校验与进程装配 |
-| 契约与一致性 | `contract/`、`product-contract/`、`compatibility/`、`internal/contractlock/`、`internal/conformance/` | 锁定的 OpenAPI/JSON Schema、语义规则、测试夹具与一致性测试运行器 |
-| Provider 执行面 | `providerapi/`、`provider/` | 准入控制、能力发现、异步生命周期、受限网络与 Coding/Browser/Desktop 执行 |
-| Product 业务面 | `productapi/`、`productweb/`、`product/` | Workspace 领域模型、HTTP API、Web BFF 与 PostgreSQL/S3/Guest/录制适配器 |
-| 网关与 Guest | `gateway/`、`guestagent/` | 流式代理、CDP 动作围栏、共享容量/吊销与沙箱内文件/开发环境处理 |
-| 运行时驱动 | `driver/docker/`、`driver/fake/` | 容器引擎驱动与细粒度可选能力接口 |
-| 安全与基础设施 | `internal/workloadpki/`、`internal/workloadtlsagent/`、`internal/secretref/`、`internal/breakglass/`、`internal/artifactverify/` | 内部 mTLS/PKI、CRL/见证护栏、分域密钥/KMS、应急 Break-Glass 与启动制品校验 |
-| 运维能力库 | `internal/backup/`、`internal/telemetry/`、`internal/rollout/` | 备份与 PITR 校验、低基数指标/SLO/W3C 链路追踪以及灰度/升级/容灾编排 |
+| **1. Sandbox Core** | `blocks/`、`capabilities/`、`driver/`、`podruntime/`、`guestagent/`、`storage/`、`instance/`、`internal/composable/`、`internal/egresscore/`、`internal/egressgateway/`、`internal/egressrelay/`、`internal/netpolicy/`、`internal/warmpool/`、`internal/recordingwebm/`、`server`、`server/api/` | 独立沙箱运行时内核、工作区存储、能力槽位编排与本地 `/instances` + `/composable/*` 接口。**绝不**反向 import `productweb/`、`internal/fleet/` 或 `server/fleet/`。 |
+| **公共基础原语** | `config/`、`logger/`、`option/`、`profiles/`、`internal/secretfile/`、`internal/telemetry/` | 跨层配置、日志、低基数遥测与镜像配置定义。**绝不** import 外围可选模块。 |
+| **2. Enterprise Control Plane** | `provider/`、`providerapi/`、`product/`、`productapi/`、`gateway/`、`roleprocess/`、`internal/workloadpki/`、`internal/workloadtlsagent/`、`internal/secretref/`、`internal/breakglass/`、`internal/artifactverify/`、`internal/backup/`、`internal/rollout/` | 契约锁定的 Provider/Product 控制面、流式网关、进程装配与 Phase 6 安全/运维原语。与 `instance/`、`driver/`、`internal/composable/` 及 Fleet 严格隔离。 |
+| **3. Optional Addons** | `productweb/`、`internal/fleet/`、`internal/fleet/solosource/`、`server/fleet/` | 严格可选、默认关闭的浏览器 BFF 与只读脱敏 [Fleet Console](fleet-console.zh-CN.md)。Fleet 前端静态资源仅封装在 `server/fleet/` 内，支持 `go build -tags nofleet .` 编译期彻底裁剪。 |
+| **4. Verification / Contracts / Gates** | `contract/`、`product-contract/`、`compatibility/`、`internal/archguard/`、`internal/contractlock/`、`internal/conformance/`、`productphase3gate/`–`productphase6gate/`、`qualification/`、`benchmarks/`、`e2e/` | 锁定 OpenAPI/JSON Schema、一致性套件、CI 架构依赖守卫、发布门禁与性能基准。 |
+| **CLI 入口与条件装配** | `cmd/` | CLI 参数解析、启动即拒绝（fail-closed）预检与构建期条件装配（`cmd/fleet_enabled.go` / `cmd/fleet_disabled.go`）。 |
 
 ---
 

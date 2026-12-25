@@ -103,3 +103,21 @@ go run ./examples/demo/go_composable_demo.go
 - [`examples/composable/config.example.toml`](../composable/config.example.toml)
 - [`examples/composable/walkthrough.sh`](../composable/walkthrough.sh)
 - [可组合能力层指南](../../docs/composable-capabilities.zh-CN.md)
+
+---
+
+## 6. 可选 Sandbox Fleet Console 运维台演示（Solo 与 Enterprise）
+
+体验严格可选、零 CDN 的 `shadcn/ui` Zinc Neutral Fleet Console（默认纯只读脱敏元数据，支持逐项开启带代际 Fencing 应急操作、单槽位按需帧预览、实时 Terminal 与原生 RFB 3.8 `<canvas>` 接管、Seekable WebM 录屏回放，以及 Enterprise 生产态独立 HTTPS `sandbox fleet serve`）：
+
+![Sandbox Fleet Console 实拍预览](../../docs/assets/demos/fleet-console-live.png)
+
+```bash
+# 零 Docker Solo 演示（只读脱敏元数据）
+./examples/fleet-console/run-solo-fleet-demo.sh
+
+# 同时开启带代际 Fencing 应急操作与哈希链审计账本
+FLEET_ENABLE_OPS=1 ./examples/fleet-console/run-solo-fleet-demo.sh
+```
+
+详见 [`examples/fleet-console/README.zh-CN.md`](../fleet-console/README.zh-CN.md)、[`examples/fleet-console/enterprise.example.toml`](../fleet-console/enterprise.example.toml) 与 [Fleet Console 指南](../../docs/fleet-console.zh-CN.md)。

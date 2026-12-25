@@ -628,7 +628,27 @@ cache_seconds = 30
 operation_timeout_seconds = 5
 
 [runtime]
-driver = 'fake' # fake | docker
+driver = 'fake' # fake | docker | kubernetes
+
+[runtime.kubernetes]
+in_cluster = false
+api_base_url = ''                         # required https:// URL (or loopback http:// for dev) when in_cluster=false
+namespace = 'default'                     # RFC 1123 DNS label
+controller_id = ''                        # required when runtime.driver='kubernetes'
+bearer_token_file = ''                    # clean absolute path to ServiceAccount token file
+ca_cert_file = ''                         # clean absolute path to cluster CA PEM bundle
+runtime_image = ''                        # hardened sandbox-pod-runtime image
+browser_image = ''                        # optional specialized browser container image
+supervisor_auth_secret = ''               # required K8s Secret (caller.pub + server.priv; mounted ONLY in supervisor)
+bootstrap_token_secret = ''               # required distinct K8s Secret (token)
+supervisor_port = 8443                    # 1..65535
+hardened_runtime_class = 'gvisor'
+microvm_runtime_class = 'kata-clh'
+default_isolation_profile = 'hardened'    # standard | hardened | microvm
+worker_seccomp_profile = ''
+browser_seccomp_profile = ''
+operation_timeout_seconds = 30            # 5..300
+verify_runtime_classes = true             # fail-closed live RuntimeClass verification on startup
 
 [repository]
 driver = 'memory' # memory | file; Docker and production require file
@@ -808,6 +828,70 @@ retention_seconds = 3600                  # 1h short-TTL staging buffer (60..864
 max_tenant_disk_bytes = 1073741824        # 1 GiB (max_bytes..16 GiB)
 max_global_disk_bytes = 4294967296        # 4 GiB (max_tenant_disk_bytes..64 GiB)
 
+# Optional authoritative four-tier resource quota ledger (ADR 0061; defaults to disabled).
+# Persists reservations atomically to mode-0600 JSON and reconciles across restarts.
+[composable.quota]
+enabled = false
+state_file = ''                           # optional clean absolute path (defaults beside repository.file.path)
+reservation_ttl_seconds = 120             # 10..3600
+max_retained_released = 4096              # 16..65536
+
+[composable.quota.cluster]
+max_workspaces = 16
+max_nano_cpus = 16000000000
+max_memory_bytes = 17179869184            # 16 GiB
+max_gui_slots = 4
+max_storage_bytes = 107374182400          # 100 GiB
+max_egress_bytes_per_sec = 104857600      # 100 MiB/s
+
+[composable.quota.default_tenant]
+max_workspaces = 16
+max_nano_cpus = 16000000000
+max_memory_bytes = 17179869184
+max_gui_slots = 4
+max_storage_bytes = 107374182400
+max_egress_bytes_per_sec = 104857600
+
+[composable.quota.default_principal]
+max_workspaces = 8
+max_nano_cpus = 8000000000
+max_memory_bytes = 8589934592             # 8 GiB
+max_gui_slots = 2
+max_storage_bytes = 53687091200           # 50 GiB
+max_egress_bytes_per_sec = 52428800       # 50 MiB/s
+
+[composable.quota.default_workspace]
+max_workspaces = 1
+max_nano_cpus = 4000000000
+max_memory_bytes = 4294967296             # 4 GiB
+max_gui_slots = 2
+max_storage_bytes = 21474836480           # 20 GiB
+max_egress_bytes_per_sec = 26214400       # 25 MiB/s
+
+# Optional durable infrastructure usage metering WAL (ADR 0061; defaults to disabled).
+# Records pure infrastructure resource consumption facts only (zero pricing/billing rules).
+[composable.metering]
+enabled = false
+wal_file = ''                             # required clean absolute path when repository.driver != 'file'
+max_pending_events = 10000                # 64..20000
+max_dedupe_keys = 40000                   # max_pending_events..80000
+allow_partial_tail_recovery = false       # opt-in after verifying WAL magic header
+
+# Optional durable single-generation cold/warm workspace hibernation (ADR 0062; defaults to disabled).
+# Archives and SHA-256 verifies /mnt/user-data before tearing down compute; recovers interrupted transitions on startup.
+[composable.hibernation]
+enabled = false
+state_file = ''                           # optional clean absolute path (defaults beside repository.file.path)
+lock_ttl_seconds = 60                     # 10..600
+
+# Optional durable verifiable compliance erasure & tamper-evident receipt ledger (ADR 0062; defaults to disabled).
+# Enforces generation-fenced compute teardown, volume/snapshot purge, orphan verification, and SHA-256 receipts.
+[composable.erasure]
+enabled = false
+state_file = ''                           # optional clean absolute path (defaults beside repository.file.path)
+receipts_file = ''                        # optional clean absolute path (defaults beside repository.file.path)
+max_retained_erased = 4096                # 16..65536
+
 # Optional operator-predefined outbound egress policies (referenced by
 # network_policy_ref when creating a workspace; containers remain NetworkMode = 'none'
 # and route allowed HTTPS/HTTP traffic over a per-slot host-enforced UDS proxy).
@@ -867,4 +951,96 @@ max_global_disk_bytes = 4294967296        # 4 GiB (max_tenant_disk_bytes..64 GiB
 # pids_limit = 512
 # warm_min_ready = 0
 # warm_max_idle = 0
+
+# Strictly optional, default-off Sandbox Fleet Console (ADR 0059 / ADR 0060 / ADR 0064).
+# Pure infrastructure sanitized operational console.
+# When omitted or enabled = false (default): zero listeners, zero routes, zero
+# projection state, zero background goroutines, and zero Fleet auth fields required.
+# Strip all Fleet packages and embedded Fleet UI assets at compile time via:
+#   go build -tags nofleet .
+# Under application.mode = 'production':
+#   - Local Solo Fleet (mode = '' or 'solo') is ALWAYS rejected fail-closed.
+#   - Enterprise Fleet (mode = 'enterprise') runs via the independent
+#     `sandbox fleet serve` command and requires TLS, Enterprise auth
+#     ('oidc_jwt', 'mtls', or 'bearer_file'), independent Enterprise read-only
+#     sources, durable hash-chained audit_log_file, and cryptographic dual-approval
+#     Break-Glass verification for any sensitive capability.
+#
+# [fleet]
+# enabled = false
+# mode = 'solo'                           # 'solo' (dev loopback HTTP) | 'enterprise' (prod HTTPS via `sandbox fleet serve`)
+# host = '127.0.0.1'                      # literal loopback IP in Solo mode; canonical bind IP in Enterprise TLS mode
+# port = 8088                             # 1..65535 (excluding 80 in Solo HTTP mode); must differ from server.api, provider, gateway, and live ports
+# allowed_origins = []                    # Solo: literal http:// loopback origins; Enterprise: mandatory exact https:// origins
+# session_ttl_seconds = 1800              # 30m (60..14400)
+# idle_ttl_seconds = 900                  # 15m (60..session_ttl_seconds)
+# max_sessions = 64                       # 1..1024
+# sync_interval_seconds = 5               # 1..300
+# min_sync_interval_ms = 1000             # 100..sync_interval_seconds*1000
+# stale_after_seconds = 15                # >= sync_interval_seconds (3..600)
+# max_workspaces = 512                    # 1..4096
+# max_quarantined = 256                   # 1..2048
+# max_event_queue = 256                   # 16..4096
+# max_concurrent_requests = 32            # 1..256
+# audit_max_entries = 512                 # 16..4096 bounded in-memory audit ring
+# audit_log_file = ''                     # clean absolute mode-0600 SHA-256 hash-chained JSONL audit log (mandatory in Enterprise when capabilities enabled)
+#
+# [fleet.tls]
+# # Mandatory when fleet.mode = 'enterprise' (ADR 0064). Enables TLS 1.2+, HSTS,
+# # and __Host-sandbox_fleet_session Secure cookies.
+# enabled = false
+# cert_file = ''
+# key_file = ''
+# client_ca_file = ''                     # mandatory when fleet.auth.mode = 'mtls'
+#
+# [fleet.auth]
+# # Required ONLY when fleet.enabled = true.
+# # Modes: 'bearer_file' (Solo & Enterprise), 'oidc_jwt' (Enterprise), 'mtls' (Enterprise).
+# # Granular scopes: fleet:read, fleet:ops, fleet:frame, fleet:live,
+# #                  fleet:takeover, fleet:playback, fleet:breakglass.
+# mode = ''
+# credentials_file = ''                   # mode-0600 JSON credentials (bearer_file) or mTLS subject/SPIFFE policy (mtls)
+# oidc_issuer = ''                        # https:// pinned issuer (oidc_jwt)
+# oidc_audience = ''                      # pinned audience (oidc_jwt)
+# oidc_jwks_file = ''                     # mode-0600 offline JWKS JSON (RS256/ES256/EdDSA)
+# oidc_clock_skew_seconds = 30            # 0..120
+#
+# [fleet.breakglass]
+# # Mandatory in Enterprise mode whenever any sensitive capability is enabled (ADR 0064).
+# mode = ''                               # 'ed25519_dual_approval'
+# keyring_file = ''                       # mode-0600 JSON pinning distinct requester & approver Ed25519 pubkeys
+# consumed_file = ''                      # mode-0600 fsynced single-use replay consumption ledger
+# max_ticket_ttl_seconds = 900            # 30..3600
+#
+# [fleet.metrics]
+# # Optional Enterprise-only dedicated low-cardinality Prometheus /metrics endpoint (ADR 0064).
+# enabled = false
+# host = '127.0.0.1'
+# port = 9088
+# allowed_hosts = []                      # required when host is '0.0.0.0' or '::' (e.g. ['fleet-metrics.sandbox-enterprise.svc:9088'])
+#
+# [fleet.enterprise_source]
+# # Independent Enterprise read-only inventory sources (never Local Composable).
+# kubernetes_enabled = false              # reads sanitized managed Pods via [runtime.kubernetes]
+#
+# # Independently opt-in Phase 2 Fleet Console capabilities (ADR 0060).
+# # Every toggle defaults to false; holding fleet:read never grants them.
+# [fleet.capabilities.ops]
+# enabled = false                         # requires admin scope 'fleet:ops'
+#
+# [fleet.capabilities.frame_preview]
+# enabled = false                         # on-demand single frame (zero thumbnail wall); requires 'fleet:frame'
+# require_breakglass_ticket = false       # when true, also requires 'fleet:breakglass' + ticket_id
+#
+# [fleet.capabilities.live]
+# enabled = false                         # on-demand live view (requires composable.live.enabled = true & 'fleet:live')
+# allow_takeover = false                  # fenced ControlLease takeover (requires 'fleet:takeover')
+# require_breakglass_ticket = false       # when true, also requires 'fleet:breakglass' + ticket_id
+# max_ticket_ttl_seconds = 60             # 10..60
+# control_lease_ttl_seconds = 30          # 5..120
+#
+# [fleet.capabilities.playback]
+# enabled = false                         # Seekable VP8 WebM HTTP 206 playback (requires composable.recording.enabled = true & 'fleet:playback')
+# allow_control = false                   # operator start/finalize recording (requires 'fleet:ops' + 'fleet:playback')
+# require_breakglass_ticket = false       # when true, also requires 'fleet:breakglass' + ticket_id
 

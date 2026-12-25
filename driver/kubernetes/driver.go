@@ -20,9 +20,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/internal/multitenant"
@@ -33,6 +37,7 @@ const (
 	LabelControllerID     = "sandbox.shell-echo.io/controller-id"
 	LabelTenantHash       = "sandbox.shell-echo.io/tenant-hash"
 	LabelWorkspaceHash    = "sandbox.shell-echo.io/workspace-hash"
+	LabelSlotHash         = "sandbox.shell-echo.io/slot-hash"
 	LabelSlotID           = "sandbox.shell-echo.io/slot-id"
 	LabelSlotGeneration   = "sandbox.shell-echo.io/slot-generation"
 	LabelCapabilityID     = "sandbox.shell-echo.io/capability-id"
@@ -44,7 +49,10 @@ const (
 	maxEphemeralStorageBytes     int64 = 512 << 30
 )
 
-var validNetworkPolicyRefPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$`)
+var (
+	validNetworkPolicyRefPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$`)
+	validK8sLabelValuePattern    = regexp.MustCompile(`^([A-Za-z0-9]([A-Za-z0-9_.-]{0,61}[A-Za-z0-9])?)?$`)
+)
 
 type SlotPoolClass string
 
@@ -55,17 +63,34 @@ const (
 )
 
 var (
-	ErrInvalidPodPlan          = errors.New("invalid kubernetes slot pod plan")
-	ErrPodNotFound             = errors.New("kubernetes slot pod not found")
-	ErrPodNotRunning           = errors.New("kubernetes slot pod is not running")
-	ErrPodTerminal             = errors.New("kubernetes slot pod is in terminal phase")
-	ErrContainerRestarted      = errors.New("kubernetes slot pod container restarted in-place")
-	ErrPodUIDMismatch          = errors.New("kubernetes pod uid precondition mismatch")
-	ErrPreconditionUnsupported = errors.New("kubernetes pod client does not support atomic uid preconditions")
-	ErrPodAlreadyActive        = errors.New("kubernetes slot pod is still active")
-	ErrOwnershipMismatch       = errors.New("kubernetes pod ownership or generation mismatch")
-	ErrPVCOwnership            = errors.New("kubernetes workspace pvc ownership or capacity verification failed")
+	ErrInvalidPodPlan               = errors.New("invalid kubernetes slot pod plan")
+	ErrPodNotFound                  = errors.New("kubernetes slot pod not found")
+	ErrPodAlreadyExists             = errors.New("kubernetes slot pod already exists")
+	ErrPodNotRunning                = errors.New("kubernetes slot pod is not running")
+	ErrPodTerminal                  = errors.New("kubernetes slot pod is in terminal phase")
+	ErrContainerRestarted           = errors.New("kubernetes slot pod container restarted in-place")
+	ErrPodUIDMismatch               = errors.New("kubernetes pod uid precondition mismatch")
+	ErrPreconditionUnsupported      = errors.New("kubernetes pod client does not support atomic uid preconditions")
+	ErrRuntimePodUnsupported        = errors.New("kubernetes pod client does not support multi-container runtime pods")
+	ErrPodAlreadyActive             = errors.New("kubernetes slot pod is still active")
+	ErrOwnershipMismatch            = errors.New("kubernetes pod ownership or generation mismatch")
+	ErrIdentityAnchorMissing        = errors.New("kubernetes slot creation-time identity anchor missing")
+	ErrIsolationMismatch            = errors.New("kubernetes pod runtimeclass does not match expected isolation profile")
+	ErrRuntimeClassHandlerUntrusted = errors.New("kubernetes runtimeclass handler does not match required isolation engine")
+	ErrPVCOwnership                 = errors.New("kubernetes workspace pvc ownership or capacity verification failed")
+	ErrPodListTruncated             = errors.New("kubernetes pod list exceeded pagination ceiling")
+	ErrRuntimeClassListTruncated    = errors.New("kubernetes runtimeclass list exceeded pagination ceiling")
+	ErrResponseTooLarge             = errors.New("kubernetes api response exceeded size ceiling")
+	ErrAPIAuthDenied                = errors.New("kubernetes api authentication or authorization denied")
+	ErrClusterUnhealthy             = errors.New("kubernetes cluster api health check failed")
 )
+
+// RuntimeClassInfo carries both the Kubernetes RuntimeClass name and its
+// underlying OCI handler so discovery can reject misconfigured handlers (H-02).
+type RuntimeClassInfo struct {
+	Name    string
+	Handler string
+}
 
 // Toleration models a Kubernetes taint toleration for dedicated node pools.
 type Toleration struct {
@@ -161,9 +186,16 @@ type PodStatus struct {
 	Phase                 string // "Pending" | "Running" | "Succeeded" | "Failed"
 	PodIP                 string
 	NodeName              string
+	RuntimeClassName      string
+	SupervisorPort        int
+	MemoryLimitBytes      int64
+	CreatedAt             time.Time
+	StartedAt             time.Time
+	ReadyTransitionAt     time.Time
 	DeletionTimestamp     string
 	NotReady              bool
 	ContainerRestartCount int32
+	WaitingReason         string
 	TerminatedReason      string
 }
 
@@ -178,6 +210,77 @@ type PodClient interface {
 	GetPod(ctx context.Context, namespace, name string) (PodStatus, error)
 	DeletePod(ctx context.Context, namespace, name string) error
 	ListManagedPods(ctx context.Context, namespace, controllerID string) ([]PodStatus, error)
+}
+
+// RuntimePodClient is an optional focused capability interface implemented by
+// Kubernetes clients that submit multi-container RuntimePodSpecs (ADR 0063).
+type RuntimePodClient interface {
+	CreateRuntimePod(ctx context.Context, spec RuntimePodSpec) error
+}
+
+// RuntimePodUIDClient is an optional focused capability interface that returns
+// the Kubernetes API-server-assigned metadata.uid on Pod creation so the
+// controller can anchor trusted Pod identity immediately (H-04).
+type RuntimePodUIDClient interface {
+	CreateRuntimePodWithUID(ctx context.Context, spec RuntimePodSpec) (string, error)
+}
+
+// ClusterCapabilitiesDiscoverer is an optional focused capability interface
+// for discovering live cluster RuntimeClasses and API readiness fail-closed.
+type ClusterCapabilitiesDiscoverer interface {
+	CheckAPIHealth(ctx context.Context) error
+	ListRuntimeClasses(ctx context.Context) ([]string, error)
+}
+
+// RuntimeClassInfoDiscoverer extends ClusterCapabilitiesDiscoverer with
+// handler-aware RuntimeClass inspection so misconfigured handlers fail closed (H-02).
+type RuntimeClassInfoDiscoverer interface {
+	ListRuntimeClassInfos(ctx context.Context) ([]RuntimeClassInfo, error)
+}
+
+// SlotIdentityAnchor binds a slot generation to its API-server-assigned Pod
+// UID, verified RuntimeClass, isolation profile, and supervisor identity (H-03, H-04).
+type SlotIdentityAnchor struct {
+	PodUID           string
+	RuntimeClassName string
+	IsolationProfile multitenant.IsolationProfile
+	InstanceID       string
+	BootGeneration   string
+}
+
+type slotBindingKey struct {
+	tenantID    string
+	workspaceID string
+	slotID      string
+	slotGen     uint64
+}
+
+// SupervisorEndpoint holds private internal routing coordinates for a verified
+// Running+Ready multi-container sandbox-pod-runtime Pod (never exposed in
+// public API DTOs; PodUID pins mutual Ed25519 RPC against IP reuse, ADR 0063).
+type SupervisorEndpoint struct {
+	PodUID           string
+	NodeName         string
+	PodIP            string
+	Port             int
+	RuntimeClassName string
+}
+
+// ClusterHealth summarizes verified live Kubernetes API and isolation capabilities.
+type ClusterHealth struct {
+	Healthy          bool
+	RuntimeClasses   []string
+	SupportsHardened bool
+	SupportsMicroVM  bool
+	ObservedAt       time.Time
+}
+
+// ClusterInventory captures a read-only point-in-time snapshot of all Pods
+// managed by this controller for sanitized Fleet observation (ADR 0063).
+type ClusterInventory struct {
+	ObservedAt time.Time
+	Degraded   bool
+	Pods       []PodStatus
 }
 
 // PreconditionedPodDeleter is an optional focused capability interface for
@@ -232,40 +335,160 @@ type LivePodEndpoint struct {
 
 // Config configures the Enterprise Kubernetes Pod execution driver.
 type Config struct {
-	Namespace           string
-	ControllerID        string
-	Client              PodClient
-	PVCVerifier         PVCVerifier
-	RuntimeCapabilities multitenant.RuntimeCapabilities
-	NodePools           map[SlotPoolClass]NodePoolSpec
+	Namespace             string
+	ControllerID          string
+	Client                PodClient
+	PVCVerifier           PVCVerifier
+	RuntimeCapabilities   multitenant.RuntimeCapabilities
+	NodePools             map[SlotPoolClass]NodePoolSpec
+	RequireIdentityAnchor bool // fail closed in ResolveSupervisorEndpoint/ResolveRestoreEndpoint if no creation-time anchor was registered/hydrated (H-01)
 }
 
 // Driver orchestrates hardened multi-tenant capability slot Pods on Kubernetes.
 type Driver struct {
-	namespace    string
-	controllerID string
-	client       PodClient
-	pvcVerifier  PVCVerifier
-	runtimeCaps  multitenant.RuntimeCapabilities
-	nodePools    map[SlotPoolClass]NodePoolSpec
+	namespace             string
+	controllerID          string
+	client                PodClient
+	pvcVerifier           PVCVerifier
+	requireIdentityAnchor bool
+	discoverMu            sync.Mutex
+	capsMu                sync.RWMutex
+	runtimeCaps           multitenant.RuntimeCapabilities
+	nodePools             map[SlotPoolClass]NodePoolSpec
+	bindingsMu            sync.RWMutex
+	bindings              map[slotBindingKey]SlotIdentityAnchor
 }
 
 func NewDriver(cfg Config) (*Driver, error) {
-	if strings.TrimSpace(cfg.Namespace) == "" || strings.TrimSpace(cfg.ControllerID) == "" || cfg.Client == nil {
+	ns := strings.TrimSpace(cfg.Namespace)
+	ctrl := strings.TrimSpace(cfg.ControllerID)
+	if ns == "" || ctrl == "" || cfg.Client == nil {
 		return nil, fmt.Errorf("%w: namespace, controller_id, and pod client are required", ErrInvalidPodPlan)
 	}
-	pools := cfg.NodePools
+	if !isRFC1123Label(ns) {
+		return nil, fmt.Errorf("%w: invalid kubernetes namespace %q", ErrInvalidPodPlan, ns)
+	}
+	if !isValidK8sLabelValue(ctrl) {
+		return nil, fmt.Errorf("%w: invalid kubernetes controller_id label value %q", ErrInvalidPodPlan, ctrl)
+	}
+	caps := cloneRuntimeCapabilities(cfg.RuntimeCapabilities)
+	hardenedClass := strings.TrimSpace(caps.PreferredHardenedK8sClass)
+	if hardenedClass == "" {
+		hardenedClass = "gvisor"
+	}
+	microClass := strings.TrimSpace(caps.PreferredMicroVMK8sClass)
+	if microClass == "" {
+		microClass = "kata-clh"
+	}
+	if hardenedClass == microClass {
+		return nil, fmt.Errorf("%w: hardened and microvm RuntimeClasses must be distinct (%q)", ErrInvalidPodPlan, hardenedClass)
+	}
+	pools := cloneNodePools(cfg.NodePools)
 	if len(pools) == 0 {
 		pools = DefaultNodePools()
 	}
 	return &Driver{
-		namespace:    strings.TrimSpace(cfg.Namespace),
-		controllerID: strings.TrimSpace(cfg.ControllerID),
-		client:       cfg.Client,
-		pvcVerifier:  cfg.PVCVerifier,
-		runtimeCaps:  cfg.RuntimeCapabilities,
-		nodePools:    pools,
+		namespace:             ns,
+		controllerID:          ctrl,
+		client:                cfg.Client,
+		pvcVerifier:           cfg.PVCVerifier,
+		requireIdentityAnchor: cfg.RequireIdentityAnchor,
+		runtimeCaps:           caps,
+		nodePools:             pools,
+		bindings:              make(map[slotBindingKey]SlotIdentityAnchor),
 	}, nil
+}
+
+func cloneRuntimeCapabilities(in multitenant.RuntimeCapabilities) multitenant.RuntimeCapabilities {
+	out := in
+	if in.DockerRuntimes != nil {
+		out.DockerRuntimes = append([]string(nil), in.DockerRuntimes...)
+	}
+	if in.K8sRuntimeClasses != nil {
+		out.K8sRuntimeClasses = append([]string(nil), in.K8sRuntimeClasses...)
+	}
+	return out
+}
+
+func cloneNodePools(in map[SlotPoolClass]NodePoolSpec) map[SlotPoolClass]NodePoolSpec {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[SlotPoolClass]NodePoolSpec, len(in))
+	for cls, spec := range in {
+		var sel map[string]string
+		if len(spec.NodeSelector) > 0 {
+			sel = make(map[string]string, len(spec.NodeSelector))
+			for k, v := range spec.NodeSelector {
+				sel[k] = v
+			}
+		}
+		out[cls] = NodePoolSpec{
+			NodeSelector: sel,
+			Tolerations:  append([]Toleration(nil), spec.Tolerations...),
+		}
+	}
+	return out
+}
+
+// RegisterSlotAnchor records a trusted creation-time Pod identity anchor (for
+// example when hydrating state from an authoritative control-plane store, H-04).
+func (d *Driver) RegisterSlotAnchor(tenantID, workspaceID, slotID string, slotGen uint64, anchor SlotIdentityAnchor) error {
+	if _, err := multitenant.WorkspaceStoragePrefix(tenantID, workspaceID); err != nil {
+		return err
+	}
+	if err := instance.ValidateID(slotID); err != nil {
+		return err
+	}
+	if slotGen == 0 || strings.TrimSpace(anchor.PodUID) == "" {
+		return fmt.Errorf("%w: slot_generation and pod_uid are required for slot anchor", ErrInvalidPodPlan)
+	}
+	if err := anchor.IsolationProfile.Validate(); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidPodPlan, err)
+	}
+	anchor.PodUID = strings.TrimSpace(anchor.PodUID)
+	anchor.RuntimeClassName = strings.TrimSpace(anchor.RuntimeClassName)
+	anchor.InstanceID = strings.TrimSpace(anchor.InstanceID)
+	anchor.BootGeneration = strings.TrimSpace(anchor.BootGeneration)
+	// H-01: When strict identity anchoring is enabled, reject incomplete anchors
+	// missing InstanceID or BootGeneration fail-closed.
+	if d.requireIdentityAnchor && (anchor.InstanceID == "" || anchor.BootGeneration == "") {
+		return fmt.Errorf("%w: instance_id and boot_generation are required for strict slot identity anchor", ErrInvalidPodPlan)
+	}
+	d.bindingsMu.Lock()
+	// M-10: Prune older generations for the same slot so long-lived control
+	// planes do not accumulate historical identity anchors unboundedly.
+	for k := range d.bindings {
+		if k.tenantID == tenantID && k.workspaceID == workspaceID && k.slotID == slotID && k.slotGen < slotGen {
+			delete(d.bindings, k)
+		}
+	}
+	d.bindings[slotBindingKey{
+		tenantID:    tenantID,
+		workspaceID: workspaceID,
+		slotID:      slotID,
+		slotGen:     slotGen,
+	}] = anchor
+	d.bindingsMu.Unlock()
+	return nil
+}
+
+// LookupSlotAnchor returns the registered creation-time SlotIdentityAnchor for
+// the exact slot generation, if present (H-01).
+func (d *Driver) LookupSlotAnchor(tenantID, workspaceID, slotID string, slotGen uint64) (SlotIdentityAnchor, bool) {
+	return d.lookupSlotAnchor(tenantID, workspaceID, slotID, slotGen)
+}
+
+func (d *Driver) lookupSlotAnchor(tenantID, workspaceID, slotID string, slotGen uint64) (SlotIdentityAnchor, bool) {
+	d.bindingsMu.RLock()
+	anchor, ok := d.bindings[slotBindingKey{
+		tenantID:    tenantID,
+		workspaceID: workspaceID,
+		slotID:      slotID,
+		slotGen:     slotGen,
+	}]
+	d.bindingsMu.RUnlock()
+	return anchor, ok
 }
 
 // PoolClassForSlot selects the target Kubernetes node pool based on isolation
@@ -287,8 +510,198 @@ func stableShortHash(s string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-func podNameForSlot(slotID string) string {
-	return "sbx-" + strings.ToLower(slotID)
+func (d *Driver) resolveK8sRuntimeClass(iso multitenant.IsolationProfile) (string, error) {
+	d.capsMu.RLock()
+	caps := d.runtimeCaps
+	d.capsMu.RUnlock()
+	return caps.ResolveK8sRuntimeClass(iso)
+}
+
+func isTrustedHardenedHandler(handler string) bool {
+	h := strings.ToLower(strings.TrimSpace(handler))
+	return h == "runsc" || h == "gvisor" || strings.HasPrefix(h, "runsc-")
+}
+
+func isTrustedMicroVMHandler(handler string) bool {
+	h := strings.ToLower(strings.TrimSpace(handler))
+	return h == "kata" || h == "kata-clh" || h == "kata-fc" || h == "kata-qemu" ||
+		h == "kata-runtime" || h == "firecracker" || strings.HasPrefix(h, "kata-")
+}
+
+// DiscoverAndVerifyCluster probes Kubernetes /readyz and discovers live
+// node.k8s.io/v1 RuntimeClasses, verifying handler mappings so hardened/microvm
+// scheduling never silently downgrades onto a misconfigured runtime (H-02, M-01).
+func (d *Driver) DiscoverAndVerifyCluster(ctx context.Context) (ClusterHealth, error) {
+	d.discoverMu.Lock()
+	defer d.discoverMu.Unlock()
+
+	discoverer, ok := d.client.(ClusterCapabilitiesDiscoverer)
+	if !ok {
+		return ClusterHealth{Healthy: false, ObservedAt: time.Now().UTC()},
+			fmt.Errorf("%w: pod client does not support cluster capability discovery", ErrClusterUnhealthy)
+	}
+	if err := discoverer.CheckAPIHealth(ctx); err != nil {
+		d.capsMu.Lock()
+		d.runtimeCaps.K8sRuntimeClasses = nil
+		d.capsMu.Unlock()
+		return ClusterHealth{Healthy: false, ObservedAt: time.Now().UTC()}, err
+	}
+
+	d.capsMu.RLock()
+	hardenedName := strings.TrimSpace(d.runtimeCaps.PreferredHardenedK8sClass)
+	if hardenedName == "" {
+		hardenedName = "gvisor"
+	}
+	microName := strings.TrimSpace(d.runtimeCaps.PreferredMicroVMK8sClass)
+	if microName == "" {
+		microName = "kata-clh"
+	}
+	d.capsMu.RUnlock()
+
+	var verifiedClasses []string
+	if infoDisc, hasInfo := d.client.(RuntimeClassInfoDiscoverer); hasInfo {
+		infos, err := infoDisc.ListRuntimeClassInfos(ctx)
+		if err != nil {
+			d.capsMu.Lock()
+			d.runtimeCaps.K8sRuntimeClasses = nil
+			d.capsMu.Unlock()
+			return ClusterHealth{Healthy: false, ObservedAt: time.Now().UTC()}, err
+		}
+		for _, rc := range infos {
+			switch rc.Name {
+			case hardenedName:
+				if !isTrustedHardenedHandler(rc.Handler) {
+					d.capsMu.Lock()
+					d.runtimeCaps.K8sRuntimeClasses = nil
+					d.capsMu.Unlock()
+					return ClusterHealth{Healthy: false, ObservedAt: time.Now().UTC()},
+						fmt.Errorf("%w: hardened RuntimeClass %q has untrusted handler %q", ErrRuntimeClassHandlerUntrusted, rc.Name, rc.Handler)
+				}
+				verifiedClasses = append(verifiedClasses, rc.Name)
+			case microName:
+				if !isTrustedMicroVMHandler(rc.Handler) {
+					d.capsMu.Lock()
+					d.runtimeCaps.K8sRuntimeClasses = nil
+					d.capsMu.Unlock()
+					return ClusterHealth{Healthy: false, ObservedAt: time.Now().UTC()},
+						fmt.Errorf("%w: microvm RuntimeClass %q has untrusted handler %q", ErrRuntimeClassHandlerUntrusted, rc.Name, rc.Handler)
+				}
+				verifiedClasses = append(verifiedClasses, rc.Name)
+			default:
+				verifiedClasses = append(verifiedClasses, rc.Name)
+			}
+		}
+	} else {
+		classes, err := discoverer.ListRuntimeClasses(ctx)
+		if err != nil {
+			d.capsMu.Lock()
+			d.runtimeCaps.K8sRuntimeClasses = nil
+			d.capsMu.Unlock()
+			return ClusterHealth{Healthy: false, ObservedAt: time.Now().UTC()}, err
+		}
+		verifiedClasses = append([]string(nil), classes...)
+	}
+
+	d.capsMu.Lock()
+	d.runtimeCaps.K8sRuntimeClasses = append([]string(nil), verifiedClasses...)
+	caps := cloneRuntimeCapabilities(d.runtimeCaps)
+	d.capsMu.Unlock()
+
+	_, hardenedErr := caps.ResolveK8sRuntimeClass(multitenant.IsolationHardened)
+	_, microErr := caps.ResolveK8sRuntimeClass(multitenant.IsolationMicroVM)
+	return ClusterHealth{
+		Healthy:          true,
+		RuntimeClasses:   verifiedClasses,
+		SupportsHardened: hardenedErr == nil,
+		SupportsMicroVM:  microErr == nil,
+		ObservedAt:       time.Now().UTC(),
+	}, nil
+}
+
+// SupportsIsolationProfile reports whether the driver's verified cluster
+// capabilities currently support the given isolation profile (M-06).
+func (d *Driver) SupportsIsolationProfile(profile multitenant.IsolationProfile) error {
+	_, err := d.resolveK8sRuntimeClass(profile)
+	return err
+}
+
+func slotOwnershipHash(tenantID, workspaceID, slotID string) string {
+	return stableShortHash(tenantID + "\x00" + workspaceID + "\x00" + slotID)
+}
+
+// podNameForOwnedSlot derives a deterministic, collision-free, valid RFC 1123
+// DNS label (<= 63 chars) bound to the case-sensitive (tenantID, workspaceID,
+// slotID) ownership tuple so distinct tenants or differently cased IDs can
+// never collide in a shared namespace (H-05).
+func podNameForOwnedSlot(tenantID, workspaceID, slotID string) string {
+	hash := slotOwnershipHash(tenantID, workspaceID, slotID)
+	lower := strings.ToLower(slotID)
+	var b strings.Builder
+	b.WriteString("sbx-")
+	for i := 0; i < len(lower) && b.Len() < 42; i++ {
+		c := lower[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	prefix := strings.TrimRight(b.String(), "-")
+	if prefix == "" || prefix == "sbx" {
+		prefix = "sbx-slot"
+	}
+	return prefix + "-" + hash
+}
+
+func isValidK8sLabelValue(s string) bool {
+	return s != "" && len(s) <= 63 && validK8sLabelValuePattern.MatchString(s)
+}
+
+// safeLabelSlotID produces a valid Kubernetes label value (<= 63 chars,
+// alphanumeric start & end) for slotID, hashing long or edge-punctuated IDs (H-06).
+func safeLabelSlotID(slotID string) string {
+	if isValidK8sLabelValue(slotID) {
+		return slotID
+	}
+	var b strings.Builder
+	for i := 0; i < len(slotID) && b.Len() < 44; i++ {
+		c := slotID[i]
+		isAlnum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if isAlnum || ((c == '-' || c == '_' || c == '.') && b.Len() > 0) {
+			b.WriteByte(c)
+		}
+	}
+	prefix := strings.TrimRight(b.String(), "-_.")
+	if prefix == "" {
+		prefix = "slot"
+	}
+	return prefix + "-" + stableShortHash(slotID)
+}
+
+func validatePodLabels(labels map[string]string) error {
+	for k, v := range labels {
+		if !isValidK8sLabelValue(v) {
+			return fmt.Errorf("%w: invalid kubernetes label %s=%q", ErrInvalidPodPlan, k, v)
+		}
+	}
+	return nil
+}
+
+func isRFC1123Label(s string) bool {
+	if len(s) == 0 || len(s) > 63 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+		if (i == 0 || i == len(s)-1) && !isAlphaNum {
+			return false
+		}
+		if !isAlphaNum && c != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // DeterministicWorkspacePVCName derives the sole authorized PVC name for a
@@ -322,7 +735,7 @@ func (d *Driver) BuildPodSpec(plan SlotPlan) (PodSpec, error) {
 	if err != nil {
 		return PodSpec{}, fmt.Errorf("%w: %v", ErrInvalidPodPlan, err)
 	}
-	runtimeClass, err := d.runtimeCaps.ResolveK8sRuntimeClass(iso)
+	runtimeClass, err := d.resolveK8sRuntimeClass(iso)
 	if err != nil {
 		return PodSpec{}, err
 	}
@@ -389,9 +802,26 @@ func (d *Driver) BuildPodSpec(plan SlotPlan) (PodSpec, error) {
 
 	tenantHash := stableShortHash(plan.TenantID)
 	workspaceHash := stableShortHash(plan.TenantID + "/" + plan.WorkspaceID)
+	sHash := slotOwnershipHash(plan.TenantID, plan.WorkspaceID, plan.SlotID)
+	labels := map[string]string{
+		LabelManaged:          "true",
+		LabelControllerID:     d.controllerID,
+		LabelTenantHash:       tenantHash,
+		LabelWorkspaceHash:    workspaceHash,
+		LabelSlotHash:         sHash,
+		LabelSlotID:           safeLabelSlotID(plan.SlotID),
+		LabelSlotGeneration:   strconv.FormatUint(plan.SlotGeneration, 10),
+		LabelCapabilityID:     strings.TrimSpace(plan.CapabilityID),
+		LabelIsolationProfile: string(iso),
+		LabelNetworkPolicyRef: netRef,
+		LabelNodePool:         string(poolClass),
+	}
+	if err := validatePodLabels(labels); err != nil {
+		return PodSpec{}, err
+	}
 
 	spec := PodSpec{
-		Name:                         podNameForSlot(plan.SlotID),
+		Name:                         podNameForOwnedSlot(plan.TenantID, plan.WorkspaceID, plan.SlotID),
 		Namespace:                    d.namespace,
 		RestartPolicy:                "Never",
 		ShareProcessNamespace:        false,
@@ -416,18 +846,7 @@ func (d *Driver) BuildPodSpec(plan SlotPlan) (PodSpec, error) {
 		WorkspaceMountPath:           instance.WorkspaceTargetPath,
 		WorkspaceReadOnly:            plan.WorkspaceReadOnly,
 		TmpfsSizeBytes:               tmpfsBytes,
-		Labels: map[string]string{
-			LabelManaged:          "true",
-			LabelControllerID:     d.controllerID,
-			LabelTenantHash:       tenantHash,
-			LabelWorkspaceHash:    workspaceHash,
-			LabelSlotID:           plan.SlotID,
-			LabelSlotGeneration:   strconv.FormatUint(plan.SlotGeneration, 10),
-			LabelCapabilityID:     plan.CapabilityID,
-			LabelIsolationProfile: string(iso),
-			LabelNetworkPolicyRef: netRef,
-			LabelNodePool:         string(poolClass),
-		},
+		Labels:                       labels,
 		SecurityContext: PodSecurityContext{
 			RunAsNonRoot:             true,
 			RunAsUser:                1000,
@@ -443,14 +862,18 @@ func (d *Driver) BuildPodSpec(plan SlotPlan) (PodSpec, error) {
 	return spec, nil
 }
 
-// CreateSlotPod compiles, verifies workspace PVC ownership (when configured),
-// and submits a hardened Pod for the capability slot.
+// CreateSlotPod compiles, verifies workspace PVC ownership (failing closed if
+// a PVC is requested without a configured PVCVerifier, H-08), and submits a
+// hardened Pod for the capability slot.
 func (d *Driver) CreateSlotPod(ctx context.Context, plan SlotPlan) (PodSpec, error) {
 	spec, err := d.BuildPodSpec(plan)
 	if err != nil {
 		return PodSpec{}, err
 	}
-	if spec.WorkspacePVCName != "" && d.pvcVerifier != nil {
+	if spec.WorkspacePVCName != "" {
+		if d.pvcVerifier == nil {
+			return PodSpec{}, fmt.Errorf("%w: workspace PVC verification required but no PVCVerifier configured", ErrPVCOwnership)
+		}
 		if err := d.pvcVerifier.VerifyWorkspacePVC(
 			ctx,
 			spec.Namespace,
@@ -468,18 +891,14 @@ func (d *Driver) CreateSlotPod(ctx context.Context, plan SlotPlan) (PodSpec, err
 	return spec, nil
 }
 
-// DeleteSlotPod removes the slot Pod cleanly.
-func (d *Driver) DeleteSlotPod(ctx context.Context, slotID string) error {
-	if err := instance.ValidateID(slotID); err != nil {
+// DeleteSlotPodWithUID removes the tenant/workspace/slot-owned Pod ONLY via
+// atomic Kubernetes API UID preconditions (PreconditionedPodDeleter), failing
+// closed if ownership inputs are invalid, expectedUID is empty, or the client
+// lacks atomic precondition support (H-05).
+func (d *Driver) DeleteSlotPodWithUID(ctx context.Context, tenantID, workspaceID, slotID, expectedUID string) error {
+	if _, err := multitenant.WorkspaceStoragePrefix(tenantID, workspaceID); err != nil {
 		return err
 	}
-	return d.client.DeletePod(ctx, d.namespace, podNameForSlot(slotID))
-}
-
-// DeleteSlotPodWithUID removes the slot Pod ONLY via atomic Kubernetes API
-// UID preconditions (PreconditionedPodDeleter), failing closed if the client
-// lacks atomic precondition support or expectedUID is empty.
-func (d *Driver) DeleteSlotPodWithUID(ctx context.Context, slotID, expectedUID string) error {
 	if err := instance.ValidateID(slotID); err != nil {
 		return err
 	}
@@ -491,20 +910,91 @@ func (d *Driver) DeleteSlotPodWithUID(ctx context.Context, slotID, expectedUID s
 	if !ok {
 		return ErrPreconditionUnsupported
 	}
-	return deleter.DeletePodWithPreconditions(ctx, d.namespace, podNameForSlot(slotID), expectedUID)
+	if err := deleter.DeletePodWithPreconditions(ctx, d.namespace, podNameForOwnedSlot(tenantID, workspaceID, slotID), expectedUID); err != nil {
+		return err
+	}
+	// M-10: Prune any cached identity anchor matching the deleted Pod UID.
+	d.bindingsMu.Lock()
+	for k, a := range d.bindings {
+		if k.tenantID == tenantID && k.workspaceID == workspaceID && k.slotID == slotID && a.PodUID == expectedUID {
+			delete(d.bindings, k)
+		}
+	}
+	d.bindingsMu.Unlock()
+	return nil
+}
+
+// waitPodUIDRemoved waits for an asynchronously deleted Pod UID to disappear
+// before creating a replacement Pod, guarding against concurrent replacement
+// with a different UID or newer generation (H-07).
+func (d *Driver) waitPodUIDRemoved(ctx context.Context, podName, oldUID string, replacementGen uint64) error {
+	backoff := 25 * time.Millisecond
+	const maxBackoff = 500 * time.Millisecond
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		st, err := d.client.GetPod(ctx, d.namespace, podName)
+		if errors.Is(err, ErrPodNotFound) {
+			return nil
+		}
+		if err != nil {
+			if errors.Is(err, ErrAPIAuthDenied) {
+				return err
+			}
+		} else if st.UID != oldUID {
+			if gen, pErr := strconv.ParseUint(st.Labels[LabelSlotGeneration], 10, 64); pErr == nil && gen >= replacementGen {
+				return fmt.Errorf("%w: concurrent replacement pod %s (gen=%d) already exists", ErrPodAlreadyExists, st.UID, gen)
+			}
+			return fmt.Errorf("%w: pod uid changed during delete wait (%q -> %q)", ErrPodUIDMismatch, oldUID, st.UID)
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		if backoff < maxBackoff {
+			backoff *= 2
+			if backoff > maxBackoff {
+				backoff = maxBackoff
+			}
+		}
+	}
+}
+
+func (d *Driver) verifyPodOwnershipLabels(st PodStatus, tenantID, workspaceID, slotID string, slotGen uint64) error {
+	if st.Labels[LabelManaged] != "true" ||
+		st.Labels[LabelControllerID] != d.controllerID ||
+		st.Labels[LabelTenantHash] != stableShortHash(tenantID) ||
+		st.Labels[LabelWorkspaceHash] != stableShortHash(tenantID+"/"+workspaceID) ||
+		st.Labels[LabelSlotID] != safeLabelSlotID(slotID) {
+		return ErrOwnershipMismatch
+	}
+	if h := st.Labels[LabelSlotHash]; h != "" && h != slotOwnershipHash(tenantID, workspaceID, slotID) {
+		return ErrOwnershipMismatch
+	}
+	if slotGen > 0 && st.Labels[LabelSlotGeneration] != strconv.FormatUint(slotGen, 10) {
+		return ErrOwnershipMismatch
+	}
+	return nil
 }
 
 // ReplaceTerminalSlotPod validates the replacement SlotPlan (including PVC
 // ownership) BEFORE touching any existing Pod, verifies ownership labels on
-// the existing Pod, deletes it ONLY if terminal or in-place restarted using
-// atomic UID preconditions, and submits the replacement Pod.
+// the existing Pod, deletes it ONLY if terminal using atomic UID preconditions,
+// waits for the terminating UID to disappear, and submits the replacement Pod.
 func (d *Driver) ReplaceTerminalSlotPod(ctx context.Context, plan SlotPlan) (PodSpec, error) {
 	// Validate replacement plan and PVC ownership BEFORE deleting the old Pod (P0-17).
 	spec, err := d.BuildPodSpec(plan)
 	if err != nil {
 		return PodSpec{}, err
 	}
-	if spec.WorkspacePVCName != "" && d.pvcVerifier != nil {
+	if spec.WorkspacePVCName != "" {
+		if d.pvcVerifier == nil {
+			return PodSpec{}, fmt.Errorf("%w: workspace PVC verification required but no PVCVerifier configured", ErrPVCOwnership)
+		}
 		if err := d.pvcVerifier.VerifyWorkspacePVC(
 			ctx,
 			spec.Namespace,
@@ -530,12 +1020,8 @@ func (d *Driver) ReplaceTerminalSlotPod(ctx context.Context, plan SlotPlan) (Pod
 
 	// Verify ownership AND monotonic slot generation so a stale plan can NEVER
 	// delete a newer generation Pod, and only replace true terminal Pods (P0-17).
-	if st.Labels[LabelManaged] != "true" ||
-		st.Labels[LabelControllerID] != d.controllerID ||
-		st.Labels[LabelTenantHash] != spec.Labels[LabelTenantHash] ||
-		st.Labels[LabelWorkspaceHash] != spec.Labels[LabelWorkspaceHash] ||
-		st.Labels[LabelSlotID] != plan.SlotID {
-		return PodSpec{}, ErrOwnershipMismatch
+	if err := d.verifyPodOwnershipLabels(st, plan.TenantID, plan.WorkspaceID, plan.SlotID, 0); err != nil {
+		return PodSpec{}, err
 	}
 	if prevGen, pErr := strconv.ParseUint(st.Labels[LabelSlotGeneration], 10, 64); pErr != nil || plan.SlotGeneration <= prevGen {
 		return PodSpec{}, ErrOwnershipMismatch
@@ -546,7 +1032,10 @@ func (d *Driver) ReplaceTerminalSlotPod(ctx context.Context, plan SlotPlan) (Pod
 	if strings.TrimSpace(st.UID) == "" {
 		return PodSpec{}, fmt.Errorf("%w: existing terminal pod missing uid", ErrPodUIDMismatch)
 	}
-	if err := d.DeleteSlotPodWithUID(ctx, plan.SlotID, st.UID); err != nil {
+	if err := d.DeleteSlotPodWithUID(ctx, plan.TenantID, plan.WorkspaceID, plan.SlotID, st.UID); err != nil && !errors.Is(err, ErrPodNotFound) {
+		return PodSpec{}, err
+	}
+	if err := d.waitPodUIDRemoved(ctx, spec.Name, st.UID, plan.SlotGeneration); err != nil {
 		return PodSpec{}, err
 	}
 	if err := d.client.CreatePod(ctx, spec); err != nil {
@@ -556,8 +1045,9 @@ func (d *Driver) ReplaceTerminalSlotPod(ctx context.Context, plan SlotPlan) (Pod
 }
 
 // ResolveLiveEndpoint verifies exact controller, tenant, workspace, slot ID,
-// slot generation ownership, non-terminating/non-terminal ready state, and
-// zero in-place container restarts before returning private routing coordinates.
+// slot generation ownership, non-terminating/non-terminal ready state, valid
+// Pod IP, and zero in-place container restarts before returning private routing
+// coordinates.
 func (d *Driver) ResolveLiveEndpoint(ctx context.Context, tenantID, workspaceID, slotID string, slotGen uint64) (LivePodEndpoint, error) {
 	if _, err := multitenant.WorkspaceStoragePrefix(tenantID, workspaceID); err != nil {
 		return LivePodEndpoint{}, err
@@ -565,17 +1055,12 @@ func (d *Driver) ResolveLiveEndpoint(ctx context.Context, tenantID, workspaceID,
 	if err := instance.ValidateID(slotID); err != nil {
 		return LivePodEndpoint{}, err
 	}
-	st, err := d.client.GetPod(ctx, d.namespace, podNameForSlot(slotID))
+	st, err := d.client.GetPod(ctx, d.namespace, podNameForOwnedSlot(tenantID, workspaceID, slotID))
 	if err != nil {
 		return LivePodEndpoint{}, err
 	}
-	if st.Labels[LabelManaged] != "true" ||
-		st.Labels[LabelControllerID] != d.controllerID ||
-		st.Labels[LabelTenantHash] != stableShortHash(tenantID) ||
-		st.Labels[LabelWorkspaceHash] != stableShortHash(tenantID+"/"+workspaceID) ||
-		st.Labels[LabelSlotID] != slotID ||
-		st.Labels[LabelSlotGeneration] != strconv.FormatUint(slotGen, 10) {
-		return LivePodEndpoint{}, ErrOwnershipMismatch
+	if err := d.verifyPodOwnershipLabels(st, tenantID, workspaceID, slotID, slotGen); err != nil {
+		return LivePodEndpoint{}, err
 	}
 	if st.IsTerminal() {
 		return LivePodEndpoint{}, fmt.Errorf("%w: %w (phase=%s)", ErrPodNotRunning, ErrPodTerminal, st.Phase)
@@ -586,14 +1071,311 @@ func (d *Driver) ResolveLiveEndpoint(ctx context.Context, tenantID, workspaceID,
 	if strings.TrimSpace(st.DeletionTimestamp) != "" || st.NotReady {
 		return LivePodEndpoint{}, ErrPodNotRunning
 	}
-	if st.Phase != "Running" || strings.TrimSpace(st.PodIP) == "" || strings.TrimSpace(st.UID) == "" {
+	if st.Phase != "Running" || strings.TrimSpace(st.UID) == "" {
+		return LivePodEndpoint{}, ErrPodNotRunning
+	}
+	ip, err := netip.ParseAddr(strings.TrimSpace(st.PodIP))
+	if err != nil || !ip.IsValid() {
 		return LivePodEndpoint{}, ErrPodNotRunning
 	}
 	return LivePodEndpoint{
 		PodUID:       st.UID,
 		NodeName:     st.NodeName,
-		PodIP:        st.PodIP,
+		PodIP:        ip.String(),
 		RFBPort:      5900,
 		TerminalPort: 7681,
+	}, nil
+}
+
+func (d *Driver) createRuntimePodAnchored(ctx context.Context, plan RuntimePodPlan, spec RuntimePodSpec) (string, error) {
+	uidClient, hasUID := d.client.(RuntimePodUIDClient)
+	if hasUID {
+		uid, err := uidClient.CreateRuntimePodWithUID(ctx, spec)
+		if err != nil {
+			return "", err
+		}
+		uid = strings.TrimSpace(uid)
+		if uid == "" {
+			return "", fmt.Errorf("%w: kubernetes api did not return metadata.uid on pod creation", ErrPodUIDMismatch)
+		}
+		iso, _ := multitenant.ParseIsolationProfile(string(plan.IsolationProfile))
+		_ = d.RegisterSlotAnchor(plan.TenantID, plan.WorkspaceID, plan.SlotID, plan.SlotGeneration, SlotIdentityAnchor{
+			PodUID:           uid,
+			RuntimeClassName: spec.RuntimeClassName,
+			IsolationProfile: iso,
+			InstanceID:       plan.InstanceID,
+			BootGeneration:   plan.BootGeneration,
+		})
+		return uid, nil
+	}
+	rtClient, ok := d.client.(RuntimePodClient)
+	if !ok {
+		return "", ErrRuntimePodUnsupported
+	}
+	if err := rtClient.CreateRuntimePod(ctx, spec); err != nil {
+		return "", err
+	}
+	return "", nil
+}
+
+// CreateRuntimeSlotPod compiles and submits a hardened multi-container
+// RuntimePodSpec, returning the compiled spec and Kubernetes API-server-assigned
+// Pod UID while recording a trusted creation-time SlotIdentityAnchor (H-04, ADR 0063).
+func (d *Driver) CreateRuntimeSlotPod(ctx context.Context, plan RuntimePodPlan) (RuntimePodSpec, string, error) {
+	if _, ok := d.client.(RuntimePodClient); !ok {
+		if _, okUID := d.client.(RuntimePodUIDClient); !okUID {
+			return RuntimePodSpec{}, "", ErrRuntimePodUnsupported
+		}
+	}
+	spec, err := d.BuildRuntimePodSpec(plan)
+	if err != nil {
+		return RuntimePodSpec{}, "", err
+	}
+	uid, err := d.createRuntimePodAnchored(ctx, plan, spec)
+	if err != nil {
+		return RuntimePodSpec{}, "", err
+	}
+	return spec, uid, nil
+}
+
+// ReplaceTerminalRuntimeSlotPod validates the replacement RuntimePodPlan BEFORE
+// touching any existing Pod, verifies ownership and strictly monotonic
+// SlotGeneration, deletes the terminal Pod via atomic preconditions.uid, waits
+// for the terminating UID to disappear, and submits the replacement
+// multi-container RuntimePodSpec with a new creation-time identity anchor (H-04, H-07).
+func (d *Driver) ReplaceTerminalRuntimeSlotPod(ctx context.Context, plan RuntimePodPlan) (RuntimePodSpec, string, error) {
+	if _, ok := d.client.(RuntimePodClient); !ok {
+		if _, okUID := d.client.(RuntimePodUIDClient); !okUID {
+			return RuntimePodSpec{}, "", ErrRuntimePodUnsupported
+		}
+	}
+	spec, err := d.BuildRuntimePodSpec(plan)
+	if err != nil {
+		return RuntimePodSpec{}, "", err
+	}
+	st, err := d.client.GetPod(ctx, d.namespace, spec.Name)
+	if err != nil {
+		if errors.Is(err, ErrPodNotFound) {
+			uid, cErr := d.createRuntimePodAnchored(ctx, plan, spec)
+			if cErr != nil {
+				return RuntimePodSpec{}, "", cErr
+			}
+			return spec, uid, nil
+		}
+		return RuntimePodSpec{}, "", err
+	}
+	if err := d.verifyPodOwnershipLabels(st, plan.TenantID, plan.WorkspaceID, plan.SlotID, 0); err != nil {
+		return RuntimePodSpec{}, "", err
+	}
+	if prevGen, pErr := strconv.ParseUint(st.Labels[LabelSlotGeneration], 10, 64); pErr != nil || plan.SlotGeneration <= prevGen {
+		return RuntimePodSpec{}, "", ErrOwnershipMismatch
+	}
+	if !st.IsTerminal() {
+		return RuntimePodSpec{}, "", fmt.Errorf("%w: pod %s is in non-terminal phase %q", ErrPodAlreadyActive, st.Name, st.Phase)
+	}
+	if strings.TrimSpace(st.UID) == "" {
+		return RuntimePodSpec{}, "", fmt.Errorf("%w: existing terminal pod missing uid", ErrPodUIDMismatch)
+	}
+	if err := d.DeleteSlotPodWithUID(ctx, plan.TenantID, plan.WorkspaceID, plan.SlotID, st.UID); err != nil && !errors.Is(err, ErrPodNotFound) {
+		return RuntimePodSpec{}, "", err
+	}
+	if err := d.waitPodUIDRemoved(ctx, spec.Name, st.UID, plan.SlotGeneration); err != nil {
+		return RuntimePodSpec{}, "", err
+	}
+	uid, err := d.createRuntimePodAnchored(ctx, plan, spec)
+	if err != nil {
+		return RuntimePodSpec{}, "", err
+	}
+	return spec, uid, nil
+}
+
+func (d *Driver) resolvePodSupervisorEndpoint(ctx context.Context, tenantID, workspaceID, slotID string, slotGen uint64, requireReady bool) (SupervisorEndpoint, error) {
+	if err := ctx.Err(); err != nil {
+		return SupervisorEndpoint{}, err
+	}
+	if _, err := multitenant.WorkspaceStoragePrefix(tenantID, workspaceID); err != nil {
+		return SupervisorEndpoint{}, fmt.Errorf("%w: %v", ErrInvalidPodPlan, err)
+	}
+	if err := instance.ValidateID(slotID); err != nil {
+		return SupervisorEndpoint{}, fmt.Errorf("%w: %v", ErrInvalidPodPlan, err)
+	}
+	if slotGen == 0 {
+		return SupervisorEndpoint{}, fmt.Errorf("%w: slot_generation must be positive", ErrInvalidPodPlan)
+	}
+	st, err := d.client.GetPod(ctx, d.namespace, podNameForOwnedSlot(tenantID, workspaceID, slotID))
+	if err != nil {
+		return SupervisorEndpoint{}, err
+	}
+	if err := d.verifyPodOwnershipLabels(st, tenantID, workspaceID, slotID, slotGen); err != nil {
+		return SupervisorEndpoint{}, err
+	}
+	// Verify actual RuntimeClassName matches the Pod's isolation profile and
+	// trusted cluster capabilities so a mis-admitted Pod is never executed (H-03).
+	isoRaw := strings.TrimSpace(st.Labels[LabelIsolationProfile])
+	if isoRaw == "" {
+		return SupervisorEndpoint{}, ErrIsolationMismatch
+	}
+	iso, err := multitenant.ParseIsolationProfile(isoRaw)
+	if err != nil {
+		return SupervisorEndpoint{}, fmt.Errorf("%w: %v", ErrIsolationMismatch, err)
+	}
+	expectedRC, err := d.resolveK8sRuntimeClass(iso)
+	if err != nil {
+		return SupervisorEndpoint{}, fmt.Errorf("%w: %v", ErrIsolationMismatch, err)
+	}
+	if strings.TrimSpace(st.RuntimeClassName) != expectedRC {
+		return SupervisorEndpoint{}, fmt.Errorf("%w: pod runtimeClassName=%q does not match expected %q for profile %q",
+			ErrIsolationMismatch, st.RuntimeClassName, expectedRC, iso)
+	}
+	// Verify creation-time identity anchor (mandatory when RequireIdentityAnchor is enabled, H-01).
+	if anchor, ok := d.lookupSlotAnchor(tenantID, workspaceID, slotID, slotGen); ok {
+		if st.UID != anchor.PodUID {
+			return SupervisorEndpoint{}, fmt.Errorf("%w: observed pod uid %q != anchored uid %q", ErrPodUIDMismatch, st.UID, anchor.PodUID)
+		}
+		if strings.TrimSpace(st.RuntimeClassName) != anchor.RuntimeClassName || iso != anchor.IsolationProfile {
+			return SupervisorEndpoint{}, fmt.Errorf("%w: observed runtimeClass/profile (%q,%q) != anchored (%q,%q)",
+				ErrIsolationMismatch, st.RuntimeClassName, iso, anchor.RuntimeClassName, anchor.IsolationProfile)
+		}
+	} else if d.requireIdentityAnchor {
+		return SupervisorEndpoint{}, fmt.Errorf("%w: no anchor registered for slot %q generation %d", ErrIdentityAnchorMissing, slotID, slotGen)
+	}
+	if st.IsTerminal() {
+		return SupervisorEndpoint{}, fmt.Errorf("%w: %w (phase=%s)", ErrPodNotRunning, ErrPodTerminal, st.Phase)
+	}
+	if st.ContainerRestartCount > 0 {
+		return SupervisorEndpoint{}, fmt.Errorf("%w: %w (restarts=%d)", ErrPodNotRunning, ErrContainerRestarted, st.ContainerRestartCount)
+	}
+	if strings.TrimSpace(st.DeletionTimestamp) != "" {
+		return SupervisorEndpoint{}, ErrPodNotRunning
+	}
+	if requireReady && st.NotReady {
+		return SupervisorEndpoint{}, ErrPodNotRunning
+	}
+	if st.Phase != "Running" || strings.TrimSpace(st.UID) == "" {
+		return SupervisorEndpoint{}, ErrPodNotRunning
+	}
+	ip, err := netip.ParseAddr(strings.TrimSpace(st.PodIP))
+	if err != nil || !ip.IsValid() {
+		return SupervisorEndpoint{}, ErrPodNotRunning
+	}
+	port := st.SupervisorPort
+	if port <= 0 {
+		port = 8443
+	}
+	if port < 1 || port > 65535 {
+		return SupervisorEndpoint{}, fmt.Errorf("%w: invalid supervisor port %d", ErrInvalidPodPlan, port)
+	}
+	return SupervisorEndpoint{
+		PodUID:           st.UID,
+		NodeName:         st.NodeName,
+		PodIP:            ip.String(),
+		Port:             port,
+		RuntimeClassName: st.RuntimeClassName,
+	}, nil
+}
+
+// ResolveSupervisorEndpoint verifies exact ownership labels, RuntimeClass
+// isolation fidelity, trusted creation-time Pod UID anchor, non-terminal
+// Running+Ready state, zero container restarts, and valid PodIP before
+// returning private in-cluster supervisor routing coordinates (ADR 0063).
+func (d *Driver) ResolveSupervisorEndpoint(ctx context.Context, tenantID, workspaceID, slotID string, slotGen uint64) (SupervisorEndpoint, error) {
+	return d.resolvePodSupervisorEndpoint(ctx, tenantID, workspaceID, slotID, slotGen, true)
+}
+
+// ResolveRestoreEndpoint verifies ownership, RuntimeClass, creation-time UID
+// anchor, Running phase, zero restarts, and non-terminating status WITHOUT
+// requiring Kubernetes Ready=True, breaking the boot/restore readiness deadlock
+// when supervisor starts in StateRestoreReady (C-01).
+func (d *Driver) ResolveRestoreEndpoint(ctx context.Context, tenantID, workspaceID, slotID string, slotGen uint64) (SupervisorEndpoint, error) {
+	return d.resolvePodSupervisorEndpoint(ctx, tenantID, workspaceID, slotID, slotGen, false)
+}
+
+func isPermanentWaitError(err error) bool {
+	return errors.Is(err, ErrPodTerminal) ||
+		errors.Is(err, ErrContainerRestarted) ||
+		errors.Is(err, ErrOwnershipMismatch) ||
+		errors.Is(err, ErrPodUIDMismatch) ||
+		errors.Is(err, ErrIsolationMismatch) ||
+		errors.Is(err, ErrInvalidPodPlan) ||
+		errors.Is(err, ErrAPIAuthDenied) ||
+		errors.Is(err, context.Canceled) ||
+		errors.Is(err, context.DeadlineExceeded)
+}
+
+func (d *Driver) waitSupervisorEndpoint(ctx context.Context, tenantID, workspaceID, slotID string, slotGen uint64, pollInterval time.Duration, requireReady bool) (SupervisorEndpoint, error) {
+	if pollInterval <= 0 {
+		pollInterval = 250 * time.Millisecond
+	}
+	maxBackoff := pollInterval * 8
+	if maxBackoff < 2*time.Second {
+		maxBackoff = 2 * time.Second
+	}
+	backoff := pollInterval
+	for {
+		if err := ctx.Err(); err != nil {
+			return SupervisorEndpoint{}, err
+		}
+		ep, err := d.resolvePodSupervisorEndpoint(ctx, tenantID, workspaceID, slotID, slotGen, requireReady)
+		if err == nil {
+			return ep, nil
+		}
+		if isPermanentWaitError(err) {
+			return SupervisorEndpoint{}, err
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return SupervisorEndpoint{}, ctx.Err()
+		case <-timer.C:
+		}
+		if backoff < maxBackoff {
+			backoff *= 2
+			if backoff > maxBackoff {
+				backoff = maxBackoff
+			}
+		}
+	}
+}
+
+// WaitSupervisorReady polls ResolveSupervisorEndpoint until the Pod reaches
+// Running+Ready, failing fast on terminal phases, container restarts,
+// ownership/UID/isolation mismatches, API auth errors, or ctx cancellation (M-02).
+func (d *Driver) WaitSupervisorReady(ctx context.Context, tenantID, workspaceID, slotID string, slotGen uint64, pollInterval time.Duration) (SupervisorEndpoint, error) {
+	return d.waitSupervisorEndpoint(ctx, tenantID, workspaceID, slotID, slotGen, pollInterval, true)
+}
+
+// WaitRestoreReady polls ResolveRestoreEndpoint until the Pod is Running with a
+// valid IP and verified identity so the restore client can probe /restore-ready,
+// hydrate the workspace, and transition supervisor to StateReady (C-01).
+func (d *Driver) WaitRestoreReady(ctx context.Context, tenantID, workspaceID, slotID string, slotGen uint64, pollInterval time.Duration) (SupervisorEndpoint, error) {
+	return d.waitSupervisorEndpoint(ctx, tenantID, workspaceID, slotID, slotGen, pollInterval, false)
+}
+
+// ObserveClusterInventory reads all managed Pods for this controller without
+// mutating workload activity or runtime state (ADR 0063).
+func (d *Driver) ObserveClusterInventory(ctx context.Context) (ClusterInventory, error) {
+	now := time.Now().UTC()
+	degraded := false
+	if discoverer, ok := d.client.(ClusterCapabilitiesDiscoverer); ok {
+		if err := discoverer.CheckAPIHealth(ctx); err != nil {
+			degraded = true
+		}
+	}
+	pods, err := d.client.ListManagedPods(ctx, d.namespace, d.controllerID)
+	if err != nil {
+		if errors.Is(err, ErrPodListTruncated) {
+			degraded = true
+		} else {
+			return ClusterInventory{ObservedAt: now, Degraded: true}, err
+		}
+	}
+	slices.SortFunc(pods, func(a, b PodStatus) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	return ClusterInventory{
+		ObservedAt: now,
+		Degraded:   degraded,
+		Pods:       pods,
 	}, nil
 }

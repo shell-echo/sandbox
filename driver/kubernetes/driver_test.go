@@ -198,13 +198,29 @@ func TestKubernetesPodSchedulingSecurityContextAndLiveRouting(t *testing.T) {
 	}
 	pvcVerifier.err = nil
 
+	// 6b. Fail closed when mounting a PVC with nil PVCVerifier (H-08).
+	noPVCDrv, _ := NewDriver(Config{
+		Namespace:           "sandbox-workloads",
+		ControllerID:        "ctrl-prod-1",
+		Client:              client,
+		RuntimeCapabilities: multitenant.RuntimeCapabilities{K8sRuntimeClasses: []string{"gvisor"}},
+	})
+	if _, err := noPVCDrv.CreateSlotPod(context.Background(), SlotPlan{
+		TenantID: "tenant-acme", WorkspaceID: "ws-1", SlotID: "slot-pvc-nil-ver", SlotGeneration: 1,
+		CapabilityID: "coding", IsolationProfile: multitenant.IsolationStandard, NetworkPolicyRef: "air-gapped",
+		Image: "sandbox/coding:v1", Command: []string{"/bin/sh"}, NanoCPUs: 1_000_000_000, MemoryBytes: 256 << 20,
+		MountWorkspacePVC: true, WorkspacePVCCapacityBytes: 2 << 30,
+	}); !errors.Is(err, ErrPVCOwnership) {
+		t.Fatalf("expected ErrPVCOwnership when PVCVerifier is nil, got %v", err)
+	}
+
 	// 7. Stateless Live Gateway routing verifies exact tenant + workspace + slot_generation.
 	ep, err := drv.ResolveLiveEndpoint(context.Background(), "tenant-acme", "ws-1", "slot-gui-1", 2)
 	if err != nil || ep.PodIP != "10.244.3.42" || ep.RFBPort != 5900 {
 		t.Fatalf("ResolveLiveEndpoint = (%+v, %v)", ep, err)
 	}
-	if _, err := drv.ResolveLiveEndpoint(context.Background(), "tenant-other", "ws-1", "slot-gui-1", 2); !errors.Is(err, ErrOwnershipMismatch) {
-		t.Fatalf("cross-tenant ResolveLiveEndpoint = %v, want ErrOwnershipMismatch", err)
+	if _, err := drv.ResolveLiveEndpoint(context.Background(), "tenant-other", "ws-1", "slot-gui-1", 2); !errors.Is(err, ErrPodNotFound) && !errors.Is(err, ErrOwnershipMismatch) {
+		t.Fatalf("cross-tenant ResolveLiveEndpoint = %v, want ErrPodNotFound or ErrOwnershipMismatch", err)
 	}
 	if _, err := drv.ResolveLiveEndpoint(context.Background(), "tenant-acme", "ws-1", "slot-gui-1", 1); !errors.Is(err, ErrOwnershipMismatch) {
 		t.Fatalf("stale-generation ResolveLiveEndpoint = %v, want ErrOwnershipMismatch", err)
@@ -292,7 +308,7 @@ func TestKubernetesUIDPreconditionedDeleteRestartPolicyAndTerminalReplacement(t 
 	origUID := ep.PodUID
 
 	// Deleting with a stale/wrong UID must fail closed without touching the live Pod.
-	if err := drv.DeleteSlotPodWithUID(context.Background(), "slot-uid-1", "uid-stale"); !errors.Is(err, ErrPodUIDMismatch) {
+	if err := drv.DeleteSlotPodWithUID(context.Background(), "tenant-acme", "ws-1", "slot-uid-1", "uid-stale"); !errors.Is(err, ErrPodUIDMismatch) {
 		t.Fatalf("expected ErrPodUIDMismatch, got %v", err)
 	}
 	if client.precondCalls != 1 {
@@ -311,7 +327,7 @@ func TestKubernetesUIDPreconditionedDeleteRestartPolicyAndTerminalReplacement(t 
 	}
 
 	// If a container unexpectedly restarts in-place, ResolveLiveEndpoint must fail closed with ErrContainerRestarted.
-	key := "sandbox-workloads/sbx-slot-uid-1"
+	key := "sandbox-workloads/" + spec.Name
 	base.mu.Lock()
 	st := base.pods[key]
 	st.ContainerRestartCount = 1
@@ -354,7 +370,7 @@ func TestKubernetesUIDPreconditionedDeleteRestartPolicyAndTerminalReplacement(t 
 	if err != nil {
 		t.Fatalf("fallback NewDriver: %v", err)
 	}
-	if err := fallbackDrv.DeleteSlotPodWithUID(context.Background(), "slot-uid-1", newEP.PodUID); !errors.Is(err, ErrPreconditionUnsupported) {
+	if err := fallbackDrv.DeleteSlotPodWithUID(context.Background(), "tenant-acme", "ws-1", "slot-uid-1", newEP.PodUID); !errors.Is(err, ErrPreconditionUnsupported) {
 		t.Fatalf("expected ErrPreconditionUnsupported when client lacks atomic UID precondition, got %v", err)
 	}
 }

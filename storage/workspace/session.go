@@ -421,6 +421,139 @@ func (m *Manager) CloseSession(ctx context.Context, sessionID string) error {
 	})
 }
 
+// SupportsPhysicalPurge reports whether the active storage backend supports
+// verifiable physical workspace deletion and absence checks (ADR 0062).
+func (m *Manager) SupportsPhysicalPurge() bool {
+	if m == nil || m.backend == nil {
+		return false
+	}
+	_, ok := m.backend.(WorkspacePurger)
+	return ok
+}
+
+// PurgeWorkspaceStorage physically deletes the persistent backing storage for
+// (tenantID, logicalWorkspaceID) and removes its persistent workspace record
+// from the registry. It refuses while any active instance or session holds the
+// workspace (ADR 0062).
+func (m *Manager) PurgeWorkspaceStorage(ctx context.Context, tenantID, logicalWorkspaceID string) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if err := instance.ValidateID(logicalWorkspaceID); err != nil {
+		return 0, err
+	}
+	if tenantID == "" {
+		return 0, fmt.Errorf("%w: tenant_id is required", instance.ErrInvalidSpec)
+	}
+	purger, ok := m.backend.(WorkspacePurger)
+	if !ok {
+		return 0, fmt.Errorf("%w: backend %q does not support verifiable physical purge", ErrMultiSlotUnsupported, m.backend.Kind())
+	}
+
+	physicalVol := DeriveComposableVolumeName(m.namespace, tenantID, logicalWorkspaceID)
+	wsID := DeriveWorkspaceID(m.namespace, physicalVol)
+
+	unlock, err := m.lockWorkspace(ctx, wsID)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+
+	// Verify zero active instances or sessions hold this workspace before purging.
+	if err := m.registry.TransactFullIfHealthy(ctx, func(_ map[string]*Binding, workspaces map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
+		if rec, exists := workspaces[wsID]; exists {
+			if rec.ActiveInstanceID != "" {
+				return fmt.Errorf("%w: workspace is still attached to instance %s", instance.ErrWorkspaceBusy, rec.ActiveInstanceID)
+			}
+			if rec.ActiveSessionID != "" {
+				return fmt.Errorf("%w: workspace is still owned by session %s", instance.ErrWorkspaceBusy, rec.ActiveSessionID)
+			}
+		}
+		for _, s := range sessions {
+			if s != nil && s.WorkspaceID == wsID {
+				return fmt.Errorf("%w: workspace still has active session %s", instance.ErrWorkspaceBusy, s.SessionID)
+			}
+		}
+		return nil
+	}); err != nil {
+		return 0, err
+	}
+
+	b := Binding{
+		WorkspaceID:      wsID,
+		Namespace:        m.namespace,
+		VolumeName:       physicalVol,
+		Backend:          m.backend.Kind(),
+		StorageProfileID: m.storageProfileID,
+	}
+	removedPhys, err := purger.PurgeWorkspace(ctx, b)
+	if err != nil {
+		return 0, err
+	}
+
+	removedMeta := false
+	if err := m.registry.TransactFull(ctx, func(_ map[string]*Binding, workspaces map[string]*WorkspaceRecord, _ map[string]*WorkspaceSession) error {
+		if _, exists := workspaces[wsID]; exists {
+			delete(workspaces, wsID)
+			removedMeta = true
+		}
+		return nil
+	}); err != nil {
+		return 0, err
+	}
+	if removedPhys || removedMeta {
+		return 1, nil
+	}
+	return 0, nil
+}
+
+// VerifyWorkspaceStorageAbsent independently verifies that zero physical
+// storage artifacts and zero registry records/sessions remain for
+// (tenantID, logicalWorkspaceID) (ADR 0062).
+func (m *Manager) VerifyWorkspaceStorageAbsent(ctx context.Context, tenantID, logicalWorkspaceID string) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 1, err
+	}
+	if err := instance.ValidateID(logicalWorkspaceID); err != nil {
+		return 1, err
+	}
+	if tenantID == "" {
+		return 1, fmt.Errorf("%w: tenant_id is required", instance.ErrInvalidSpec)
+	}
+	purger, ok := m.backend.(WorkspacePurger)
+	if !ok {
+		return 1, fmt.Errorf("%w: backend %q does not support verifiable physical purge", ErrMultiSlotUnsupported, m.backend.Kind())
+	}
+
+	physicalVol := DeriveComposableVolumeName(m.namespace, tenantID, logicalWorkspaceID)
+	wsID := DeriveWorkspaceID(m.namespace, physicalVol)
+
+	remaining := 0
+	b := Binding{
+		WorkspaceID:      wsID,
+		Namespace:        m.namespace,
+		VolumeName:       physicalVol,
+		Backend:          m.backend.Kind(),
+		StorageProfileID: m.storageProfileID,
+	}
+	present, err := purger.VerifyWorkspaceAbsent(ctx, b)
+	if err != nil {
+		return 1, err
+	}
+	if present {
+		remaining++
+	}
+	for _, s := range m.registry.ListSessions() {
+		if s.WorkspaceID == wsID {
+			remaining++
+		}
+	}
+	if _, exists := m.registry.GetWorkspace(wsID); exists {
+		remaining++
+	}
+	return remaining, nil
+}
+
 func sessionSyntheticBinding(s WorkspaceSession) Binding {
 	return Binding{
 		InstanceID:       s.SessionID,

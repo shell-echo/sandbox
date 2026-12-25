@@ -1,0 +1,88 @@
+//go:build !nofleet
+
+package cmd
+
+import (
+	"errors"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/logger"
+	"github.com/shell-echo/sandbox/server"
+	"github.com/spf13/cobra"
+)
+
+var fleetCmd = &cobra.Command{
+	Use:   "fleet",
+	Short: "Operate the independent Enterprise Fleet Console process",
+}
+
+var fleetServeCmd = &cobra.Command{
+	Use:          "serve",
+	Short:        "Start the independent Enterprise HTTPS Fleet Console process (ADR 0064)",
+	SilenceUsage: true,
+	RunE:         runFleetServe,
+}
+
+func init() {
+	fleetCmd.AddCommand(fleetServeCmd)
+	rootCmd.AddCommand(fleetCmd)
+}
+
+func runFleetServe(cmd *cobra.Command, _ []string) (result error) {
+	if config.Fleet == nil || !config.Fleet.Enabled {
+		return errors.New("fleet serve requires fleet.enabled=true and fleet.mode=\"enterprise\"")
+	}
+	if config.Fleet.EffectiveMode() != config.FleetModeEnterprise {
+		return errors.New("fleet serve is restricted to fleet.mode=\"enterprise\"; use `sandbox serve` for Solo development mode")
+	}
+	var k8sCfg config.RuntimeKubernetesConfig
+	if config.Runtime != nil {
+		k8sCfg = config.Runtime.Kubernetes
+	}
+	assembly, err := NewEnterpriseFleetAssembly(cmd.Context(), EnterpriseFleetOptions{
+		FleetConfig: *config.Fleet,
+		K8sConfig:   k8sCfg,
+	})
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, assembly.Close()) }()
+
+	// H-05: Wire SIGHUP hot-reload for Enterprise OIDC JWKS / mTLS policy /
+	// bearer credentials; failures preserve the previous active keyset and log
+	// only a sanitized fault category.
+	stopReload := startEnterpriseFleetReloadWatcher(assembly)
+	defer stopReload()
+
+	return server.RunE(assembly.Servers())
+}
+
+func startEnterpriseFleetReloadWatcher(assembly *EnterpriseFleetAssembly) func() {
+	if assembly == nil || assembly.reloader == nil {
+		return func() {}
+	}
+	sigCh := make(chan os.Signal, 1)
+	done := make(chan struct{})
+	signal.Notify(sigCh, syscall.SIGHUP)
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-sigCh:
+				if err := assembly.ReloadAuth(); err != nil {
+					logger.Errorf("enterprise fleet auth reload failed category=auth_reload_failed")
+				} else {
+					logger.Infof("enterprise fleet auth credentials reloaded")
+				}
+			}
+		}
+	}()
+	return func() {
+		signal.Stop(sigCh)
+		close(done)
+	}
+}

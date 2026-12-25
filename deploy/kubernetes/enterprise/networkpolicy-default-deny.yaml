@@ -41,6 +41,32 @@ spec:
         - protocol: TCP
           port: 7681
 ---
+# 2b. Allow ONLY authenticated Control Plane replicas in sandbox-enterprise to
+# connect to workload pod supervisor RPC (:8443) for signed Ed25519 / mTLS
+# execution and workspace synchronization (ADR 0063, H-10).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-workloads-allow-control-plane-supervisor-ingress
+spec:
+  podSelector:
+    matchLabels:
+      sandbox.shell-echo.io/managed: "true"
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: sandbox-enterprise
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sandbox
+              app.kubernetes.io/component: control-plane
+      ports:
+        - protocol: TCP
+          port: 8443
+---
 # 3. Route non-air-gapped outbound workload traffic exclusively through the
 # controlled egress gateway tier (never allowing direct internet, metadata
 # 169.254.169.254, or peer workload pod access). Air-gapped workloads carry
@@ -99,6 +125,16 @@ spec:
         - protocol: TCP
           port: 8443
   egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: sandbox-enterprise
+          podSelector:
+            matchLabels:
+              sandbox.shell-echo.io/managed: "true"
+      ports:
+        - protocol: TCP
+          port: 8443  # In-Pod sandbox-pod-runtime supervisor RPC
     - to:
         - namespaceSelector:
             matchLabels:

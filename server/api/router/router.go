@@ -56,16 +56,22 @@ func InitWithComposable(engine *gonic.Engine, instances instance.Service, compos
 			grants:             composableDeps.Grants,
 			live:               composableDeps.Live,
 			recordings:         composableDeps.Recordings,
+			metering:           composableDeps.Metering,
+			hibernation:        composableDeps.Hibernation,
+			erasure:            composableDeps.Erasure,
 			reloadCapabilities: composableDeps.ReloadCapabilities,
 		}
 		rd := middleware.RequireScope(middleware.ScopeComposableRd)
 		rw := middleware.RequireScope(middleware.ScopeComposableRW)
 		grt := middleware.RequireAnyScope(middleware.ScopeComposableGrt, middleware.ScopeComposableGrtView)
 		grtCtrl := middleware.RequireScope(middleware.ScopeComposableGrt)
+		mtr := middleware.RequireScope(middleware.ScopeComposableMetering)
 
 		engine.GET("/composable/capabilities", rd, ch.listCapabilities)
 		engine.GET("/composable/network-policies", rd, ch.listNetworkPolicies)
 		engine.POST("/composable/capabilities/reload", instScope, ch.reloadCapabilitiesHandler)
+		engine.GET("/composable/metering/events", mtr, ch.readMeteringEvents)
+		engine.POST("/composable/metering/ack", mtr, ch.ackMeteringEvents)
 		engine.POST("/composable/workspaces", rw, ch.createWorkspace)
 		engine.GET("/composable/workspaces", rd, ch.listWorkspaces)
 		engine.GET("/composable/workspaces/:id", rd, ch.inspectWorkspace)
@@ -101,6 +107,17 @@ func InitWithComposable(engine *gonic.Engine, instances instance.Service, compos
 		engine.GET("/composable/snapshots", rd, ch.listTenantSnapshots)
 		engine.POST("/composable/workspaces/:id/snapshots/:snapshot_id/restore", rw, ch.restoreSnapshot)
 		engine.DELETE("/composable/snapshots/:snapshot_id", rw, ch.deleteSnapshot)
+		// L2: Register optional lifecycle routes ONLY when their respective
+		// capability is explicitly enabled (zero route surface when disabled).
+		if composableDeps.Hibernation != nil {
+			engine.POST("/composable/workspaces/:id/hibernate", rw, ch.hibernateWorkspace)
+			engine.POST("/composable/workspaces/:id/hydrate", rw, ch.hydrateWorkspace)
+			engine.GET("/composable/workspaces/:id/hibernation", rd, ch.getHibernationStatus)
+		}
+		if composableDeps.Erasure != nil {
+			engine.POST("/composable/workspaces/:id/erase", rw, ch.eraseWorkspace)
+			engine.GET("/composable/workspaces/:id/erasure", rd, ch.getErasureStatus)
+		}
 		engine.DELETE("/composable/workspaces/:id", rw, ch.destroyWorkspace)
 	}
 }

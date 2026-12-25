@@ -1,0 +1,53 @@
+# Fleet Console Solo 可运行示例
+
+[English](README.md)
+
+本示例同时展示 `sandbox` 的两种运行方式：
+
+1. **纯净 Sandbox Core 模式（默认）**：`fleet.enabled = false`（或使用 `go build -tags nofleet .` 编译裁剪）——零控制台监听器、零路由、零投影状态、零后台协程，且无需任何 Fleet 配置。
+2. **Solo 模式按需开启只读 Fleet Console**：使用独立的 `fleet_admin` 凭据在回环地址（`http://127.0.0.1:8088/login`）观测多个可组合工作区的脱敏基础设施元数据。
+
+![Sandbox Fleet Console — 可选只读脱敏 Solo 演示实拍](../../docs/assets/demos/fleet-console-live.png)
+
+---
+
+## 一键体验（零 Docker 内存驱动演示）
+
+运行脚本会清理继承的 `SANDBOX_*` 环境变量，在临时目录中自动生成两份相互隔离且令牌摘要互斥的 mode-`0600` 凭据文件（Local API `local-auth.json` 与 Fleet Console `fleet-admins.json`），启动 `sandbox serve`，创建两个示例工作区，并保持控制台运行直到按 `Ctrl+C` 清理退出（可通过 `API_PORT` / `FLEET_PORT` 覆盖默认端口，Solo HTTP 模式禁止使用 `80` 端口）：
+
+```bash
+# 默认：纯只读脱敏元数据模式
+./examples/fleet-console/run-solo-fleet-demo.sh
+
+# 可选：同时开启带代际 Fencing 应急操作与审计账本（fleet:ops）
+FLEET_ENABLE_OPS=1 ./examples/fleet-console/run-solo-fleet-demo.sh
+
+# 可选：在配置中开启全部可选能力开关（应急操作、按需帧预览、实时画面/接管、录屏回放）
+FLEET_ENABLE_ALL=1 ./examples/fleet-console/run-solo-fleet-demo.sh
+```
+
+> [!NOTE]
+> 一键脚本默认使用零 Docker 的 `runtime.driver = "fake"` 驱动，可直接完整体验 **只读脱敏元数据** 与 **`FLEET_ENABLE_OPS=1`（带代际 Fencing 应急操作 + 审计账本）**。真实的 **按需帧预览**、**实时 Terminal/RFB 画面与接管** 以及 **可拖动 WebM 录屏回放** 需要在 Docker 运行时下同时启用 `[composable.live]` 与 `[composable.recording]`（在 `fake` 驱动下控制台会如实显示这些能力为不可用）。
+
+随后在浏览器打开 `http://127.0.0.1:8088/login`，输入脚本打印的专用 `fleet_admin` 令牌即可登录（切勿将令牌放入 URL）。
+
+### 可选：以纯净 Core 模式运行（关闭或编译期裁剪 Fleet）
+
+```bash
+# 默认关闭：fleet.enabled = false（无需任何 Fleet 凭据配置）
+./sandbox init --profile dev --out ./local-dev
+./sandbox serve --config ./local-dev/config.toml
+
+# 编译期彻底剥离 Fleet 代码与静态前端资源
+go build -tags nofleet -o sandbox-core .
+```
+
+---
+
+## 目录文件
+
+- [`config.example.toml`](config.example.toml) — Solo 开发最小示例配置，演示 `[server.api_auth]` 与 `[fleet.auth]` 凭据域分离。
+- [`enterprise.example.toml`](enterprise.example.toml) — Enterprise 生产态独立进程 `sandbox fleet serve` 示例配置（HTTPS + OIDC JWKS + Kubernetes `k8ssource` + 哈希链审计账本 + 低基数 Prometheus `/metrics`）。
+- [`run-solo-fleet-demo.sh`](run-solo-fleet-demo.sh) — Solo 自包含启动脚本，自动创建示例工作区并安全清理临时目录。
+
+完整安全边界与 API 规范请参阅 [Fleet Console 指南](../../docs/fleet-console.zh-CN.md)、[ADR 0059](../../docs/adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md)、[ADR 0060](../../docs/adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md) 与 [ADR 0064](../../docs/adr/0064-enterprise-production-fleet-console.md)。

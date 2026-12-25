@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -133,8 +134,9 @@ func sanitizeAllowlist(raw string, allowed []string, fallback string) string {
 // --- Append-Only Idempotent Tenant Usage Metering Sink ---
 
 var (
-	ErrInvalidUsageEvent = errors.New("invalid usage metering event")
-	ErrMeterBufferFull   = errors.New("usage metering buffer capacity exceeded")
+	ErrInvalidUsageEvent   = errors.New("invalid usage metering event")
+	ErrMeterBufferFull     = errors.New("usage metering buffer capacity exceeded")
+	ErrMeterStoreCorrupted = errors.New("usage metering WAL store corrupted or unsafe")
 )
 
 // UsageEvent is a tenant-scoped, idempotently keyed billing/chargeback record
@@ -194,14 +196,27 @@ type TenantUsageSummary struct {
 
 // UsageMeter is a thread-safe, deduplicated append-only usage metering collector.
 // Idempotency keys are scoped by (tenant_id, workspace_id, workspace_generation,
-// idempotency_key) and never silently evicted (failing closed with
-// ErrMeterBufferFull when capacity is reached so replayed events cannot be
-// double-billed).
+// idempotency_key) and never silently evicted from unacknowledged events
+// (failing closed with ErrMeterBufferFull when pending capacity is reached).
+// Use OpenUsageMeter with a FilePath for crash-safe WAL persistence, cursor
+// export (ReadAfter), and post-acknowledgement compaction (AcknowledgeUpTo).
 type UsageMeter struct {
-	mu      sync.Mutex
-	maxSize int
-	seen    map[usageDedupeKey]struct{}
-	events  []UsageEvent
+	mu            sync.Mutex
+	maxSize       int
+	maxDedupeKeys int
+	clock         func() time.Time
+	filePath      string
+	file          *os.File
+	lockFile      *os.File
+	fileSize      int64
+	broken        bool
+	storeHealthy  bool
+	closed        bool
+	lastSeq       uint64
+	ackedSeq      uint64
+	seen          map[usageDedupeKey]uint64 // key -> seq when recorded
+	seenOrder     []usageDedupeKey
+	records       []MeteredRecord
 }
 
 func NewUsageMeter(maxEvents int) *UsageMeter {
@@ -209,8 +224,11 @@ func NewUsageMeter(maxEvents int) *UsageMeter {
 		maxEvents = 10000
 	}
 	return &UsageMeter{
-		maxSize: maxEvents,
-		seen:    make(map[usageDedupeKey]struct{}),
+		maxSize:       maxEvents,
+		maxDedupeKeys: max(maxEvents*4, 16384),
+		clock:         func() time.Time { return time.Now().UTC() },
+		storeHealthy:  true,
+		seen:          make(map[usageDedupeKey]uint64),
 	}
 }
 
@@ -228,23 +246,50 @@ func (m *UsageMeter) Record(ev UsageEvent) (accepted bool, err error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.closed {
+		return false, fmt.Errorf("%w: usage meter is closed", ErrMeterStoreCorrupted)
+	}
+	if m.broken {
+		return false, fmt.Errorf("%w: usage WAL is faulted; reopen required before further writes", ErrMeterStoreCorrupted)
+	}
 	if _, dup := m.seen[key]; dup {
 		return false, nil
 	}
-	if len(m.events) >= m.maxSize {
+	if len(m.records) >= m.maxSize {
 		return false, ErrMeterBufferFull
 	}
-	m.seen[key] = struct{}{}
-	m.events = append(m.events, ev)
+	if m.lastSeq == math.MaxUint64 {
+		return false, fmt.Errorf("%w: usage sequence number overflow", ErrMeterStoreCorrupted)
+	}
+
+	nextSeq := m.lastSeq + 1
+	rec := MeteredRecord{
+		Seq:        nextSeq,
+		RecordedAt: m.clock().UTC(),
+		Event:      ev,
+	}
+	if m.file != nil {
+		if err := m.appendWALEventLocked(rec); err != nil {
+			m.storeHealthy = false
+			return false, err
+		}
+		m.storeHealthy = true
+	}
+	m.lastSeq = nextSeq
+	m.seen[key] = nextSeq
+	m.seenOrder = append(m.seenOrder, key)
+	m.records = append(m.records, rec)
 	return true, nil
 }
 
-// SummarizeByTenant returns aggregated billing metrics strictly scoped to tenantID.
+// SummarizeByTenant returns aggregated infrastructure consumption metrics
+// strictly scoped to tenantID across currently retained unacknowledged records.
 func (m *UsageMeter) SummarizeByTenant(tenantID string) TenantUsageSummary {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	sum := TenantUsageSummary{TenantID: tenantID}
-	for _, ev := range m.events {
+	for _, rec := range m.records {
+		ev := rec.Event
 		if ev.TenantID != tenantID {
 			continue
 		}

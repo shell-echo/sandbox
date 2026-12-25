@@ -92,11 +92,14 @@ type PersistedSlot struct {
 	AccessMode          AccessMode             `json:"access_mode,omitempty"`
 	State               SlotLifecycleState     `json:"state"`
 	WarmHit             bool                   `json:"warm_hit"`
+	NanoCPUs            int64                  `json:"nano_cpus,omitempty"`
 	MemoryBytes         int64                  `json:"memory_bytes"`
 	SocketRelDir        string                 `json:"socket_rel_dir,omitempty"`
 	EgressSocketRelDir  string                 `json:"egress_socket_rel_dir,omitempty"`
 	EgressGateway       *SlotGatewayAttachment `json:"egress_gateway,omitempty"`
+	QuotaReservationID  string                 `json:"quota_reservation_id,omitempty"`
 	CreatedAt           time.Time              `json:"created_at"`
+	ReadyAt             time.Time              `json:"ready_at,omitempty"`
 	UpdatedAt           time.Time              `json:"updated_at"`
 	LastErrorCode       string                 `json:"last_error_code,omitempty"`
 }
@@ -123,19 +126,20 @@ func (s PersistedSlot) EffectiveResourceKind() string {
 
 // PersistedWorkspace records durable state for one Composable Workspace.
 type PersistedWorkspace struct {
-	ID               string                    `json:"id"`
-	OwnerSubject     string                    `json:"owner_subject,omitempty"`
-	TenantID         string                    `json:"tenant_id"`
-	Generation       uint64                    `json:"generation"`
-	SessionID        string                    `json:"session_id,omitempty"`
-	SharedVolume     string                    `json:"shared_volume,omitempty"`
-	NetworkID        string                    `json:"network_id,omitempty"`
-	NetworkPolicyRef string                    `json:"network_policy_ref,omitempty"`
-	State            WorkspaceLifecycleState   `json:"state"`
-	NextSlotGen      uint64                    `json:"next_slot_gen"`
-	Slots            map[string]*PersistedSlot `json:"slots"`
-	CreatedAt        time.Time                 `json:"created_at"`
-	UpdatedAt        time.Time                 `json:"updated_at"`
+	ID                 string                    `json:"id"`
+	OwnerSubject       string                    `json:"owner_subject,omitempty"`
+	TenantID           string                    `json:"tenant_id"`
+	Generation         uint64                    `json:"generation"`
+	SessionID          string                    `json:"session_id,omitempty"`
+	SharedVolume       string                    `json:"shared_volume,omitempty"`
+	NetworkID          string                    `json:"network_id,omitempty"`
+	NetworkPolicyRef   string                    `json:"network_policy_ref,omitempty"`
+	QuotaReservationID string                    `json:"quota_reservation_id,omitempty"`
+	State              WorkspaceLifecycleState   `json:"state"`
+	NextSlotGen        uint64                    `json:"next_slot_gen"`
+	Slots              map[string]*PersistedSlot `json:"slots"`
+	CreatedAt          time.Time                 `json:"created_at"`
+	UpdatedAt          time.Time                 `json:"updated_at"`
 }
 
 // QuarantinedSlotRecord durably records untracked live runtime containers
@@ -168,6 +172,7 @@ type Store struct {
 	lockFile       *os.File
 	needsRecovery  bool
 	syncDirFn      func(string) error // optional test hook for post-commit dir-fsync fault injection
+	onCommit       func()             // optional non-blocking post-commit observer (nil when unused)
 	nextGeneration map[string]uint64
 	workspaces     map[string]*PersistedWorkspace
 	quarantined    map[string]QuarantinedSlotRecord
@@ -185,6 +190,14 @@ func (s *Store) NeedsRecovery() bool {
 func (s *Store) ClearNeedsRecovery() {
 	s.mu.Lock()
 	s.needsRecovery = false
+	s.mu.Unlock()
+}
+
+// SetOnCommit registers an optional callback invoked after a committed
+// transaction releases the store lock. Passing nil clears the callback.
+func (s *Store) SetOnCommit(fn func()) {
+	s.mu.Lock()
+	s.onCommit = fn
 	s.mu.Unlock()
 }
 
@@ -333,6 +346,27 @@ func (s *Store) ListQuarantined() []QuarantinedSlotRecord {
 	return out
 }
 
+// ObserveAtomic copies workspaces, quarantined records, and the needsRecovery
+// flag under a single Store.RLock so callers never observe a mixed-transaction
+// snapshot, then sorts outside the lock.
+func (s *Store) ObserveAtomic() (workspaces []*PersistedWorkspace, quarantined []QuarantinedSlotRecord, needsRecovery bool) {
+	s.mu.RLock()
+	needsRecovery = s.needsRecovery
+	workspaces = make([]*PersistedWorkspace, 0, len(s.workspaces))
+	for _, ws := range s.workspaces {
+		workspaces = append(workspaces, cloneWorkspace(ws))
+	}
+	quarantined = make([]QuarantinedSlotRecord, 0, len(s.quarantined))
+	for _, q := range s.quarantined {
+		quarantined = append(quarantined, q)
+	}
+	s.mu.RUnlock()
+
+	slices.SortFunc(workspaces, comparePersistedWorkspace)
+	slices.SortFunc(quarantined, func(a, b QuarantinedSlotRecord) int { return strings.Compare(a.SlotID, b.SlotID) })
+	return workspaces, quarantined, needsRecovery
+}
+
 // SetQuarantined atomically replaces the persisted quarantined orphan records.
 func (s *Store) SetQuarantined(ctx context.Context, records []QuarantinedSlotRecord) error {
 	return s.TransactFull(ctx, func(_ map[string]*PersistedWorkspace, _ map[string]uint64, quarantined map[string]QuarantinedSlotRecord) error {
@@ -380,44 +414,61 @@ func (s *Store) transactInternal(ctx context.Context, requireHealthy bool, fn fu
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if requireHealthy && s.needsRecovery {
-		return ErrNotRecovered
-	}
+	var onCommit func()
+	var txErr error
+	func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if requireHealthy && s.needsRecovery {
+			txErr = ErrNotRecovered
+			return
+		}
 
-	prevWS := cloneWorkspacesMap(s.workspaces)
-	prevGen := cloneUintMap(s.nextGeneration)
-	prevQ := cloneQuarantinedMap(s.quarantined)
+		prevWS := cloneWorkspacesMap(s.workspaces)
+		prevGen := cloneUintMap(s.nextGeneration)
+		prevQ := cloneQuarantinedMap(s.quarantined)
 
-	if err := fn(s.workspaces, s.nextGeneration, s.quarantined); err != nil {
-		s.workspaces = prevWS
-		s.nextGeneration = prevGen
-		s.quarantined = prevQ
-		return err
-	}
-	if err := validateStoreState(s.workspaces); err != nil {
-		s.workspaces = prevWS
-		s.nextGeneration = prevGen
-		s.quarantined = prevQ
-		return fmt.Errorf("composable store invariant violation: %w", err)
-	}
-	if s.path == "" {
-		return nil
-	}
-	committed, err := s.persist(ctx)
-	if err != nil {
-		if !committed {
+		if err := fn(s.workspaces, s.nextGeneration, s.quarantined); err != nil {
 			s.workspaces = prevWS
 			s.nextGeneration = prevGen
 			s.quarantined = prevQ
-		} else {
-			// P1-03: Rename succeeded on disk, then post-commit directory fsync failed.
-			// Mark needsRecovery BEFORE unlocking so no concurrent operation can observe
-			// or reuse a transient SlotReady while compensation is running.
-			s.needsRecovery = true
+			txErr = err
+			return
 		}
-		return err
+		if err := validateStoreState(s.workspaces); err != nil {
+			s.workspaces = prevWS
+			s.nextGeneration = prevGen
+			s.quarantined = prevQ
+			txErr = fmt.Errorf("composable store invariant violation: %w", err)
+			return
+		}
+		if s.path == "" {
+			onCommit = s.onCommit
+			return
+		}
+		committed, err := s.persist(ctx)
+		if err != nil {
+			if !committed {
+				s.workspaces = prevWS
+				s.nextGeneration = prevGen
+				s.quarantined = prevQ
+			} else {
+				// P1-03: Rename succeeded on disk, then post-commit directory fsync failed.
+				// Mark needsRecovery BEFORE unlocking so no concurrent operation can observe
+				// or reuse a transient SlotReady while compensation is running.
+				s.needsRecovery = true
+				onCommit = s.onCommit
+			}
+			txErr = err
+			return
+		}
+		onCommit = s.onCommit
+	}()
+	if onCommit != nil {
+		onCommit()
+	}
+	if txErr != nil {
+		return txErr
 	}
 	return nil
 }

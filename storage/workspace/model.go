@@ -284,6 +284,14 @@ type Backend interface {
 	CleanupAfterRemove(ctx context.Context, binding Binding) error
 }
 
+// WorkspacePurger is a focused optional capability implemented by workspace
+// storage backends that support verifiable physical deletion and independent
+// post-delete absence verification (ADR 0062).
+type WorkspacePurger interface {
+	PurgeWorkspace(ctx context.Context, binding Binding) (removed bool, err error)
+	VerifyWorkspaceAbsent(ctx context.Context, binding Binding) (present bool, err error)
+}
+
 // DeriveWorkspaceID computes a fixed-length 64-hex workspace identifier using
 // versioned length-prefixed encoding of namespace and volume.
 func DeriveWorkspaceID(namespace, volumeName string) string {

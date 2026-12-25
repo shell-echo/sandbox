@@ -87,9 +87,15 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 	if err := validateServeConfiguration(config.Application, config.Server, config.Runtime, config.Repository); err != nil {
 		return err
 	}
-	if err := validateProductionComposablePrecheck(config.Application, config.Repository, config.Composable, config.CloneCapabilities()); err != nil {
+	capsCfg := config.CloneCapabilities()
+	if err := validateProductionComposablePrecheck(config.Application, config.Repository, config.Composable, capsCfg); err != nil {
 		return err
 	}
+	fleetPrepared, err := prepareFleetStartup(cmd.Context(), config.Application, config.Server, config.Composable, capsCfg, config.Fleet)
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, fleetPrepared.CloseUnused()) }()
 	providerServer, closeProvider, err := newProviderServer(cmd.Context(), config.Server.Provider)
 	if err != nil {
 		return err
@@ -133,7 +139,7 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 		config.Repository,
 		config.Deployment,
 		config.DeploymentWarmPoolExplicit,
-		config.CloneCapabilities(),
+		capsCfg,
 		config.Composable,
 		runtimeDriver,
 		workspaceCoordinator,
@@ -147,10 +153,6 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 	if composableRT.auth != nil {
 		apiOpts = append(apiOpts, api.WithLocalAuthenticator(composableRT.auth))
 	}
-	if composableRT.auth != nil || composableRT.reload != nil {
-		stopReload := startLocalAuthReloadWatcher(composableRT.auth, composableRT.reload)
-		defer stopReload()
-	}
 	if composableRT.deps != nil {
 		apiOpts = append(apiOpts, api.WithComposableAPI(composableRT.deps))
 	}
@@ -158,12 +160,39 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 	if err != nil {
 		return err
 	}
+
+	// Assemble Fleet BEFORE starting the SIGHUP Local Auth reload watcher so
+	// Fleet's disjoint-digest reload validator is always installed first (H1).
+	fleetServer, closeFleet, err := newFleetServer(
+		cmd.Context(),
+		config.Application,
+		config.Server,
+		config.Runtime,
+		config.Composable,
+		capsCfg,
+		config.Fleet,
+		composableRT,
+		fleetPrepared,
+	)
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, closeFleet()) }()
+
+	if composableRT.auth != nil || composableRT.reload != nil {
+		stopReload := startLocalAuthReloadWatcher(composableRT.auth, composableRT.reload)
+		defer stopReload()
+	}
+
 	servers := enabledServers(apiServer, providerServer)
 	if composableRT.gateway != nil {
 		servers["composable-gateway"] = composableRT.gateway
 	}
 	if composableRT.live != nil {
 		servers["composable-live"] = composableRT.live
+	}
+	if fleetServer != nil {
+		servers["fleet"] = fleetServer
 	}
 	return server.RunE(servers)
 }

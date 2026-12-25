@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sandbox · Fleet Console</title>
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <span class="brand-mark" aria-hidden="true">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"></path>
+          <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"></path>
+          <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"></path>
+        </svg>
+      </span>
+      <span class="brand-title">Sandbox</span>
+      <span class="crumb-sep" aria-hidden="true">/</span>
+      <h1 class="page-title">Fleet Console</h1>
+      <span class="divider-v" aria-hidden="true"></span>
+      <span id="posture-pill" class="pill">
+        <span id="live-dot" class="dot live"></span>
+        <span id="posture-label">Read-Only · Sanitized</span>
+      </span>
+    </div>
+
+    <div class="controls">
+      <span id="session-subject" class="pill pill-mono" hidden></span>
+      <button id="refresh-btn" type="button" class="btn">
+        <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path>
+          <path d="M21 3v5h-5"></path>
+          <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path>
+          <path d="M8 16H3v5"></path>
+        </svg>
+        <span>Refresh</span>
+      </button>
+      <button id="toggle-poll-btn" type="button" class="btn">Pause Auto-Refresh</button>
+      <button id="theme-toggle-btn" type="button" class="btn btn-icon" aria-label="Toggle color theme" title="Toggle light/dark theme">
+        <svg class="icon-sm icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2"></path><path d="M12 20v2"></path>
+          <path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path>
+          <path d="M2 12h2"></path><path d="M20 12h2"></path>
+          <path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>
+        </svg>
+        <svg class="icon-sm icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+        </svg>
+      </button>
+      <button id="logout-btn" type="button" class="btn btn-destructive">Sign out</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="page-head">
+      <div>
+        <h2 class="section-heading">Infrastructure Overview</h2>
+        <p class="section-sub">Bounded read-only projection of workspace lifecycles, capability slots, warm pool watermarks, and quarantine posture.</p>
+      </div>
+      <section id="projection-banner" class="status-strip" role="status" hidden></section>
+    </div>
+
+    <section id="error-banner" class="alert alert-destructive" role="alert" hidden></section>
+    <section id="success-banner" class="alert alert-success" role="status" hidden></section>
+
+    <section class="kpi-grid" aria-label="Fleet Overview">
+      <article class="card kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Workspaces</span>
+          <svg class="kpi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect width="18" height="18" x="3" y="3" rx="2"></rect>
+            <path d="M3 9h18"></path><path d="M9 21V9"></path>
+          </svg>
+        </div>
+        <div id="kpi-workspaces" class="kpi-value">-</div>
+        <div id="kpi-workspaces-sub" class="kpi-sub">Waiting for projection...</div>
+      </article>
+
+      <article class="card kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Capability Slots</span>
+          <svg class="kpi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="4" width="6" height="6" rx="1"></rect>
+            <rect x="14" y="4" width="6" height="6" rx="1"></rect>
+            <rect x="4" y="14" width="6" height="6" rx="1"></rect>
+            <rect x="14" y="14" width="6" height="6" rx="1"></rect>
+          </svg>
+        </div>
+        <div id="kpi-slots" class="kpi-value">-</div>
+        <div id="kpi-slots-sub" class="kpi-sub">Waiting for projection...</div>
+      </article>
+
+      <article class="card kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Warm Pool</span>
+          <svg class="kpi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"></path>
+          </svg>
+        </div>
+        <div id="kpi-warmpool" class="kpi-value">-</div>
+        <div id="kpi-warmpool-sub" class="kpi-sub">Waiting for projection...</div>
+      </article>
+
+      <article class="card kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Anomalies &amp; Quarantine</span>
+          <svg class="kpi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path>
+          </svg>
+        </div>
+        <div id="kpi-anomalies" class="kpi-value">-</div>
+        <div id="kpi-anomalies-sub" class="kpi-sub">Waiting for projection...</div>
+      </article>
+    </section>
+
+    <div id="view-tabs" class="tabs-bar" role="tablist" hidden>
+      <button id="tab-workspaces" type="button" class="tab-btn active" role="tab" aria-selected="true">Workspaces</button>
+      <button id="tab-operations" type="button" class="tab-btn" role="tab" aria-selected="false">Operations Audit</button>
+      <div id="active-caps-pills" class="caps-pills"></div>
+    </div>
+
+    <section id="workspaces-panel" class="card table-card">
+      <div class="table-card-header">
+        <div>
+          <h3 class="card-title">Workspaces</h3>
+          <p class="card-desc">Opaque HMAC identifiers only. Click any row to inspect attached capability slots.</p>
+        </div>
+        <div id="list-meta" class="pill pill-mono"></div>
+      </div>
+
+      <form id="filter-form" class="filters-bar">
+        <label class="filter-field">
+          <span>State</span>
+          <select id="filter-state" class="control">
+            <option value="">All states</option>
+            <option value="ready">ready</option>
+            <option value="creating">creating</option>
+            <option value="destroying">destroying</option>
+            <option value="destroyed">destroyed</option>
+            <option value="failed">failed</option>
+            <option value="outcome_unknown">outcome_unknown</option>
+            <option value="unknown">unknown</option>
+          </select>
+        </label>
+        <label class="filter-field">
+          <span>Isolation</span>
+          <select id="filter-isolation" class="control">
+            <option value="">All profiles</option>
+            <option value="standard">standard</option>
+            <option value="hardened">hardened</option>
+            <option value="microvm">microvm</option>
+            <option value="unknown">unknown</option>
+          </select>
+        </label>
+        <label class="filter-field filter-field-grow">
+          <span>Capability</span>
+          <input id="filter-capability" class="control" type="text" placeholder="Filter by capability (e.g. coding, browser)" maxlength="63">
+        </label>
+        <label class="filter-field">
+          <span>Quarantined</span>
+          <select id="filter-quarantined" class="control">
+            <option value="">Any</option>
+            <option value="true">Yes</option>
+            <option value="false">No</option>
+          </select>
+        </label>
+        <label class="filter-field">
+          <span>Anomaly</span>
+          <select id="filter-anomaly" class="control">
+            <option value="">Any</option>
+            <option value="true">Yes</option>
+            <option value="false">No</option>
+          </select>
+        </label>
+        <div class="filter-actions">
+          <button type="submit" class="btn btn-primary">Apply</button>
+          <button id="reset-filters-btn" type="button" class="btn btn-ghost">Reset</button>
+        </div>
+      </form>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Resource Ref</th>
+              <th>Tenant Alias</th>
+              <th>State</th>
+              <th>Health</th>
+              <th>Isolation</th>
+              <th>Capabilities</th>
+              <th class="num">Slots</th>
+              <th>Egress</th>
+              <th class="num">Max Idle</th>
+              <th class="num">Gen / Rev</th>
+            </tr>
+          </thead>
+          <tbody id="workspaces-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="table-footer">
+        <span class="footer-note">Bypass read-only projection · observation never extends workspace or slot idle TTL.</span>
+        <div class="pagination">
+          <button id="first-page-btn" type="button" class="btn btn-sm" disabled>First Page</button>
+          <button id="next-page-btn" type="button" class="btn btn-sm" disabled>Next Page</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="operations-panel" class="card table-card" hidden>
+      <div class="table-card-header">
+        <div>
+          <h3 class="card-title">Operations &amp; Break-Glass Audit Ledger</h3>
+          <p class="card-desc">Newest-first sanitized audit log of all fenced emergency operations and on-demand media/live sessions.</p>
+        </div>
+        <div id="ops-meta" class="pill pill-mono"></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Timestamp (UTC)</th>
+              <th>Actor</th>
+              <th>Capability</th>
+              <th>Action</th>
+              <th>Target Ref</th>
+              <th>Reason / Ticket</th>
+              <th>Outcome</th>
+            </tr>
+          </thead>
+          <tbody id="operations-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div id="drawer-backdrop" class="sheet-backdrop" hidden></div>
+  <aside id="detail-drawer" class="sheet" aria-label="Workspace Detail" hidden>
+    <div class="sheet-header">
+      <div class="sheet-title-group">
+        <span class="sheet-eyebrow">Workspace Detail</span>
+        <h2 id="drawer-title" class="sheet-title">Workspace</h2>
+      </div>
+      <button id="close-drawer-btn" type="button" class="btn btn-ghost btn-icon" aria-label="Close detail sheet" title="Close (Esc)">
+        <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18"></path>
+          <path d="m6 6 12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div id="drawer-body" class="sheet-body"></div>
+  </aside>
+
+  <div id="modal-backdrop" class="modal-backdrop" hidden></div>
+  <section id="action-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden>
+    <div class="modal-header">
+      <div>
+        <span id="modal-eyebrow" class="sheet-eyebrow">Audited Action</span>
+        <h2 id="modal-title" class="modal-title">Action</h2>
+      </div>
+      <button id="close-modal-btn" type="button" class="btn btn-ghost btn-icon" aria-label="Close dialog" title="Close (Esc)">
+        <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18"></path>
+          <path d="m6 6 12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div id="modal-body" class="modal-body"></div>
+  </section>
+
+  <script src="/assets/rfb.js" defer></script>
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>

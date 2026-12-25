@@ -375,6 +375,77 @@ func (b *Backend) CleanupAfterRemove(_ context.Context, _ workspace.Binding) err
 	return nil
 }
 
+// PurgeWorkspace physically deletes the workspace's kernel-confined POSIX
+// directory tree under <root>/v1/<scope-hash>/<workspace-id> and fsyncs the
+// parent scope directory (ADR 0062).
+func (b *Backend) PurgeWorkspace(ctx context.Context, binding workspace.Binding) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	relScope, relWorkspace, err := relativeWorkspaceDirs(binding)
+	if err != nil {
+		return false, err
+	}
+	if err := b.verifyRootAndMount(); err != nil {
+		return false, err
+	}
+	rootFS, err := os.OpenRoot(b.root)
+	if err != nil {
+		return false, fmt.Errorf("open posix workspace root: %w", err)
+	}
+	defer rootFS.Close()
+
+	if _, err := rootFS.Lstat(relWorkspace); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("lstat posix workspace dir: %w", err)
+	}
+	if err := rootFS.RemoveAll(relWorkspace); err != nil {
+		return false, fmt.Errorf("remove posix workspace dir: %w", err)
+	}
+	scopeDir, err := rootFS.Open(relScope)
+	if err == nil {
+		syncErr := scopeDir.Sync()
+		closeErr := scopeDir.Close()
+		if syncErr != nil || closeErr != nil {
+			return false, fmt.Errorf("sync posix scope dir after purge: %w", errors.Join(syncErr, closeErr))
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("open posix scope dir for sync: %w", err)
+	}
+	return true, nil
+}
+
+// VerifyWorkspaceAbsent independently inspects the POSIX root via os.OpenRoot
+// to verify whether any physical directory or file remains for binding (ADR 0062).
+func (b *Backend) VerifyWorkspaceAbsent(ctx context.Context, binding workspace.Binding) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return true, err
+	}
+	_, relWorkspace, err := relativeWorkspaceDirs(binding)
+	if err != nil {
+		return true, err
+	}
+	if err := b.verifyRootAndMount(); err != nil {
+		return true, err
+	}
+	rootFS, err := os.OpenRoot(b.root)
+	if err != nil {
+		return true, fmt.Errorf("open posix workspace root: %w", err)
+	}
+	defer rootFS.Close()
+
+	_, err = rootFS.Lstat(relWorkspace)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return true, fmt.Errorf("verify posix workspace absence: %w", err)
+	}
+	return true, nil
+}
+
 func (b *Backend) verifyRootAndMount() error {
 	info, err := os.Lstat(b.root)
 	if err != nil {

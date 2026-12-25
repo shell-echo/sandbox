@@ -64,6 +64,9 @@ func runProductServe(cmd *cobra.Command, _ []string) error {
 	if config.ProductMigration != nil && config.ProductMigration.Enabled {
 		return errors.New("Product runtime and migration authorities cannot share one command")
 	}
+	if config.Fleet != nil && config.Fleet.Enabled {
+		return errors.New("fleet.enabled is not supported on product serve")
+	}
 	if config.Application == nil {
 		return errors.New("application configuration is required")
 	}

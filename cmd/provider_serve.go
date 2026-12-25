@@ -65,6 +65,9 @@ func runProviderServe(cmd *cobra.Command, _ []string) (result error) {
 	if config.ProviderMigration != nil && config.ProviderMigration.Enabled {
 		return errors.New("Provider runtime and migration authorities cannot share one command")
 	}
+	if config.Fleet != nil && config.Fleet.Enabled {
+		return errors.New("fleet.enabled is not supported on provider serve")
+	}
 	if !providerServeSchemaAllowed(providerConfig) {
 		return errors.New("provider serve requires an explicit supported production schema")
 	}

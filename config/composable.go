@@ -402,6 +402,10 @@ type ComposableConfig struct {
 	Live                          ComposableLiveConfig                     `toml:"live" mapstructure:"live"`
 	FrameCapture                  ComposableFrameCaptureConfig             `toml:"frame_capture" mapstructure:"frame_capture"`
 	Recording                     ComposableRecordingConfig                `toml:"recording" mapstructure:"recording"`
+	Quota                         ComposableQuotaConfig                    `toml:"quota" mapstructure:"quota"`
+	Metering                      ComposableMeteringConfig                 `toml:"metering" mapstructure:"metering"`
+	Hibernation                   ComposableHibernationConfig              `toml:"hibernation" mapstructure:"hibernation"`
+	Erasure                       ComposableErasureConfig                  `toml:"erasure" mapstructure:"erasure"`
 	NetworkPolicies               map[string]ComposableNetworkPolicyConfig `toml:"network_policies" mapstructure:"network_policies"`
 }
 
@@ -496,6 +500,10 @@ func defaultComposableConfig() *ComposableConfig {
 			MaxTenantDiskBytes:      defaultRecordingMaxTenantDiskBytes,
 			MaxGlobalDiskBytes:      defaultRecordingMaxGlobalDiskBytes,
 		},
+		Quota:       defaultComposableQuotaConfig(),
+		Metering:    defaultComposableMeteringConfig(),
+		Hibernation: defaultComposableHibernationConfig(),
+		Erasure:     defaultComposableErasureConfig(),
 	}
 }
 
@@ -516,6 +524,30 @@ func (c ComposableConfig) Validate() error {
 		}
 		if c.Recording.Enabled {
 			return errors.New("composable.recording.enabled requires composable.enabled=true")
+		}
+		if c.Quota.Enabled {
+			return errors.New("composable.quota.enabled requires composable.enabled=true")
+		}
+		if c.Metering.Enabled {
+			return errors.New("composable.metering.enabled requires composable.enabled=true")
+		}
+		if c.Hibernation.Enabled {
+			return errors.New("composable.hibernation.enabled requires composable.enabled=true")
+		}
+		if c.Erasure.Enabled {
+			return errors.New("composable.erasure.enabled requires composable.enabled=true")
+		}
+		if err := c.Quota.Validate(); err != nil {
+			return err
+		}
+		if err := c.Metering.Validate(); err != nil {
+			return err
+		}
+		if err := c.Hibernation.Validate(); err != nil {
+			return err
+		}
+		if err := c.Erasure.Validate(); err != nil {
+			return err
 		}
 		if len(c.NetworkPolicies) > 0 {
 			return errors.New("composable.network_policies requires composable.enabled=true")
@@ -818,6 +850,18 @@ func (c ComposableConfig) Validate() error {
 	if err := c.Recording.Validate(); err != nil {
 		return err
 	}
+	if err := c.Quota.Validate(); err != nil {
+		return err
+	}
+	if err := c.Metering.Validate(); err != nil {
+		return err
+	}
+	if err := c.Hibernation.Validate(); err != nil {
+		return err
+	}
+	if err := c.Erasure.Validate(); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -908,6 +952,10 @@ var (
 		"live":                             {},
 		"frame_capture":                    {},
 		"recording":                        {},
+		"quota":                            {},
+		"metering":                         {},
+		"hibernation":                      {},
+		"erasure":                          {},
 		"network_policies":                 {},
 	}
 	allowedComposableUDSKeys = map[string]struct{}{
@@ -1155,6 +1203,53 @@ func validateStrictComposableTOML(rawTOML []byte) error {
 			return err
 		}
 	}
+	if rawQuota, ok := sectionMap["quota"]; ok {
+		qMap, ok := rawQuota.(map[string]any)
+		if !ok {
+			return errors.New(`parse config "composable.quota": must be a TOML table`)
+		}
+		if err := validateExactTOMLKeys("composable.quota", qMap, allowedComposableQuotaKeys); err != nil {
+			return err
+		}
+		for _, tierKey := range []string{"cluster", "default_tenant", "default_principal", "default_workspace"} {
+			if rawTier, exists := qMap[tierKey]; exists {
+				tMap, ok := rawTier.(map[string]any)
+				if !ok {
+					return fmt.Errorf(`parse config "composable.quota.%s": must be a TOML table`, tierKey)
+				}
+				if err := validateExactTOMLKeys("composable.quota."+tierKey, tMap, allowedComposableQuotaTierKeys); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if rawMeter, ok := sectionMap["metering"]; ok {
+		mMap, ok := rawMeter.(map[string]any)
+		if !ok {
+			return errors.New(`parse config "composable.metering": must be a TOML table`)
+		}
+		if err := validateExactTOMLKeys("composable.metering", mMap, allowedComposableMeteringKeys); err != nil {
+			return err
+		}
+	}
+	if rawHib, ok := sectionMap["hibernation"]; ok {
+		hMap, ok := rawHib.(map[string]any)
+		if !ok {
+			return errors.New(`parse config "composable.hibernation": must be a TOML table`)
+		}
+		if err := validateExactTOMLKeys("composable.hibernation", hMap, allowedComposableHibernationKeys); err != nil {
+			return err
+		}
+	}
+	if rawErase, ok := sectionMap["erasure"]; ok {
+		eMap, ok := rawErase.(map[string]any)
+		if !ok {
+			return errors.New(`parse config "composable.erasure": must be a TOML table`)
+		}
+		if err := validateExactTOMLKeys("composable.erasure", eMap, allowedComposableErasureKeys); err != nil {
+			return err
+		}
+	}
 	if rawNP, ok := sectionMap["network_policies"]; ok {
 		npMap, ok := rawNP.(map[string]any)
 		if !ok {
@@ -1203,6 +1298,13 @@ func init() {
 			return nil, fmt.Errorf("parse config %q: %w", "composable", err)
 		}
 		cfg := wrap.Composable
+		if strings.EqualFold(strings.TrimSpace(v.GetString("application.mode")), string(ApplicationProductionMode)) {
+			if cfg.Enabled || cfg.Gateway.Enabled || cfg.Quota.Enabled || cfg.Metering.Enabled ||
+				cfg.Hibernation.Enabled || cfg.Erasure.Enabled ||
+				strings.TrimSpace(cfg.BlocksDir) != "" || strings.TrimSpace(cfg.PluginsDir) != "" || len(cfg.EnabledPlugins) > 0 {
+				return nil, errors.New("production mode rejects Local Composable / Web IDE / plugin configuration until production release gates pass")
+			}
+		}
 		if err := cfg.Validate(); err != nil {
 			return nil, err
 		}

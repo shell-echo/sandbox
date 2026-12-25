@@ -68,7 +68,7 @@ See [Architecture](docs/architecture.md) for the detailed component and lifecycl
   - **Surface Boundary**: `coding`, `browser`, and `desktop` run across both the contract-locked Provider/Product production roles and Local single-host workflows; declarative `/composable/*` slot orchestration and UDS Web Gateway (`vscode`/`jupyter`) belong exclusively to the Local `sandbox serve` surface (`fail-closed` in production mode).
 - **Security & Isolation Baseline**: Non-root execution (`1000:1000`), read-only root filesystem, `--cap-drop ALL`, `no-new-privileges`, seccomp profiles, internal mTLS/PKI with witness/CRL revocation guards, scoped secret/KMS registries, and fail-closed startup validation.
 - **Agent Framework Ready (MCP, SDKs & DeerFlow)**: Built-in stdio MCP Server (`cmd/mcp-server`, with automatic `/composable/capabilities` discovery), zero-dependency Go, Python & TypeScript SDKs (`sdk/`, covering `/instances`, `/composable/*` with `ETag`/`If-Match`, Grant revocation, slot-level Seekable VP8 WebM recording & HTTP `206` Range export, plus the `SandboxViewer` WebRTC/RFB live player — see [Streaming & Recording](docs/streaming-and-recording.md)), and a drop-in **[DeerFlow](https://github.com/bytedance/deer-flow) `SandboxProvider`** (`sandbox.deerflow:DeerFlowSandboxProvider`) so `sandbox` can serve directly as DeerFlow's isolated container sandbox without modifying DeerFlow ([DeerFlow Integration Guide](docs/deerflow-integration.md)).
-- **Production Operations Tooling**: PostgreSQL 16 and Redis/Valkey 8 adapters, S3-compatible object storage, backup/PITR verification, low-cardinality telemetry/SLO modeling, rollout/canary/DR planning, hardened multi-platform container builds (`linux/amd64`, `linux/arm64/v8`), and Kubernetes Kustomize overlays.
+- **Production Lifecycle & Enterprise Operations Tooling**: Authoritative four-tier resource quotas & durable infrastructure WAL metering ([ADR 0061](docs/adr/0061-authoritative-quotas-and-durable-metering.md)), single-generation cold/warm hibernation & verifiable physical compliance erasure with SHA-256 receipts ([ADR 0062](docs/adr/0062-single-generation-hibernation-and-verifiable-erasure.md)), Kubernetes multi-container `RuntimePod` driver, RuntimeClass handler verification & Pod-UID-pinned Ed25519 `RuntimePodExecutor` building blocks ([ADR 0063](docs/adr/0063-kubernetes-single-execution-model-closure.md)), optional Enterprise HTTPS Fleet Console `sandbox fleet serve` with OIDC/mTLS, dual-approval Break-Glass, hash-chained audit ledger, and low-cardinality Prometheus `/metrics` ([ADR 0064](docs/adr/0064-enterprise-production-fleet-console.md)), PostgreSQL 16 and Redis/Valkey 8 adapters, S3-compatible object storage, backup/PITR verification, and Kubernetes Kustomize overlays.
 
 > **Supported Scope & Non-Claims**  
 > `sandbox` targets authenticated, trusted multi-tenant Linux deployments (Docker and Kubernetes) and bounded single-host macOS Apple Container development. Shared-kernel container isolation does **not** claim VM/microVM-grade hostile-workload kernel isolation (`hostile_workload_isolation`). See [Operations & Supported Scope](docs/operations.md) and [Security](docs/security.md) for details.
@@ -96,6 +96,7 @@ Or launch the **interactive 30fps workbench** or real 4-profile Docker demo (ful
 ```bash
 ./examples/demo/run-workbench.sh                                          # Live interactive Web UI (Desktop + Chrome + PTY + Capability Slots)
 ./examples/demo/run-real-demo.sh all                                      # Real Docker 4-profile demo: coding | browser | desktop | full
+./examples/fleet-console/run-solo-fleet-demo.sh                           # Optional read-only sanitized Solo Fleet Console (zero-Docker demo)
 python3 examples/sdk-quickstart/python_quickstart.py --mock               # Zero-Docker Python SDK quickstart
 node examples/composable/ts_composable_walkthrough.mjs --mock             # Zero-Docker TypeScript /composable/* walkthrough
 python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend              # Real Go cmd/mcp-server stdio discovery demo
@@ -125,6 +126,7 @@ client.destroy_workspace(ws.id, if_match=ws.etag)
 | [`examples/agent-integrations/`](examples/agent-integrations/README.md) | OpenAI tool-calling agent, LangChain `BaseTool` adapter, and Browser+Coding `site_to_markdown` | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |
 | [`examples/streaming-viewer/`](examples/streaming-viewer/README.md) | Zero-dependency `SandboxViewer` WebRTC live player (pointer/wheel/keyboard & UTF-8 takeover, `403` revocation, `.webm` playback) | `python3 examples/streaming-viewer/serve.py` |
 | [`examples/mcp-client/`](examples/mcp-client/README.md) | Native stdio MCP client exercising `cmd/mcp-server` dynamic `/composable/capabilities` discovery | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
+| [`examples/fleet-console/`](examples/fleet-console/README.md) | Optional Solo Fleet Console (`fleet.enabled = true`, optional Ops/Live/RFB/Playback), Enterprise HTTPS `sandbox fleet serve` config & pure Core (`-tags nofleet`) walkthrough | `./examples/fleet-console/run-solo-fleet-demo.sh` |
 | [`examples/deerflow/`](examples/deerflow/) | Drop-in DeerFlow `SandboxProvider` starter configs ([Guide](docs/deerflow-integration.md)) | See [`docs/deerflow-integration.md`](docs/deerflow-integration.md) |
 
 #### Measured Infrastructure Baseline (Same-Host Cloud Linux Benchmark)
@@ -162,8 +164,34 @@ See the [5-Minute Quickstart](docs/quickstart.md) (including native MCP Server `
 | `sandbox provider serve` | Contract-locked Provider execution process |
 | `sandbox gateway serve` | Public/private streaming gateway (terminal, browser, desktop) |
 | `sandbox guest serve` | In-sandbox guest agent (files, development) |
+| `sandbox fleet serve` | Independent Enterprise production HTTPS Fleet Console & low-cardinality `/metrics` process ([ADR 0064](docs/adr/0064-enterprise-production-fleet-console.md)) |
 
 Additional operational daemons (PKI/certificate controller, workload credential controller, egress policy authority, break-glass controller, ingress relay) are documented in [Roles & Processes](docs/roles-and-processes.md).
+
+---
+
+## Layered Repository Navigation (Core vs Enterprise vs Addons vs Gates)
+
+`sandbox` keeps **Sandbox Core** standalone and independently usable without mandatory consoles, enforcing unidirectional dependency boundaries via CI import-guard tests (`internal/archguard`) and [ADR 0059](docs/adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md):
+
+| Layer | Paths | How to Use |
+| :--- | :--- | :--- |
+| **1. Sandbox Core** | `driver/`, `podruntime/`, `guestagent/`, `storage/`, `capabilities/`, `blocks/`, `instance/`, `internal/composable/`, `internal/egresscore/`, `internal/warmpool/`, `server/api/` | Run standalone via `sandbox serve` (default `fleet.enabled = false`, zero Fleet listeners/routes/goroutines) or strip Fleet Console packages and Fleet UI assets at compile time with `go build -tags nofleet .`. |
+| **Shared Foundation** | `config/`, `logger/`, `option/`, `profiles/`, `internal/secretfile/`, `internal/telemetry/` | Cross-cutting configuration, logging, low-cardinality metrics, and profile specs shared by Core and Enterprise entrypoints (never imports Optional Addons). |
+| **2. Enterprise Control Plane** | `provider/`, `providerapi/`, `product/`, `productapi/`, `gateway/`, `roleprocess/`, `internal/workloadpki/`, `internal/secretref/`, `internal/breakglass/` | Run contract-locked multi-tenant roles (`sandbox provider serve`, `sandbox product serve`, `sandbox gateway serve`, `sandbox guest serve`). |
+| **3. Optional Addons** | `productweb/` (Enterprise Product BFF), `internal/fleet/`, `server/fleet/` ([Fleet Console Guide](docs/fleet-console.md)) | Strictly opt-in, default-off modules following unified `shadcn/ui` Zinc Neutral design. Enable Solo Fleet Console (`fleet.enabled = true`, optional Ops/Frame/Live-RFB/Playback), run Enterprise HTTPS `sandbox fleet serve` (`fleet.mode = "enterprise"`), or strip completely with `-tags nofleet`. |
+| **4. Verification & Gates** | `contract/`, `product-contract/`, `compatibility/`, `internal/archguard/`, `internal/contractlock/`, `internal/conformance/`, `productphase*gate/`, `benchmarks/`, `e2e/` | Locked contracts, conformance runners, CI import-guard tests, and reproducible benchmarks. |
+
+<details>
+<summary><strong>Preview: Optional Read-Only Solo Fleet Console (default off, <code>fleet.enabled = true</code>)</strong></summary>
+
+<p align="center">
+  <img src="docs/assets/demos/fleet-console-live.png" alt="Optional Read-Only Sanitized Sandbox Fleet Console" width="96%" />
+</p>
+
+Run `./examples/fleet-console/run-solo-fleet-demo.sh` to launch this zero-CDN, session-authenticated read-only console locally, or build pure Core without Fleet via `go build -tags nofleet .` (see [Fleet Console Guide](docs/fleet-console.md)).
+
+</details>
 
 ---
 
@@ -179,7 +207,7 @@ Additional operational daemons (PKI/certificate controller, workload credential 
 | `gateway/` | Streaming gateway, CDP fencing, capacity, and revocation |
 | `guestagent/` | Guest agent protocol, file operations, and development handlers |
 | `roleprocess/` | Process composition for Product, Provider, Gateway, and Guest roles |
-| `driver/` | Container runtime drivers (`driver/docker/`, `driver/fake/`; Apple Container is supported via app-image packaging & smoke workflows) |
+| `driver/` | Container & Kubernetes runtime drivers (`driver/docker/`, `driver/kubernetes/`, `driver/fake/`; Apple Container is supported via app-image packaging & smoke workflows) |
 | `internal/` | Internal security, TLS/PKI, egress, backup, telemetry, rollout, and supply-chain packages |
 | `deploy/kubernetes/` | Kubernetes `development/` and `production/` Kustomize overlays |
 | `profiles/` | Runtime container image build contexts (`coding-shell`, `browser`, `desktop`, `vscode`, `jupyter`, and optional `full` composite) |

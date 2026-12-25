@@ -68,7 +68,7 @@
   - **接口面边界说明**：`coding`、`browser`、`desktop` 同时贯穿契约锁定的 Provider/Product 生产角色与本地单机场景；声明式 `/composable/*` 槽位编排与 UDS Web Gateway（`vscode`/`jupyter`）仅属于本地 `sandbox serve` 控制面（生产模式 fail-closed）。
 - **安全与隔离基线**：非 root 运行（`1000:1000`）、只读根文件系统、`--cap-drop ALL`、`no-new-privileges`、seccomp 策略、内部 mTLS/PKI 与 CRL 吊销护栏、分域密钥/KMS 注册表，以及不安全配置启动即拒绝（fail-closed）。
 - **Agent 框架开箱即用（MCP、多语言 SDK、DeerFlow 与实时流/录屏）**：内置标准 stdio MCP Server（`cmd/mcp-server`，支持自动发现 `/composable/capabilities`）、零依赖 Go / Python / TypeScript SDK（`sdk/`，完整覆盖 `/instances`、带 `ETag`/`If-Match` 与 Grant 吊销的 `/composable/*`、槽位级 Seekable VP8 WebM 旁路录屏与 HTTP `206` Range 导出，以及 `SandboxViewer` WebRTC/RFB 实时播放器，详见 [实时视频流与录屏指南](docs/streaming-and-recording.zh-CN.md)），以及内置的 **[DeerFlow](https://github.com/bytedance/deer-flow) `SandboxProvider`**（`sandbox.deerflow:DeerFlowSandboxProvider`），可直接作为 DeerFlow 的零信任容器沙箱后端使用，无需改动 DeerFlow 源码（详见 [DeerFlow 沙箱接入指南](docs/deerflow-integration.zh-CN.md)）。
-- **生产运维与交付支持**：PostgreSQL 16 与 Redis/Valkey 8 适配器、S3 兼容对象存储、备份与 PITR 演练、低基数可观测性与 SLO 模型、升级/回滚/金丝雀与容灾规划、多架构可复现镜像构建（`linux/amd64`、`linux/arm64/v8`）以及 Kubernetes Kustomize 配置。
+- **生产生命周期与企业级运维能力**：四级权威资源配额与持久化基础设施计量 WAL（[ADR 0061](docs/adr/0061-authoritative-quotas-and-durable-metering.md)）、单一代际冷热休眠与带 SHA-256 回执的可验证物理合规擦除（[ADR 0062](docs/adr/0062-single-generation-hibernation-and-verifiable-erasure.md)）、Kubernetes 多容器 `RuntimePod` 驱动、RuntimeClass handler 校验与 Pod-UID 绑定 Ed25519 `RuntimePodExecutor` 执行组件（[ADR 0063](docs/adr/0063-kubernetes-single-execution-model-closure.md)）、独立 Enterprise 生产态 HTTPS Fleet Console `sandbox fleet serve`（OIDC/mTLS、双人审批 Break-Glass、哈希链持久化审计账本与低基数 Prometheus `/metrics`，[ADR 0064](docs/adr/0064-enterprise-production-fleet-console.md)），以及 PostgreSQL 16 / Valkey 8、S3 对象存储与 Kubernetes Kustomize 编排。
 
 > **支持范围与非声明边界**  
 > 本项目适用于经过认证的可信多租户 Linux 生产部署（Docker / Kubernetes）以及有界单机 macOS Apple Container 开发场景。共享内核的容器隔离**不声明**针对恶意内核攻击负载的 VM/microVM 级硬隔离（`hostile_workload_isolation`）。详见 [运维与支持范围](docs/operations.zh-CN.md) 与 [安全模型](docs/security.zh-CN.md)。
@@ -96,6 +96,7 @@ go build -o sandbox .
 ```bash
 ./examples/demo/run-workbench.sh                                          # 交互式实时工作台（桌面 + Chrome + PTY + 能力槽位，推荐）
 ./examples/demo/run-real-demo.sh all                                      # 真实 Docker 四形态端到端演示：coding | browser | desktop | full
+./examples/fleet-console/run-solo-fleet-demo.sh                           # 可选只读脱敏 Solo Fleet Console 运维台演示（零 Docker）
 python3 examples/sdk-quickstart/python_quickstart.py --mock               # 零 Docker 跑通 Python SDK 极简上手
 node examples/composable/ts_composable_walkthrough.mjs --mock             # 零 Docker 跑通 TypeScript /composable/* 全链路
 python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend              # 真实 Go cmd/mcp-server stdio 动态能力发现演示
@@ -125,6 +126,7 @@ client.destroy_workspace(ws.id, if_match=ws.etag)
 | [`examples/agent-integrations/`](examples/agent-integrations/README.zh-CN.md) | OpenAI Tool-Calling Agent、LangChain `BaseTool` 适配器与 Browser+Coding `site_to_markdown` | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |
 | [`examples/streaming-viewer/`](examples/streaming-viewer/README.zh-CN.md) | 零依赖 `SandboxViewer` WebRTC 实时播放器（键鼠与中文接管控制、`403` 实时吊销、`.webm` 零转码回放） | `python3 examples/streaming-viewer/serve.py` |
 | [`examples/mcp-client/`](examples/mcp-client/README.zh-CN.md) | 原生 stdio MCP 客户端，实测 `cmd/mcp-server` 动态发现 `/composable/capabilities` | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
+| [`examples/fleet-console/`](examples/fleet-console/README.zh-CN.md) | 可选 Solo Fleet Console（`fleet.enabled = true`，支持按需 Ops/实时 RFB 接管/回放）、Enterprise HTTPS `sandbox fleet serve` 配置与纯净 Core（`-tags nofleet`）示例 | `./examples/fleet-console/run-solo-fleet-demo.sh` |
 | [`examples/deerflow/`](examples/deerflow/) | DeerFlow `SandboxProvider` 开箱即用配置模板（[接入指南](docs/deerflow-integration.zh-CN.md)） | 见 [`docs/deerflow-integration.zh-CN.md`](docs/deerflow-integration.zh-CN.md) |
 
 #### 基础设施实测基线（独立 Linux 云主机同机实测）
@@ -162,8 +164,34 @@ docker compose -f deploy/docker-compose.yml up -d
 | `sandbox provider serve` | 契约锁定的 Provider 执行进程 |
 | `sandbox gateway serve` | 流式网关（终端、浏览器、桌面） |
 | `sandbox guest serve` | 沙箱内 Guest Agent（文件与开发环境） |
+| `sandbox fleet serve` | 独立 Enterprise 生产态 HTTPS Fleet Console 与低基数 `/metrics` 进程（[ADR 0064](docs/adr/0064-enterprise-production-fleet-console.md)） |
 
 更多基础设施控制角色（证书控制器、工作负载凭据控制器、出口策略权威、应急 Break-Glass 控制器等）请参阅 [角色与进程说明](docs/roles-and-processes.zh-CN.md)。
+
+---
+
+## 分层架构导航（Core / Enterprise / Optional Addons / Gates）
+
+`sandbox` 保持 **Sandbox Core** 独立纯粹、可零控制台单独使用，并通过 CI 架构依赖守卫测试（`internal/archguard`）与 [ADR 0059](docs/adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md) 锁定单向依赖边界：
+
+| 分层 | 路径 | 使用方式 |
+| :--- | :--- | :--- |
+| **1. Sandbox Core** | `driver/`、`podruntime/`、`guestagent/`、`storage/`、`capabilities/`、`blocks/`、`instance/`、`internal/composable/`、`internal/egresscore/`、`internal/warmpool/`、`server/api/` | 默认 `fleet.enabled = false` 直接运行 `sandbox serve`（零 Fleet 监听/路由/协程），或使用 `go build -tags nofleet .` 在编译期彻底剥离 Fleet Console 代码与 Fleet 静态资源。 |
+| **共享基础原语** | `config/`、`logger/`、`option/`、`profiles/`、`internal/secretfile/`、`internal/telemetry/` | 供 Core 与 Enterprise 角色共用的配置、日志、低基数指标与运行时 Profile 定义（绝不反向依赖可选附加模块）。 |
+| **2. Enterprise Control Plane** | `provider/`、`providerapi/`、`product/`、`productapi/`、`gateway/`、`roleprocess/`、`internal/workloadpki/`、`internal/secretref/`、`internal/breakglass/` | 运行契约锁定的多租户生产角色（`sandbox provider serve`、`sandbox product serve`、`sandbox gateway serve`、`sandbox guest serve`）。 |
+| **3. Optional Addons** | `productweb/`（Enterprise Product BFF）、`internal/fleet/`、`server/fleet/`（[Fleet Console 指南](docs/fleet-console.zh-CN.md)） | 严格可选、默认关闭的外围模块，统一遵循 `shadcn/ui` Zinc Neutral 设计体系。支持 Solo 模式按需开启（含可选 Ops/帧预览/实时 RFB 接管/录屏回放）、Enterprise 生产态独立 `sandbox fleet serve`，或使用 `-tags nofleet` 编译期裁剪。 |
+| **4. Verification & Gates** | `contract/`、`product-contract/`、`compatibility/`、`internal/archguard/`、`internal/contractlock/`、`internal/conformance/`、`productphase*gate/`、`benchmarks/`、`e2e/` | 锁定契约、一致性套件、CI 架构依赖守卫与可复现基准测试。 |
+
+<details>
+<summary><strong>实拍预览：可选只读脱敏 Solo Fleet Console（默认关闭，按需 <code>fleet.enabled = true</code> 开启）</strong></summary>
+
+<p align="center">
+  <img src="docs/assets/demos/fleet-console-live.png" alt="可选只读脱敏 Sandbox Fleet Console 实拍" width="96%" />
+</p>
+
+运行 `./examples/fleet-console/run-solo-fleet-demo.sh` 可在本地一键体验该零 CDN、独立会话鉴权的只读脱敏运维台；若仅需纯净 Core，保持默认关闭或使用 `go build -tags nofleet .` 编译期裁剪（详见 [Fleet Console 指南](docs/fleet-console.zh-CN.md)）。
+
+</details>
 
 ---
 
@@ -179,7 +207,7 @@ docker compose -f deploy/docker-compose.yml up -d
 | `gateway/` | 流式网关、CDP 围栏、容量协调与实时吊销 |
 | `guestagent/` | 沙箱内 Guest Agent 协议、文件操作与开发环境处理器 |
 | `roleprocess/` | Product、Provider、Gateway 与 Guest 进程装配 |
-| `driver/` | 容器运行时驱动（`driver/docker/`、`driver/fake/`；Apple Container 通过应用镜像与烟测工作流支持） |
+| `driver/` | 容器与 Kubernetes 运行时驱动（`driver/docker/`、`driver/kubernetes/`、`driver/fake/`；Apple Container 通过应用镜像与烟测工作流支持） |
 | `internal/` | 安全隔离、TLS/PKI、出口策略、备份、可观测性、预热池与动态槽位编排 |
 | `deploy/kubernetes/` | Kubernetes `development/` 与 `production/` Kustomize 编排清单 |
 | `profiles/` | 运行时镜像构建上下文（`coding-shell`、`browser`、`desktop`、`vscode`、`jupyter` 与可选 `full` 复合镜像） |
