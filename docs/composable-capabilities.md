@@ -2,7 +2,9 @@
 
 [简体中文](composable-capabilities.zh-CN.md)
 
-The Local Composable capability layer provides a startup-compiled declarative **Capability Registry** (with atomic `SIGHUP` hot-reload via `ReloadRegistry` for declarative plugins and capabilities) where `coding` serves as the lightweight baseline and peer capabilities (`browser`, `desktop`, `vscode`, `jupyter`, and user-declared `[capabilities.<id>]` `exec` or `web-http` capabilities) attach and detach on demand around one persistent **Local Workspace Session**. Browser-facing IDE and custom web capabilities (`vscode` / `code-server`, `jupyter` / `JupyterLab`, and `adapter = "web-http"`) are served through an origin-isolated **Unix Domain Socket (UDS) Web Gateway**.
+The Local Composable capability layer manages capabilities through a declarative **Capability Registry** (with atomic `SIGHUP` / `ReloadRegistry` hot reload for plugins and custom definitions).
+
+Every workspace starts from a lightweight `coding` base and attaches `browser`, `desktop`, `vscode`, `jupyter`, or custom `exec` / `web-http` slots on demand around one persistent **Local Workspace Session**. Browser-facing IDEs and custom web tools are isolated behind an origin-separated **Linux UDS Web Gateway**.
 
 > **Scope & Contract Boundary**
 > Declarative `/composable/*` orchestration and the UDS Web Gateway belong exclusively to the Local `sandbox serve` surface. They do **not** modify the locked Provider Contract (`contract/`), Product Contract (`product-contract/`), or production Kubernetes overlays (`deploy/kubernetes/production/`). Enabling Local Composable / Web IDE — or starting in production mode while a persisted local composable state file is present or cannot be verified absent — remains fail-closed when `application.mode = "production"`.

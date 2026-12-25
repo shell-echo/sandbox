@@ -8,9 +8,9 @@
 - [交互式实时工作台与 Demo 示例](../examples/demo/README.zh-CN.md) — 30fps 云桌面 + 图形 Chrome + 真 PTY 交互工作台、真实 Docker 四形态演示与 Go 槽位编排示例。
 - [性能与治理基准报告](benchmarks.zh-CN.md) · [Benchmark 套件](../benchmarks/README.zh-CN.md) — 一键可复现的 6 维启动、并发密度、零拷贝与安全吊销基准测试。
 - [架构设计](architecture.zh-CN.md) — 系统边界、Sandbox Core / Enterprise / Optional Addons 分层守卫、统一能力层与动态槽位编排。
-- [Fleet Console（可选基础设施运维台）](fleet-console.zh-CN.md)（[English](fleet-console.md)） — 默认关闭的纯基础设施脱敏观测与可选运维台（`fleet.enabled`），涵盖 Solo 回环开发态、Enterprise 生产态 HTTPS `sandbox fleet serve`（OIDC/mTLS、双人审批 Break-Glass、哈希链持久化审计、低基数 Prometheus `/metrics`）与 `-tags nofleet` 纯净 Core 编译裁剪。
-- [通用多容器 Pod 运行时与扩展指南](pod-runtime.zh-CN.md)（[English](pod-runtime.md)） — 同镜像三容器运行时（`podruntime/` + `cmd/sandbox-pod-runtime`）、Ed25519 双向验签、目录 FD 受限文件、跨节点增量同步、K8s 编排与 4 种自定义脚本/代码/软件扩展方式。
-- [可组合能力层指南](composable-capabilities.zh-CN.md)（[English](composable-capabilities.md)） — 声明式 Capability Registry（`coding` 底座 + `browser`/`desktop`/`vscode`/`jupyter`/自定义能力平级插拔）、Workspace Session、原生 Linux UDS Web Gateway、实时吊销、槽位级旁路录屏与 Go/Python/TS SDK 示例。
+- [Fleet Console（可选基础设施运维台）](fleet-console.zh-CN.md)（[English](fleet-console.md)） — 默认关闭的脱敏运维观测台，覆盖本地 Solo 与企业 HTTPS 模式（OIDC/mTLS、双人审批 Break-Glass、防篡改审计账本与 `/metrics`），支持 `-tags nofleet` 编译剔除。
+- [通用多容器 Pod 运行时与扩展指南](pod-runtime.zh-CN.md)（[English](pod-runtime.md)） — 同镜像三容器 Pod 运行时（`supervisor`/`worker`/`browser`）、双向验签与 TLS/mTLS、安全文件读写、跨节点同步与 4 种自定义扩展方式。
+- [可组合能力层指南](composable-capabilities.zh-CN.md)（[English](composable-capabilities.md)） — 以轻量 `coding` 为底座按需挂载 `browser`/`desktop`/`vscode`/`jupyter` 与自定义插件，共享工作区文件、独立域名隔离、实时吊销与旁路录屏。
 - [Full 复合运行时镜像](../profiles/full/README.zh-CN.md) — 可选单容器 Coding + Browser + Desktop X11 镜像说明。
 - [安全模型](security.zh-CN.md) — 隔离基线、内部 mTLS/PKI、出口策略、分域密钥与显式非声明边界。
 - [角色与进程说明](roles-and-processes.zh-CN.md) — CLI 角色、基础设施控制器与校验工具职责。

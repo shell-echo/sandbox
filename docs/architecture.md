@@ -37,8 +37,8 @@ Capabilities compose around a shared Workspace using a lightweight `coding` base
   - Chromium runtime behind an egress gateway and CDP fencing proxy, backed by Redis/Valkey capacity & revocation stores and a least-privilege PostgreSQL action-history witness.
 - **`desktop` (`profiles/desktop/`, `provider/desktop/`, `internal/desktopbroker/`)**
   - Isolated desktop sandbox with brokered session handoff and optional encrypted session recording.
-- **`vscode`, `jupyter`, and Custom Declarative Capabilities (`profiles/vscode/`, `profiles/jupyter/`, `internal/composable/`)**
-  - Default-disabled (`0/0` zero-resident) on-demand capabilities compiled into the Local `sandbox serve` Capability Registry alongside `coding`/`browser`/`desktop` and user-declared `[capabilities.<id>]` (`adapter = "exec"` or `adapter = "web-http"`) entries, with origin-isolated native Linux UDS Web Gateway and real-time WebSocket/HTTP stream revocation ([Composable Capability Layer Guide](composable-capabilities.md)).
+- **`vscode`, `jupyter`, and Custom Capabilities (`profiles/vscode/`, `profiles/jupyter/`, `internal/composable/`)**
+  - Disabled by default (`0` idle footprint) and attached on demand through the Local `sandbox serve` registry, served behind an origin-isolated Linux UDS Web Gateway with instant WebSocket/HTTP revocation ([Composable Capabilities Guide](composable-capabilities.md)).
 - **Optional `full` Composite Image (`profiles/full/`)**
   - Bundles Python 3, Node.js, Chromium, and Xvfb/Openbox (deliberately omitting heavy VS Code Server and Jupyter) while keeping non-root execution and custom seccomp for lightweight single-host deployment.
 

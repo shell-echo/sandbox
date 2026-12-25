@@ -2,7 +2,9 @@
 
 [English](composable-capabilities.md)
 
-Local 可组合能力层提供启动期编译的声明式 **Capability Registry**（支持通过 `SIGHUP` / `ReloadRegistry` 对声明式插件与能力配置执行原子热重载）：以轻量 `coding` 为底座，让 `browser`、`desktop`、`vscode`、`jupyter` 以及用户通过 `[capabilities.<id>]` 声明的自定义 `exec` / `web-http` 能力围绕同一个持久化 **Local Workspace Session** 平级按需挂载与卸载；面向浏览器的交互式 IDE 与自定义 Web 能力（`vscode` / `code-server`、`jupyter` / `JupyterLab` 及 `adapter = "web-http"`）则通过独立 Origin **Unix Domain Socket（UDS）Web Gateway** 提供隔离访问。
+Local 可组合能力层采用声明式的 **Capability Registry**（支持通过 `SIGHUP` / `ReloadRegistry` 原子热重载插件与能力配置）。
+
+它以轻量的 `coding` 为默认底座，按需围绕同一个持久化 **Workspace** 挂载或卸载 `browser`、`desktop`、`vscode`、`jupyter` 以及自定义 `exec` / `web-http` 能力；其中浏览器访问的 IDE 与 Web 能力统一通过独立域名的 **Linux UDS Web Gateway** 提供隔离入口。
 
 > **职责与契约边界**
 > 声明式 `/composable/*` 编排与 UDS Web Gateway 仅属于本地 `sandbox serve` 控制面，不修改已锁定的 Provider 契约（`contract/`）、Product 契约（`product-contract/`）或生产 Kubernetes 清单（`deploy/kubernetes/production/`）。在 `application.mode = "production"` 下，启用 Local Composable / Web IDE，或检测到历史 Composable 状态文件（含符号链接或无法确认不存在）均保持 fail-closed 拒绝启动。

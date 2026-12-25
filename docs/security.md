@@ -2,6 +2,18 @@
 
 [简体中文](security.zh-CN.md)
 
+## What "Zero Trust" Means Here
+
+In `sandbox`, zero trust means **never trust by default, verify every boundary, and assume any container could be compromised**—neither running inside a container, sitting on a private network, nor having authenticated earlier grants implicit trust:
+
+- **Untrusted code inside containers**: Non-root execution, read-only rootfs, dropped Linux capabilities, Seccomp syscall filtering, and directory-FD (`O_NOFOLLOW`) file confinement against symlink escapes.
+- **Untrusted network location**: Ambient egress and cloud metadata endpoints are blocked by default; upstream API keys stay outside the container in dedicated egress relays.
+- **No implicit trust in static tokens or IPs**: Internal control RPCs enforce mutual Ed25519 signing / mTLS pinned to Pod identity; live session tickets are single-use and access revokes immediately mid-session.
+- **Single-use warm containers**: Pre-warmed containers stay network-isolated and tenant-free until claimed, and are always destroyed after one use—never recycled.
+- **Fail-closed on anomalies**: Unsafe production config, missing verification, or broken audit logs deny execution rather than silently degrading.
+
+---
+
 ## Container & Runtime Isolation Baseline
 
 Every hardened runtime container follows least-privilege defaults:

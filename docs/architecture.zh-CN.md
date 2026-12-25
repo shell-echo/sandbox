@@ -34,7 +34,7 @@
 - **`coding` 底座（`profiles/coding-shell/`、`provider/exec/`、`provider/terminal/`、`provider/artifact/`）**：极轻容器化代码执行环境，支持有界命令执行、交互式 PTY 终端与带恶意软件扫描（ClamAV）的制品传输。
 - **`browser`（`profiles/browser/`、`provider/browser/`、`gateway/cdpfence/`）**：基于 `chromedp/headless-shell` 与定制 Chromium seccomp，前置出口网关、CDP 动作围栏、Valkey 共享容量与吊销、PostgreSQL 最小权限操作历史见证。
 - **`desktop`（`profiles/desktop/`、`provider/desktop/`、`internal/desktopbroker/`）**：基于 `Xvfb` + `Openbox` + `FFmpeg` 的隔离桌面与 WebRTC 实时流式交互及加密录制。
-- **`vscode`、`jupyter` 与自定义声明式能力（`profiles/vscode/`、`profiles/jupyter/`、`internal/composable/`）**：默认禁用（`0/0` 零常驻）的按需插拔能力，与 `coding`/`browser`/`desktop` 及自定义 `[capabilities.<id>]`（`adapter = "exec"` 或 `adapter = "web-http"`）统一编译进入本地 `sandbox serve` Capability Registry，配合原生 Linux UDS 独立 Origin Web Gateway 与实时 WebSocket/HTTP 流吊销（详见 [可组合能力层指南](composable-capabilities.zh-CN.md)）。
+- **`vscode`、`jupyter` 与自定义能力（`profiles/vscode/`、`profiles/jupyter/`、`internal/composable/`）**：默认关闭（不用时 `0` 资源常驻），需要时按需拉起；通过原生 Linux UDS 独立域名 Web Gateway 提供隔离访问，并支持实时断开 WebSocket / HTTP 流（详见 [可组合能力层指南](composable-capabilities.zh-CN.md)）。
 - **可选 `full` 复合镜像（`profiles/full/`）**：集成 Python 3、Node.js、Chromium 与 Xvfb/Openbox（刻意不含沉重的 VS Code Server 与 Jupyter），保留非 root 与定制 seccomp，适合单机极简部署。
 
 > **接口面边界**：`coding`、`browser`、`desktop` 同时覆盖契约锁定的 Provider/Product 生产角色（`contract/`、`product-contract/`）与本地单机场景；声明式 `/composable/*` 槽位编排与 UDS Web Gateway 仅属于本地 `sandbox serve` 控制面。
