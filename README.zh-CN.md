@@ -193,16 +193,13 @@ docker compose -f deploy/docker-compose.yml up -d
 | **3. Optional Addons** | `productweb/`（Enterprise Product BFF）、`internal/fleet/`、`server/fleet/`（[Fleet Console 指南](docs/fleet-console.zh-CN.md)） | 严格可选、默认关闭的外围模块，统一遵循 `shadcn/ui` Zinc Neutral 设计体系。支持 Solo 模式按需开启（含可选 Ops/帧预览/实时 RFB 接管/录屏回放）、Enterprise 生产态独立 `sandbox fleet serve`，或使用 `-tags nofleet` 编译期裁剪。 |
 | **4. Verification & Gates** | `contract/`、`product-contract/`、`compatibility/`、`internal/archguard/`、`internal/contractlock/`、`internal/conformance/`、`productphase*gate/`、`benchmarks/`、`e2e/` | 锁定契约、一致性套件、CI 架构依赖守卫与可复现基准测试。 |
 
-<details>
-<summary><strong>实拍预览：可选只读脱敏 Solo Fleet Console（默认关闭，按需 <code>fleet.enabled = true</code> 开启）</strong></summary>
+### 实拍预览：可选 Fleet Console 运维台
 
 <p align="center">
   <img src="docs/assets/demos/fleet-console-live.png" alt="可选只读脱敏 Sandbox Fleet Console 实拍" width="96%" />
 </p>
 
-运行 `./examples/fleet-console/run-solo-fleet-demo.sh` 可在本地一键体验该零 CDN、独立会话鉴权的只读脱敏运维台；若仅需纯净 Core，保持默认关闭或使用 `go build -tags nofleet .` 编译期裁剪（详见 [Fleet Console 指南](docs/fleet-console.zh-CN.md)）。
-
-</details>
+默认关闭（按需开启 `fleet.enabled = true`）。运行 `./examples/fleet-console/run-solo-fleet-demo.sh` 可本地体验该零 CDN、独立鉴权的脱敏运维台；若仅需纯净 Core，保持默认关闭或使用 `go build -tags nofleet .` 编译期裁剪（详见 [Fleet Console 指南](docs/fleet-console.zh-CN.md)）。
 
 ---
 

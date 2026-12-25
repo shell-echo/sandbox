@@ -193,16 +193,13 @@ Additional operational daemons (PKI/certificate controller, workload credential 
 | **3. Optional Addons** | `productweb/` (Enterprise Product BFF), `internal/fleet/`, `server/fleet/` ([Fleet Console Guide](docs/fleet-console.md)) | Strictly opt-in, default-off modules following unified `shadcn/ui` Zinc Neutral design. Enable Solo Fleet Console (`fleet.enabled = true`, optional Ops/Frame/Live-RFB/Playback), run Enterprise HTTPS `sandbox fleet serve` (`fleet.mode = "enterprise"`), or strip completely with `-tags nofleet`. |
 | **4. Verification & Gates** | `contract/`, `product-contract/`, `compatibility/`, `internal/archguard/`, `internal/contractlock/`, `internal/conformance/`, `productphase*gate/`, `benchmarks/`, `e2e/` | Locked contracts, conformance runners, CI import-guard tests, and reproducible benchmarks. |
 
-<details>
-<summary><strong>Preview: Optional Read-Only Solo Fleet Console (default off, <code>fleet.enabled = true</code>)</strong></summary>
+### Live Preview: Optional Fleet Console
 
 <p align="center">
   <img src="docs/assets/demos/fleet-console-live.png" alt="Optional Read-Only Sanitized Sandbox Fleet Console" width="96%" />
 </p>
 
-Run `./examples/fleet-console/run-solo-fleet-demo.sh` to launch this zero-CDN, session-authenticated read-only console locally, or build pure Core without Fleet via `go build -tags nofleet .` (see [Fleet Console Guide](docs/fleet-console.md)).
-
-</details>
+Disabled by default (`fleet.enabled = true` to enable). Run `./examples/fleet-console/run-solo-fleet-demo.sh` to preview this zero-CDN, session-authenticated console locally, or build pure Core without Fleet via `go build -tags nofleet .` (see [Fleet Console Guide](docs/fleet-console.md)).
 
 ---
 
