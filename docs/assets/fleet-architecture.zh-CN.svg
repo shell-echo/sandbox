@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 604" width="1120" height="604" role="img" aria-label="Sandbox Fleet Console 与 Core/Addons 分层架构">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 630" width="1120" height="630" role="img" aria-label="Sandbox Fleet Console 与 Core/Addons 分层架构">
   <defs>
     <style>
       .title { font: 700 18px -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif; fill: #0F172A; }
@@ -22,8 +22,8 @@
     </marker>
   </defs>
 
-  <!-- Outer Canvas -->
-  <rect x="0" y="0" width="1120" height="604" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <!-- Outer Canvas (exact 16:9) -->
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
 
   <!-- Header -->
   <text x="28" y="34" class="title">Sandbox Fleet Console · 可选附加模块与安全边界</text>
