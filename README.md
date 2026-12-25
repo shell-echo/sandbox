@@ -127,15 +127,15 @@ client.destroy_workspace(ws.id, if_match=ws.etag)
 
 | Example | What It Showcases | Quick Command |
 | :--- | :--- | :--- |
-| [`demo/`](examples/demo/README.md) | 30fps Interactive Workbench (Desktop + Chrome + DevTools + PTY + Slots) & 4-profile Docker demo | `./examples/demo/run-workbench.sh` |
-| [`pod-runtime/`](examples/pod-runtime/README.md) | Zero-Docker Go walkthrough of multi-container Pod runtime, hot extensions & cross-node sync | `go run ./examples/pod-runtime` |
-| [`sdk-quickstart/`](examples/sdk-quickstart/README.md) | Minimal Python & TypeScript SDK quickstarts (exec, file I/O & path-escape guard) | `python3 examples/sdk-quickstart/python_quickstart.py --mock` |
-| [`composable/`](examples/composable/README.md) | Python, TypeScript & `curl` on-demand slot orchestration, conflict fencing & instant revocation | `python3 examples/composable/python_composable_walkthrough.py --mock` |
-| [`agent-integrations/`](examples/agent-integrations/README.md) | OpenAI tool-calling agent, LangChain adapter & browser-to-Markdown pipeline | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |
-| [`streaming-viewer/`](examples/streaming-viewer/README.md) | Zero-dependency WebRTC live player (keyboard/mouse & UTF-8 takeover, instant revocation, `.webm` playback) | `python3 examples/streaming-viewer/serve.py` |
-| [`mcp-client/`](examples/mcp-client/README.md) | Native stdio MCP client demonstrating dynamic discovery of enabled capabilities | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
-| [`fleet-console/`](examples/fleet-console/README.md) | Optional Solo / Enterprise Fleet Console (live takeover, playback & `-tags nofleet` stripping) | `./examples/fleet-console/run-solo-fleet-demo.sh` |
-| [`deerflow/`](examples/deerflow/) | Drop-in DeerFlow `SandboxProvider` starter configs ([Guide](docs/deerflow-integration.md)) | See [Guide](docs/deerflow-integration.md) |
+| [`demo`](examples/demo/README.md) | 30fps Interactive Workbench (Desktop + Chrome + DevTools + PTY + Slots) & 4-profile Docker demo | `./examples/demo/run-workbench.sh` |
+| [`pod-runtime`](examples/pod-runtime/README.md) | Zero-Docker Go walkthrough of multi-container Pod runtime, hot extensions & cross-node sync | `go run ./examples/pod-runtime` |
+| [`sdk-quickstart`](examples/sdk-quickstart/README.md) | Minimal Python & TypeScript SDK quickstarts (exec, file I/O & path-escape guard) | `python3 examples/sdk-quickstart/python_quickstart.py --mock` |
+| [`composable`](examples/composable/README.md) | Python, TypeScript & `curl` on-demand slot orchestration, conflict fencing & instant revocation | `python3 examples/composable/python_composable_walkthrough.py --mock` |
+| [`agent-integrations`](examples/agent-integrations/README.md) | OpenAI tool-calling agent, LangChain adapter & browser-to-Markdown pipeline | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |
+| [`streaming-viewer`](examples/streaming-viewer/README.md) | Zero-dependency WebRTC live player (keyboard/mouse & UTF-8 takeover, instant revocation, `.webm` playback) | `python3 examples/streaming-viewer/serve.py` |
+| [`mcp-client`](examples/mcp-client/README.md) | Native stdio MCP client demonstrating dynamic discovery of enabled capabilities | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
+| [`fleet-console`](examples/fleet-console/README.md) | Optional Solo / Enterprise Fleet Console (live takeover, playback & `-tags nofleet` stripping) | `./examples/fleet-console/run-solo-fleet-demo.sh` |
+| [`deerflow`](examples/deerflow/) | Drop-in DeerFlow `SandboxProvider` starter configs ([Guide](docs/deerflow-integration.md)) | See [Guide](docs/deerflow-integration.md) |
 
 #### Measured Infrastructure Baseline (Same-Host Cloud Linux Benchmark)
 
