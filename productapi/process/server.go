@@ -40,22 +40,36 @@ type Server struct {
 }
 
 func NewServer(address option.HTTP, api http.Handler, readiness Readiness) (*Server, error) {
-	return newServer(address, api, readiness, nil)
+	return newServer(address, api, nil, readiness, nil)
+}
+
+// NewServerWithWeb constructs the Product transport with both /api/ and an
+// optional Product Web BFF handler mounted at /, while preserving /livez and
+// /readyz as process probes.
+func NewServerWithWeb(address option.HTTP, api, web http.Handler, readiness Readiness) (*Server, error) {
+	return newServer(address, api, web, readiness, nil)
 }
 
 // NewTLSServer constructs the production Product transport. The supplied TLS
 // configuration is cloned and must select exactly one validated static
 // certificate or a live certificate callback, never both.
 func NewTLSServer(address option.HTTP, api http.Handler, readiness Readiness, tlsConfig *tls.Config) (*Server, error) {
+	return NewTLSServerWithWeb(address, api, nil, readiness, tlsConfig)
+}
+
+// NewTLSServerWithWeb constructs the production TLS Product transport with an
+// optional Product Web BFF handler mounted at / alongside /api/, /livez, and
+// /readyz.
+func NewTLSServerWithWeb(address option.HTTP, api, web http.Handler, readiness Readiness, tlsConfig *tls.Config) (*Server, error) {
 	if tlsConfig == nil || tlsConfig.MinVersion != tls.VersionTLS13 || tlsConfig.MaxVersion != tls.VersionTLS13 ||
 		!((len(tlsConfig.Certificates) == 1 && tlsConfig.GetCertificate == nil) ||
 			(len(tlsConfig.Certificates) == 0 && tlsConfig.GetCertificate != nil)) {
 		return nil, errors.New("Product TLS configuration is required")
 	}
-	return newServer(address, api, readiness, tlsConfig.Clone())
+	return newServer(address, api, web, readiness, tlsConfig.Clone())
 }
 
-func newServer(address option.HTTP, api http.Handler, readiness Readiness, tlsConfig *tls.Config) (*Server, error) {
+func newServer(address option.HTTP, api, web http.Handler, readiness Readiness, tlsConfig *tls.Config) (*Server, error) {
 	if err := address.Validate(); err != nil {
 		return nil, fmt.Errorf("Product API address: %w", err)
 	}
@@ -64,6 +78,9 @@ func newServer(address option.HTTP, api http.Handler, readiness Readiness, tlsCo
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api)
+	if !isNil(web) {
+		mux.Handle("/", web)
+	}
 	mux.HandleFunc("/livez", func(writer http.ResponseWriter, request *http.Request) {
 		if !getOnly(writer, request) {
 			return

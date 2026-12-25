@@ -24,7 +24,7 @@ spec:
                 - Pod
               selector:
                 matchLabels:
-                  app.kubernetes.io/part-of: shell-echo-sandbox
+                  sandbox.shell-echo.io/managed: "true"
       validate:
         message: "io.katacontainers.config.* annotations are strictly forbidden on sandbox Pods"
         pattern:
@@ -39,7 +39,7 @@ spec:
                 - Pod
               selector:
                 matchLabels:
-                  app.kubernetes.io/part-of: shell-echo-sandbox
+                  sandbox.shell-echo.io/managed: "true"
       validate:
         message: "Every container, initContainer, and ephemeralContainer in sandbox Pods must run non-root with RO rootfs and ALL capabilities dropped"
         foreach:
@@ -60,7 +60,7 @@ spec:
                 - Pod
               selector:
                 matchLabels:
-                  app.kubernetes.io/part-of: shell-echo-sandbox
+                  sandbox.shell-echo.io/managed: "true"
       validate:
         message: "Sandbox Pods must disable automountServiceAccountToken"
         pattern:
@@ -76,7 +76,7 @@ spec:
                 - Pod
               selector:
                 matchLabels:
-                  app.kubernetes.io/part-of: shell-echo-sandbox
+                  sandbox.shell-echo.io/managed: "true"
       preconditions:
         all:
           - key: "{{ request.object.spec.runtimeClassName || '' }}"

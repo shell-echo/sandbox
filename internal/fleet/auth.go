@@ -98,13 +98,25 @@ type reloadHookEntry struct {
 // another subject — assigns a brand-new generation, preventing session
 // resurrection and identity drift across credential reloads.
 type AdminAuthenticator struct {
-	path        string
-	reloadMu    sync.Mutex // serializes Reload() calls against disk
-	mu          sync.RWMutex
-	nextGen     uint64
-	nextHookID  uint64
-	entries     []storedAdmin
-	reloadHooks []reloadHookEntry
+	path            string
+	reloadMu        sync.Mutex // serializes Reload() calls against disk
+	mu              sync.RWMutex
+	nextGen         uint64
+	nextHookID      uint64
+	entries         []storedAdmin
+	reloadHooks     []reloadHookEntry
+	reloadValidator func(candidateHashes [][32]byte) error
+}
+
+// SetReloadValidator installs an optional pre-commit validation callback
+// checked before Reload() publishes new Fleet admin credentials (M-10).
+func (a *AdminAuthenticator) SetReloadValidator(fn func(candidateHashes [][32]byte) error) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.reloadValidator = fn
+	a.mu.Unlock()
 }
 
 // LoadAdminAuthenticator reads and strictly validates a mode-0600 Fleet
@@ -166,6 +178,19 @@ func (a *AdminAuthenticator) Reload() error {
 	parsed, err := ParseAdminAuthenticator(raw)
 	if err != nil {
 		return err
+	}
+
+	a.mu.RLock()
+	validator := a.reloadValidator
+	a.mu.RUnlock()
+	if validator != nil {
+		hashes := make([][32]byte, 0, len(parsed.entries))
+		for _, e := range parsed.entries {
+			hashes = append(hashes, e.tokenHash)
+		}
+		if err := validator(hashes); err != nil {
+			return err
+		}
 	}
 
 	a.mu.Lock()

@@ -268,7 +268,7 @@ func (s *Source) Fetch(ctx context.Context) (fleet.SourceSnapshot, error) {
 // identifiers into Fleet DTOs or Prometheus metrics (M-08).
 func sanitizeK8sCapabilityID(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "coding", "browser", "desktop", "vscode", "jupyter", "full":
+	case "coding", "coding-dev", "browser", "desktop", "vscode", "jupyter", "full":
 		return strings.ToLower(strings.TrimSpace(raw))
 	case "":
 		return "unknown"

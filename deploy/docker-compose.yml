@@ -1,4 +1,7 @@
 # All-in-one local development stack for sandbox.
+# Note: The `sandbox` service runs the lightweight compact development profile
+# (in-memory/fake runtime by default); postgres, valkey, and minio are started
+# as optional companion backing services for Product/Enterprise local testing.
 # Quick start:
 #   docker compose -f deploy/docker-compose.yml up -d
 #   curl http://127.0.0.1:8080/health

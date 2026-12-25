@@ -8,6 +8,6 @@ import (
 	"github.com/shell-echo/sandbox/server/api/middleware"
 )
 
-func startLocalAuthReloadWatcher(_ *middleware.LocalAuthenticator, _ func(context.Context) error) func() {
+func startLocalAuthReloadWatcher(_ *middleware.LocalAuthenticator, _ func(context.Context) error, _ func() error) func() {
 	return func() {}
 }

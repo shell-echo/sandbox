@@ -13,10 +13,11 @@ import (
 )
 
 var (
-	ErrInvalidConfig    = errors.New("invalid warm pool configuration")
-	ErrPoolClosed       = errors.New("warm pool is closed")
-	ErrUnsafeIdleSlot   = errors.New("idle warm pool slot must be tenant-free and network-isolated")
-	ErrUnsupportedScope = errors.New("unknown warm pool profile")
+	ErrInvalidConfig           = errors.New("invalid warm pool configuration")
+	ErrPoolClosed              = errors.New("warm pool is closed")
+	ErrUnsafeIdleSlot          = errors.New("idle warm pool slot must be tenant-free and network-isolated")
+	ErrUnsupportedScope        = errors.New("unknown warm pool profile")
+	ErrDestroyBacklogSaturated = errors.New("warm pool destroy backlog saturated")
 )
 
 // IdleSlot represents a pre-warmed container before any tenant binding.
@@ -76,6 +77,7 @@ type Stats struct {
 	ColdFallbacks   uint64
 	ExpiredRecycled uint64
 	CreateErrors    uint64
+	PendingDestroy  int
 }
 
 type profileState struct {
@@ -90,10 +92,12 @@ type Pool struct {
 	replenishInterval time.Duration
 	hasWarmReplenish  bool
 
-	mu       sync.Mutex
-	started  bool
-	closed   bool
-	profiles map[string]*profileState
+	mu                     sync.Mutex
+	started                bool
+	closed                 bool
+	profiles               map[string]*profileState
+	pendingDestroy         []string
+	pendingDestroyInFlight int
 
 	claimHits       uint64
 	coldFallbacks   uint64
@@ -102,6 +106,7 @@ type Pool struct {
 
 	stopCh chan struct{}
 	wg     sync.WaitGroup
+	opsWG  sync.WaitGroup
 }
 
 // New constructs and starts a validated Pool.
@@ -179,6 +184,10 @@ func (p *Pool) ReplenishOnce(ctx context.Context) {
 		p.mu.Unlock()
 		return
 	}
+	if len(p.pendingDestroy) > 0 {
+		toDestroy = append(toDestroy, p.pendingDestroy...)
+		p.pendingDestroy = nil
+	}
 	for name, st := range p.profiles {
 		kept := st.slots[:0]
 		for _, slot := range st.slots {
@@ -194,13 +203,28 @@ func (p *Pool) ReplenishOnce(ctx context.Context) {
 			deficit = append(deficit, name)
 		}
 	}
+	// Keep in-flight destroy retries accounted for under the backlog limit so
+	// concurrent Claim cold-starts cannot bypass back-pressure while retries run.
+	p.pendingDestroyInFlight += len(toDestroy)
 	p.mu.Unlock()
 
-	for _, id := range toDestroy {
-		_ = p.backend.Destroy(ctx, id)
+	for i, id := range toDestroy {
+		p.destroyOrEnqueue(ctx, id)
+		p.mu.Lock()
+		p.pendingDestroyInFlight--
+		p.mu.Unlock()
+		_ = i
 	}
 	for _, name := range deficit {
 		if ctx.Err() != nil {
+			return
+		}
+		// Back-pressure: halt further idle scaling whenever pendingDestroy is
+		// saturated so we never spawn unbounded containers while teardown fails.
+		p.mu.Lock()
+		saturated := len(p.pendingDestroy)+p.pendingDestroyInFlight >= maxPendingDestroyQueue
+		p.mu.Unlock()
+		if saturated {
 			return
 		}
 		slot, err := p.createValidatedIdle(ctx, name)
@@ -215,7 +239,7 @@ func (p *Pool) ReplenishOnce(ctx context.Context) {
 		if p.closed || len(st.slots) >= st.cfg.MaxIdle {
 			p.mu.Unlock()
 			rmCtx, rmCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			_ = p.backend.Destroy(rmCtx, slot.ID)
+			p.destroyOrEnqueue(rmCtx, slot.ID)
 			rmCancel()
 			continue
 		}
@@ -249,6 +273,8 @@ func (p *Pool) Claim(ctx context.Context, profile string, binding TenantBinding)
 		p.mu.Unlock()
 		return ClaimedSlot{}, fmt.Errorf("%w: %s", ErrUnsupportedScope, profile)
 	}
+	p.opsWG.Add(1)
+	defer p.opsWG.Done()
 	for len(st.slots) > 0 {
 		candidate := st.slots[0]
 		st.slots = st.slots[1:]
@@ -262,13 +288,17 @@ func (p *Pool) Claim(ctx context.Context, profile string, binding TenantBinding)
 		p.claimHits++
 		break
 	}
-	if !warmHit {
+	backlogSaturated := !warmHit && len(p.pendingDestroy)+p.pendingDestroyInFlight >= maxPendingDestroyQueue
+	if !warmHit && !backlogSaturated {
 		p.coldFallbacks++
 	}
 	p.mu.Unlock()
 
 	for _, id := range expired {
-		_ = p.backend.Destroy(ctx, id)
+		p.destroyOrEnqueue(ctx, id)
+	}
+	if backlogSaturated {
+		return ClaimedSlot{}, ErrDestroyBacklogSaturated
 	}
 
 	if !warmHit {
@@ -285,7 +315,7 @@ func (p *Pool) Claim(ctx context.Context, profile string, binding TenantBinding)
 	if err := p.backend.AttachTenant(ctx, slot, binding); err != nil {
 		// Fail closed: destroy slot rather than returning it to the pool.
 		rmCtx, rmCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		_ = p.backend.Destroy(rmCtx, slot.ID)
+		p.destroyOrEnqueue(rmCtx, slot.ID)
 		rmCancel()
 		return ClaimedSlot{}, err
 	}
@@ -322,36 +352,115 @@ func (p *Pool) Stats() Stats {
 		ColdFallbacks:   p.coldFallbacks,
 		ExpiredRecycled: p.expiredRecycled,
 		CreateErrors:    p.createErrors,
+		PendingDestroy:  len(p.pendingDestroy),
 	}
 }
 
-// Close stops background replenishment and destroys every idle container.
-func (p *Pool) Close(ctx context.Context) error {
+// PendingDestroyIDs returns a defensive snapshot of any slot IDs whose
+// teardown still requires retry (including after a partial Close failure).
+func (p *Pool) PendingDestroyIDs() []string {
 	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
+	defer p.mu.Unlock()
+	if len(p.pendingDestroy) == 0 {
 		return nil
 	}
+	out := make([]string, len(p.pendingDestroy))
+	copy(out, p.pendingDestroy)
+	return out
+}
+
+// Close stops background replenishment, waits for all in-flight Claim and
+// replenish operations to settle, and destroys every idle and pending-destroy
+// container. If any destroy fails, the failed IDs are preserved in the pending
+// destroy backlog and subsequent Close calls retry them.
+func (p *Pool) Close(ctx context.Context) error {
+	p.mu.Lock()
+	firstClose := !p.closed
 	p.closed = true
 	var remaining []string
+	if len(p.pendingDestroy) > 0 {
+		remaining = append(remaining, p.pendingDestroy...)
+		p.pendingDestroy = nil
+	}
 	for _, st := range p.profiles {
 		for _, slot := range st.slots {
 			remaining = append(remaining, slot.ID)
 		}
 		st.slots = nil
 	}
-	close(p.stopCh)
+	if firstClose {
+		close(p.stopCh)
+	}
 	p.mu.Unlock()
 
+	// Wait for BOTH background replenishers and any in-flight Claim operations
+	// before draining pendingDestroy so no late enqueue can be stranded.
 	p.wg.Wait()
+	p.opsWG.Wait()
 
-	var firstErr error
+	p.mu.Lock()
+	if len(p.pendingDestroy) > 0 {
+		remaining = append(remaining, p.pendingDestroy...)
+		p.pendingDestroy = nil
+	}
+	p.mu.Unlock()
+
+	var (
+		firstErr error
+		failed   []string
+	)
+	seen := make(map[string]struct{}, len(remaining))
 	for _, id := range remaining {
-		if err := p.backend.Destroy(ctx, id); err != nil && firstErr == nil {
-			firstErr = err
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		if err := p.backend.Destroy(ctx, id); err != nil {
+			failed = append(failed, id)
+			if firstErr == nil {
+				firstErr = err
+			}
 		}
 	}
+	if len(failed) > 0 {
+		p.mu.Lock()
+		for _, id := range failed {
+			exists := false
+			for _, cur := range p.pendingDestroy {
+				if cur == id {
+					exists = true
+					break
+				}
+			}
+			if !exists {
+				p.pendingDestroy = append(p.pendingDestroy, id)
+			}
+		}
+		p.mu.Unlock()
+	}
 	return firstErr
+}
+
+const maxPendingDestroyQueue = 256
+
+func (p *Pool) destroyOrEnqueue(ctx context.Context, id string) {
+	if id == "" {
+		return
+	}
+	if err := p.backend.Destroy(ctx, id); err == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, existing := range p.pendingDestroy {
+		if existing == id {
+			return
+		}
+	}
+	p.pendingDestroy = append(p.pendingDestroy, id)
 }
 
 func (p *Pool) createValidatedIdle(ctx context.Context, profile string) (IdleSlot, error) {
@@ -361,7 +470,7 @@ func (p *Pool) createValidatedIdle(ctx context.Context, profile string) (IdleSlo
 	}
 	if slot.ID == "" || !slot.NetworkIsolated || !slot.TenantFree {
 		if slot.ID != "" {
-			_ = p.backend.Destroy(ctx, slot.ID)
+			p.destroyOrEnqueue(ctx, slot.ID)
 		}
 		return IdleSlot{}, ErrUnsafeIdleSlot
 	}

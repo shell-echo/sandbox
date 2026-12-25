@@ -936,7 +936,12 @@ func (c *Coordinator) Hydrate(ctx context.Context, tenantID, workspaceID string,
 		withGen.HydratedWSGen = hydratedWSGen
 		withGen.UpdatedAt = c.clock().UTC()
 		if casErr := c.store.CompareAndSwap(opCtx, prefix, hydrating.Generation, fence, withGen); casErr != nil {
-			_ = stagedCtrl.DestroyWorkspaceComputeExact(context.WithoutCancel(ctx), tenantID, workspaceID, hydratedWSGen, fence)
+			if compErr := stagedCtrl.DestroyWorkspaceComputeExact(context.WithoutCancel(ctx), tenantID, workspaceID, hydratedWSGen, fence); compErr != nil {
+				recBase := hydrating
+				recBase.HydratedWSGen = hydratedWSGen
+				c.markRecoveryRequired(prefix, recBase, fence, recBase.LastSnapshot)
+				return WorkspaceRecord{}, errors.Join(casErr, fmt.Errorf("compensate hydrate compute: %w", compErr))
+			}
 			c.revertHydrateToHibernated(prefix, hydrating, fence)
 			return WorkspaceRecord{}, casErr
 		}
@@ -952,38 +957,45 @@ func (c *Coordinator) Hydrate(ctx context.Context, tenantID, workspaceID string,
 		}
 	}
 
+	compensateHydrateFailure := func(opErr error) (WorkspaceRecord, error) {
+		compErr := c.destroyComputeForRecord(context.WithoutCancel(ctx), hydrating, hydratedWSGen, hydrating.Generation, fence)
+		if compErr != nil {
+			c.markRecoveryRequired(prefix, hydrating, fence, hydrating.LastSnapshot)
+			return WorkspaceRecord{}, errors.Join(opErr, fmt.Errorf("compensate hydrate compute: %w", compErr))
+		}
+		c.revertHydrateToHibernated(prefix, hydrating, fence)
+		if lErr := leaseErr(); lErr != nil {
+			return WorkspaceRecord{}, lErr
+		}
+		return WorkspaceRecord{}, opErr
+	}
+
 	// Step 3: Restore verified /mnt/user-data archive onto the staged compute slot.
 	restoreGen := hydrating.Generation
 	if isStaged && hydratedWSGen > 0 {
 		restoreGen = hydratedWSGen
 	}
 	if err := c.snapshots.RestoreWorkspace(opCtx, tenantID, workspaceID, prefix, restoreGen, fence, proof); err != nil {
-		_ = c.destroyComputeForRecord(context.WithoutCancel(ctx), hydrating, hydratedWSGen, hydrating.Generation, fence)
-		c.revertHydrateToHibernated(prefix, hydrating, fence)
-		if lErr := leaseErr(); lErr != nil {
-			return WorkspaceRecord{}, lErr
-		}
-		return WorkspaceRecord{}, fmt.Errorf("hydrate restore workspace: %w", err)
+		return compensateHydrateFailure(fmt.Errorf("hydrate restore workspace: %w", err))
 	}
 
 	// Step 4: Zero policy-gap resume gate — renew lease and synchronously
 	// re-verify tenant/workspace/grant revocations and egress bindings BEFORE
 	// publishing the workspace as READY (H5).
 	if err := c.renewLease(opCtx, prefix, fence); err != nil {
-		_ = c.destroyComputeForRecord(context.WithoutCancel(ctx), hydrating, hydratedWSGen, hydrating.Generation, fence)
-		c.revertHydrateToHibernated(prefix, hydrating, fence)
-		return WorkspaceRecord{}, err
+		return compensateHydrateFailure(err)
 	}
 	if err := c.resumeVerifier.VerifyResumeAllowed(opCtx, tenantID, workspaceID, hydrating.Generation, fence); err != nil {
-		_ = c.destroyComputeForRecord(context.WithoutCancel(ctx), hydrating, hydratedWSGen, hydrating.Generation, fence)
-		c.revertHydrateToHibernated(prefix, hydrating, fence)
-		return WorkspaceRecord{}, fmt.Errorf("%w: %v", ErrResumePolicyDenied, err)
+		return compensateHydrateFailure(fmt.Errorf("%w: %v", ErrResumePolicyDenied, err))
 	}
 
 	// Step 4b (H5): Publish staged workspace READY only after restore + policy check pass.
 	if isStaged {
 		if err := stagedCtrl.PublishStagedWorkspace(opCtx, hydrating, hydratedWSGen, fence); err != nil {
-			_ = stagedCtrl.DestroyWorkspaceComputeExact(context.WithoutCancel(ctx), tenantID, workspaceID, hydratedWSGen, fence)
+			if compErr := stagedCtrl.DestroyWorkspaceComputeExact(context.WithoutCancel(ctx), tenantID, workspaceID, hydratedWSGen, fence); compErr != nil {
+				c.markRecoveryRequired(prefix, hydrating, fence, hydrating.LastSnapshot)
+				return WorkspaceRecord{}, errors.Join(fmt.Errorf("hydrate publish workspace: %w", err), fmt.Errorf("compensate hydrate compute: %w", compErr))
+			}
 			c.revertHydrateToHibernated(prefix, hydrating, fence)
 			return WorkspaceRecord{}, fmt.Errorf("hydrate publish workspace: %w", err)
 		}
@@ -1001,9 +1013,7 @@ func (c *Coordinator) Hydrate(ctx context.Context, tenantID, workspaceID string,
 	ready.HydratedWSGen = 0
 	ready.UpdatedAt = c.clock().UTC()
 	if err := c.store.CompareAndSwap(opCtx, prefix, hydrating.Generation, fence, ready); err != nil {
-		_ = c.destroyComputeForRecord(context.WithoutCancel(ctx), hydrating, hydratedWSGen, hydrating.Generation, fence)
-		c.revertHydrateToHibernated(prefix, hydrating, fence)
-		return WorkspaceRecord{}, err
+		return compensateHydrateFailure(err)
 	}
 	return ready, nil
 }

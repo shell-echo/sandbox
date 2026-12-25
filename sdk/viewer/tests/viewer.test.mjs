@@ -350,7 +350,7 @@ test("product-desktop.v1 and product-browser-live.v1 route to WebRTC fallback an
   el.sendText("hello webrtc");
   el.requestResync();
   assert.equal(sentDC[0].action.text, "hello webrtc");
-  assert.equal(sentDC[1].type, "resync");
+  assert.equal(sentDC[1].type, "stream.resync");
 
   // 403 on browser-live signaling emits sandbox-revoked.
   el.transportFactories = {

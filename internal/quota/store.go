@@ -61,6 +61,7 @@ type FileStore struct {
 	lockFile *os.File
 	revision uint64
 	closed   bool
+	broken   bool
 }
 
 // OpenFileStore validates path, acquires an exclusive non-blocking cross-process
@@ -137,6 +138,9 @@ func (s *FileStore) Load(ctx context.Context) (PersistedState, error) {
 	defer s.mu.Unlock()
 	if s.closed {
 		return PersistedState{}, fmt.Errorf("%w: store is closed", ErrStoreCorrupted)
+	}
+	if s.broken {
+		return PersistedState{}, fmt.Errorf("%w: store is faulted; reopen required", ErrStoreCorrupted)
 	}
 
 	linfo, err := os.Lstat(s.path)
@@ -232,6 +236,9 @@ func (s *FileStore) Save(ctx context.Context, expectedRevision uint64, next Pers
 	if s.closed {
 		return fmt.Errorf("%w: store is closed", ErrStoreCorrupted)
 	}
+	if s.broken {
+		return fmt.Errorf("%w: store is faulted; reopen required", ErrStoreCorrupted)
+	}
 	if s.revision != expectedRevision {
 		return fmt.Errorf("%w: expected=%d actual=%d", ErrRevisionConflict, expectedRevision, s.revision)
 	}
@@ -296,22 +303,28 @@ func (s *FileStore) Save(ctx context.Context, expectedRevision uint64, next Pers
 		return fmt.Errorf("atomic rename quota state: %w", err)
 	}
 	cleanupTmp = false
+	s.revision = next.Revision
 
 	// Enforce directory sync error checking for power-loss durability (M4).
+	// Because the file has already been atomically renamed on disk, any
+	// post-rename directory sync failure must poison this FileStore instance
+	// so callers fail closed until reopened.
 	df, dErr := os.Open(dir)
 	if dErr != nil {
+		s.broken = true
 		return fmt.Errorf("open quota dir for sync: %w", dErr)
 	}
 	syncErr := df.Sync()
 	closeErr := df.Close()
 	if syncErr != nil {
+		s.broken = true
 		return fmt.Errorf("sync quota dir: %w", syncErr)
 	}
 	if closeErr != nil {
+		s.broken = true
 		return fmt.Errorf("close quota dir: %w", closeErr)
 	}
 
-	s.revision = next.Revision
 	return nil
 }
 

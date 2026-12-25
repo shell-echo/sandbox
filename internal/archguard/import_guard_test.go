@@ -226,6 +226,9 @@ func runArchitectureImportBoundaries(t *testing.T, buildTags string) {
 				"internal/netpolicy",
 				"internal/warmpool",
 				"internal/recordingwebm",
+				"internal/quota",
+				"internal/hibernation",
+				"internal/erasure",
 				// Shared Foundation
 				"config",
 				"logger",

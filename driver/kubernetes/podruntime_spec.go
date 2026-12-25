@@ -51,32 +51,41 @@ type SecretVolumeSpec struct {
 	Items       []SecretKeyItem `json:"items,omitempty"`
 }
 
-// ProbeSpec defines an HTTP readiness or liveness probe.
+// ProbeSpec defines an HTTP or HTTPS readiness/liveness probe.
 type ProbeSpec struct {
 	Path                string `json:"path"`
 	Port                int    `json:"port"`
+	Scheme              string `json:"scheme,omitempty"`
 	InitialDelaySeconds int    `json:"initial_delay_seconds,omitempty"`
 	PeriodSeconds       int    `json:"period_seconds,omitempty"`
 	FailureThreshold    int    `json:"failure_threshold,omitempty"`
 }
 
+// ContainerPortSpec describes a named container port on a Pod container.
+type ContainerPortSpec struct {
+	Name          string `json:"name,omitempty"`
+	ContainerPort int    `json:"container_port"`
+	Protocol      string `json:"protocol,omitempty"`
+}
+
 // ContainerSpec describes one container inside a hardened multi-container
 // sandbox Pod.
 type ContainerSpec struct {
-	Name                         string             `json:"name"`
-	Image                        string             `json:"image"`
-	Command                      []string           `json:"command"`
-	Args                         []string           `json:"args,omitempty"`
-	Env                          map[string]string  `json:"env,omitempty"`
-	WorkingDir                   string             `json:"working_dir,omitempty"`
-	NanoCPUs                     int64              `json:"nano_cpus"`
-	MemoryBytes                  int64              `json:"memory_bytes"`
-	EphemeralStorageRequestBytes int64              `json:"ephemeral_storage_request_bytes"`
-	EphemeralStorageLimitBytes   int64              `json:"ephemeral_storage_limit_bytes"`
-	VolumeMounts                 []VolumeMountSpec  `json:"volume_mounts,omitempty"`
-	SecurityContext              PodSecurityContext `json:"security_context"`
-	LivenessProbe                *ProbeSpec         `json:"liveness_probe,omitempty"`
-	ReadinessProbe               *ProbeSpec         `json:"readiness_probe,omitempty"`
+	Name                         string              `json:"name"`
+	Image                        string              `json:"image"`
+	Command                      []string            `json:"command"`
+	Args                         []string            `json:"args,omitempty"`
+	Env                          map[string]string   `json:"env,omitempty"`
+	WorkingDir                   string              `json:"working_dir,omitempty"`
+	Ports                        []ContainerPortSpec `json:"ports,omitempty"`
+	NanoCPUs                     int64               `json:"nano_cpus"`
+	MemoryBytes                  int64               `json:"memory_bytes"`
+	EphemeralStorageRequestBytes int64               `json:"ephemeral_storage_request_bytes"`
+	EphemeralStorageLimitBytes   int64               `json:"ephemeral_storage_limit_bytes"`
+	VolumeMounts                 []VolumeMountSpec   `json:"volume_mounts,omitempty"`
+	SecurityContext              PodSecurityContext  `json:"security_context"`
+	LivenessProbe                *ProbeSpec          `json:"liveness_probe,omitempty"`
+	ReadinessProbe               *ProbeSpec          `json:"readiness_probe,omitempty"`
 }
 
 // ExtraContainerPlan allows users and downstream developers to attach custom
@@ -129,34 +138,37 @@ type RuntimePodSpec struct {
 
 // RuntimePodPlan describes a hardened multi-container sandbox-pod-runtime Pod.
 type RuntimePodPlan struct {
-	TenantID                 string
-	WorkspaceID              string
-	SlotID                   string
-	SlotGeneration           uint64
-	InstanceID               string
-	BootGeneration           string
-	CapabilityID             string
-	IsolationProfile         multitenant.IsolationProfile
-	NetworkPolicyRef         string
-	Image                    string
-	BrowserImage             string // optional override when browser uses a specialized image
-	RuntimeBinaryPath        string // defaults to /usr/local/bin/sandbox-pod-runtime
-	SupervisorAuthSecretName string // required: K8s Secret with caller.pub + server.priv (mounted ONLY in supervisor)
-	BootstrapTokenSecretName string // required: K8s Secret with token (mounted RO in supervisor & worker)
-	SupervisorPort           int    // defaults to 8443
-	BrowserCDPPort           int    // defaults to 9223
-	InitialReady             bool   // true ONLY for brand-new empty workspaces; false (default) enters StateRestoreReady (C-01)
-	EnableBrowser            bool
-	WorkerNanoCPUs           int64
-	WorkerMemoryBytes        int64
-	WorkspaceSizeLimitBytes  int64
-	ScratchTmpSizeLimitBytes int64
-	ExtensionsSizeLimitBytes int64
-	WorkerSeccompLocalhost   string // optional localhost seccomp profile for worker
-	BrowserSeccompLocalhost  string // required when EnableBrowser is true
-	SupervisorEnv            map[string]string
-	WorkerEnv                map[string]string
-	ExtraContainers          []ExtraContainerPlan
+	TenantID                       string
+	WorkspaceID                    string
+	SlotID                         string
+	SlotGeneration                 uint64
+	InstanceID                     string
+	BootGeneration                 string
+	CapabilityID                   string
+	IsolationProfile               multitenant.IsolationProfile
+	NetworkPolicyRef               string
+	Image                          string
+	BrowserImage                   string // optional override when browser uses a specialized image
+	RuntimeBinaryPath              string // defaults to /usr/local/bin/sandbox-pod-runtime
+	SupervisorAuthSecretName       string // required: K8s Secret with caller.pub + server.priv (mounted ONLY in supervisor)
+	BootstrapTokenSecretName       string // required: K8s Secret with token (mounted RO in supervisor & worker)
+	SupervisorTLSSecretName        string // optional: K8s Secret with tls.crt + tls.key (+ ca.crt for mTLS), mounted ONLY in supervisor
+	SupervisorTLSRequireClientAuth bool   // when true, requires mTLS client certs via ca.crt and routes kubelet probes to a dedicated HTTP probe port
+	SupervisorPort                 int    // defaults to 8443
+	SupervisorProbePort            int    // optional dedicated HTTP probe-only port (auto-assigned when mTLS is enabled)
+	BrowserCDPPort                 int    // defaults to 9223
+	InitialReady                   bool   // true ONLY for brand-new empty workspaces; false (default) enters StateRestoreReady (C-01)
+	EnableBrowser                  bool
+	WorkerNanoCPUs                 int64
+	WorkerMemoryBytes              int64
+	WorkspaceSizeLimitBytes        int64
+	ScratchTmpSizeLimitBytes       int64
+	ExtensionsSizeLimitBytes       int64
+	WorkerSeccompLocalhost         string // optional localhost seccomp profile for worker
+	BrowserSeccompLocalhost        string // required when EnableBrowser is true
+	SupervisorEnv                  map[string]string
+	WorkerEnv                      map[string]string
+	ExtraContainers                []ExtraContainerPlan
 }
 
 func isValidLocalhostSeccompProfile(p string) bool {
@@ -205,6 +217,13 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 	}
 	if strings.TrimSpace(plan.SupervisorAuthSecretName) == strings.TrimSpace(plan.BootstrapTokenSecretName) {
 		return RuntimePodSpec{}, fmt.Errorf("%w: supervisor_auth_secret_name and bootstrap_token_secret_name must be distinct secrets", ErrInvalidPodPlan)
+	}
+	tlsSecretName := strings.TrimSpace(plan.SupervisorTLSSecretName)
+	if plan.SupervisorTLSRequireClientAuth && tlsSecretName == "" {
+		return RuntimePodSpec{}, fmt.Errorf("%w: supervisor_tls_secret_name is required when supervisor_tls_require_client_auth is enabled", ErrInvalidPodPlan)
+	}
+	if tlsSecretName != "" && (tlsSecretName == strings.TrimSpace(plan.SupervisorAuthSecretName) || tlsSecretName == strings.TrimSpace(plan.BootstrapTokenSecretName)) {
+		return RuntimePodSpec{}, fmt.Errorf("%w: supervisor_tls_secret_name must be distinct from supervisor auth and bootstrap token secrets", ErrInvalidPodPlan)
 	}
 	if plan.WorkerNanoCPUs <= 0 || plan.WorkerMemoryBytes <= 0 {
 		return RuntimePodSpec{}, fmt.Errorf("%w: positive worker CPU and memory limits are required", ErrInvalidPodPlan)
@@ -261,6 +280,32 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 	}
 	if plan.EnableBrowser && cdpPort == supPort {
 		return RuntimePodSpec{}, fmt.Errorf("%w: supervisor_port and browser_cdp_port must be distinct (%d)", ErrInvalidPodPlan, supPort)
+	}
+	probePort := plan.SupervisorProbePort
+	if probePort == 0 && plan.SupervisorTLSRequireClientAuth {
+		if supPort < 65535 {
+			probePort = supPort + 1
+		} else {
+			probePort = supPort - 1
+		}
+		if plan.EnableBrowser && probePort == cdpPort {
+			if probePort < 65535 {
+				probePort++
+			} else {
+				probePort--
+			}
+		}
+	}
+	if probePort != 0 {
+		if probePort < 1 || probePort > 65535 {
+			return RuntimePodSpec{}, fmt.Errorf("%w: supervisor_probe_port %d out of range [1,65535]", ErrInvalidPodPlan, probePort)
+		}
+		if probePort == supPort {
+			return RuntimePodSpec{}, fmt.Errorf("%w: supervisor_probe_port must be distinct from supervisor_port (%d)", ErrInvalidPodPlan, supPort)
+		}
+		if plan.EnableBrowser && probePort == cdpPort {
+			return RuntimePodSpec{}, fmt.Errorf("%w: supervisor_probe_port and browser_cdp_port must be distinct (%d)", ErrInvalidPodPlan, probePort)
+		}
 	}
 	wsLimit := plan.WorkspaceSizeLimitBytes
 	if wsLimit < 0 {
@@ -361,6 +406,21 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 			},
 		},
 	}
+	if tlsSecretName != "" {
+		tlsItems := []SecretKeyItem{
+			{Key: "tls.crt", Path: "tls.crt"},
+			{Key: "tls.key", Path: "tls.key"},
+		}
+		if plan.SupervisorTLSRequireClientAuth {
+			tlsItems = append(tlsItems, SecretKeyItem{Key: "ca.crt", Path: "ca.crt"})
+		}
+		secretVolumes = append(secretVolumes, SecretVolumeSpec{
+			Name:        "supervisor-tls",
+			SecretName:  tlsSecretName,
+			DefaultMode: 0o400,
+			Items:       tlsItems,
+		})
+	}
 
 	supEnv := copyEnvMap(plan.SupervisorEnv)
 	supEnv["SANDBOX_INSTANCE_ID"] = plan.InstanceID
@@ -381,8 +441,55 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 		"--state-dir", "/var/lib/sandbox-supervisor/state",
 		"--extensions-dir", "/extensions",
 	}
+	if tlsSecretName != "" {
+		supArgs = append(supArgs,
+			"--tls-cert-file", "/run/secrets/tls/tls.crt",
+			"--tls-key-file", "/run/secrets/tls/tls.key",
+		)
+		if plan.SupervisorTLSRequireClientAuth {
+			supArgs = append(supArgs, "--tls-client-ca-file", "/run/secrets/tls/ca.crt")
+		}
+	}
+	if probePort > 0 {
+		supArgs = append(supArgs, "--probe-listen", fmt.Sprintf("0.0.0.0:%d", probePort))
+	}
 	if plan.InitialReady {
 		supArgs = append(supArgs, "--initial-ready=true")
+	}
+
+	supMounts := []VolumeMountSpec{
+		{Name: "run-sandbox", MountPath: "/run/sandbox"},
+		{Name: "workspace-vol", MountPath: "/workspace"},
+		{Name: "uploads-vol", MountPath: "/uploads"},
+		{Name: "extensions-vol", MountPath: "/extensions"},
+		{Name: "supervisor-state", MountPath: "/var/lib/sandbox-supervisor"},
+		{Name: "supervisor-staging", MountPath: "/var/lib/sandbox-staging"},
+		// Supervisor-private Ed25519 keys (never mounted in worker or browser).
+		{Name: "supervisor-auth", MountPath: "/run/secrets/auth", ReadOnly: true},
+		{Name: "bootstrap-token", MountPath: "/run/secrets/bootstrap", ReadOnly: true},
+	}
+	if tlsSecretName != "" {
+		supMounts = append(supMounts, VolumeMountSpec{
+			Name:      "supervisor-tls",
+			MountPath: "/run/secrets/tls",
+			ReadOnly:  true,
+		})
+	}
+
+	effectiveProbePort := supPort
+	effectiveProbeScheme := ""
+	if probePort > 0 {
+		effectiveProbePort = probePort
+		effectiveProbeScheme = "HTTP"
+	} else if tlsSecretName != "" {
+		effectiveProbeScheme = "HTTPS"
+	}
+
+	supPorts := []ContainerPortSpec{
+		{Name: "rpc", ContainerPort: supPort, Protocol: "TCP"},
+	}
+	if probePort > 0 {
+		supPorts = append(supPorts, ContainerPortSpec{Name: "probe", ContainerPort: probePort, Protocol: "TCP"})
 	}
 
 	containers := []ContainerSpec{
@@ -392,24 +499,15 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 			Command:                      []string{binPath},
 			Args:                         supArgs,
 			Env:                          supEnv,
+			Ports:                        supPorts,
 			NanoCPUs:                     500_000_000,
 			MemoryBytes:                  256 << 20,
 			EphemeralStorageRequestBytes: supEphemeral,
 			EphemeralStorageLimitBytes:   supEphemeral,
-			VolumeMounts: []VolumeMountSpec{
-				{Name: "run-sandbox", MountPath: "/run/sandbox"},
-				{Name: "workspace-vol", MountPath: "/workspace"},
-				{Name: "uploads-vol", MountPath: "/uploads"},
-				{Name: "extensions-vol", MountPath: "/extensions"},
-				{Name: "supervisor-state", MountPath: "/var/lib/sandbox-supervisor"},
-				{Name: "supervisor-staging", MountPath: "/var/lib/sandbox-staging"},
-				// Supervisor-private Ed25519 keys (never mounted in worker or browser).
-				{Name: "supervisor-auth", MountPath: "/run/secrets/auth", ReadOnly: true},
-				{Name: "bootstrap-token", MountPath: "/run/secrets/bootstrap", ReadOnly: true},
-			},
-			SecurityContext: baseSC,
-			LivenessProbe:   &ProbeSpec{Path: "/livez", Port: supPort, PeriodSeconds: 10, FailureThreshold: 3},
-			ReadinessProbe:  &ProbeSpec{Path: "/readyz", Port: supPort, PeriodSeconds: 5, FailureThreshold: 3},
+			VolumeMounts:                 supMounts,
+			SecurityContext:              baseSC,
+			LivenessProbe:                &ProbeSpec{Path: "/livez", Port: effectiveProbePort, Scheme: effectiveProbeScheme, PeriodSeconds: 10, FailureThreshold: 3},
+			ReadinessProbe:               &ProbeSpec{Path: "/readyz", Port: effectiveProbePort, Scheme: effectiveProbeScheme, PeriodSeconds: 5, FailureThreshold: 3},
 		},
 		{
 			Name:    "worker",

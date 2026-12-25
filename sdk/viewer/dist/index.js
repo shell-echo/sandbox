@@ -1029,6 +1029,7 @@ async function createWebRTCDriver(opts) {
         Accept: "application/json"
       },
       body: JSON.stringify(payload),
+      redirect: "error",
       signal: abortController.signal
     });
     const rawText = await resp.text();
@@ -1175,7 +1176,7 @@ async function createWebRTCDriver(opts) {
       }
       sequence += 1;
       try {
-        dc.send(JSON.stringify({ type: "resync", sequence }));
+        dc.send(JSON.stringify({ type: "stream.resync", sequence }));
       } catch {
       }
     },

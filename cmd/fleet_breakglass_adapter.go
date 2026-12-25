@@ -100,10 +100,11 @@ func (a *ADR0054BreakGlassAdapter) VerifyAndConsume(ctx context.Context, req fle
 	if capDoc.Operation != wantOp {
 		return fleet.VerifiedBreakGlassTicket{}, fmt.Errorf("%w: capability operation %q != %q", fleet.ErrBreakGlassDenied, capDoc.Operation, wantOp)
 	}
-	// H-02: Cryptographically bind requester identity, exact opaque target, and
-	// exact audit reason into ADR 0054's Capability.BindingDigest so a quorum
-	// approval for one operator/incident/resource can NEVER be replayed for another!
-	wantBinding := ComputeADR0054FleetBindingDigest(req.ActorSubject, req.ResourceRef, req.SlotRef, req.RecordingRef, req.Reason)
+	// H-02 + M-08: Cryptographically bind requester identity, exact action,
+	// exact opaque target, and exact audit reason into ADR 0054's
+	// Capability.BindingDigest so a quorum approval for one operator/action/
+	// incident/resource can NEVER be replayed for another!
+	wantBinding := ComputeADR0054FleetActionBindingDigest(req.ActorSubject, req.Action, req.ResourceRef, req.SlotRef, req.RecordingRef, req.Reason)
 	if capDoc.BindingDigest != wantBinding {
 		return fleet.VerifiedBreakGlassTicket{}, fmt.Errorf("%w: capability binding digest mismatch", fleet.ErrBreakGlassDenied)
 	}
@@ -147,10 +148,30 @@ func (a *ADR0054BreakGlassAdapter) VerifyAndConsume(ctx context.Context, req fle
 // binding an ADR 0054 break-glass capability to the exact Fleet requester
 // identity, opaque target refs, and approved incident reason (H-02).
 func ComputeADR0054FleetBindingDigest(actorSubject, resourceRef, slotRef, recordingRef, reason string) string {
+	return ComputeADR0054FleetActionBindingDigest(actorSubject, "", resourceRef, slotRef, recordingRef, reason)
+}
+
+// ComputeADR0054FleetActionBindingDigest produces the canonical "sha256:<hex>"
+// digest binding an ADR 0054 break-glass capability to requester identity,
+// exact action (when non-empty), opaque target refs, and incident reason (M-08).
+func ComputeADR0054FleetActionBindingDigest(actorSubject, action, resourceRef, slotRef, recordingRef, reason string) string {
 	reasonSum := sha256.Sum256([]byte(strings.TrimSpace(reason)))
+	trimmedAction := strings.TrimSpace(action)
+	if trimmedAction == "" {
+		sum := sha256.Sum256([]byte(
+			"fleet-target-v2\x00" +
+				strings.TrimSpace(actorSubject) + "\x00" +
+				strings.TrimSpace(resourceRef) + "\x00" +
+				strings.TrimSpace(slotRef) + "\x00" +
+				strings.TrimSpace(recordingRef) + "\x00" +
+				hex.EncodeToString(reasonSum[:]),
+		))
+		return "sha256:" + hex.EncodeToString(sum[:])
+	}
 	sum := sha256.Sum256([]byte(
-		"fleet-target-v2\x00" +
+		"fleet-target-v3\x00" +
 			strings.TrimSpace(actorSubject) + "\x00" +
+			trimmedAction + "\x00" +
 			strings.TrimSpace(resourceRef) + "\x00" +
 			strings.TrimSpace(slotRef) + "\x00" +
 			strings.TrimSpace(recordingRef) + "\x00" +

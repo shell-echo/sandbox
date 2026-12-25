@@ -92,11 +92,30 @@ func verifyTetragonPolicy(raw []byte) (bool, string) {
 	if err != nil {
 		return false, fmt.Sprintf("invalid YAML: %v", err)
 	}
+	var (
+		validCount int
+		summary    string
+	)
 	for _, doc := range docs {
-		if doc["kind"] != "TracingPolicy" {
+		kind, _ := doc["kind"].(string)
+		if kind != "TracingPolicyNamespaced" && kind != "TracingPolicy" {
 			continue
 		}
+		if kind != "TracingPolicyNamespaced" {
+			return false, "Cilium Tetragon policy must be namespace-scoped (kind: TracingPolicyNamespaced) so host daemons and unrelated workloads are not affected"
+		}
+		meta, _ := doc["metadata"].(map[string]any)
+		ns, _ := meta["namespace"].(string)
+		if ns != "sandbox-enterprise" {
+			return false, fmt.Sprintf("TracingPolicyNamespaced must target namespace sandbox-enterprise, got %q", ns)
+		}
 		spec, _ := doc["spec"].(map[string]any)
+		podSel, _ := spec["podSelector"].(map[string]any)
+		matchLabels, _ := podSel["matchLabels"].(map[string]any)
+		managedVal, _ := matchLabels["sandbox.shell-echo.io/managed"].(string)
+		if len(matchLabels) == 0 || managedVal != "true" {
+			return false, `TracingPolicyNamespaced spec.podSelector.matchLabels must require sandbox.shell-echo.io/managed="true"`
+		}
 		kprobes, _ := spec["kprobes"].([]any)
 		var hasFileOpen, hasPtrace, hasTCPConnect bool
 		for _, kp := range kprobes {
@@ -113,12 +132,18 @@ func verifyTetragonPolicy(raw []byte) (bool, string) {
 				hasTCPConnect = true
 			}
 		}
-		if hasFileOpen && hasPtrace && hasTCPConnect {
-			return true, fmt.Sprintf("validated TracingPolicy with %d kprobes (file_open, ptrace, metadata tcp_connect)", len(kprobes))
+		if !(hasFileOpen && hasPtrace && hasTCPConnect) {
+			return false, "TracingPolicyNamespaced missing required kprobes (security_file_open, sys_ptrace, tcp_connect)"
 		}
-		return false, "TracingPolicy missing required kprobes (security_file_open, sys_ptrace, tcp_connect)"
+		validCount++
+		if summary == "" {
+			summary = fmt.Sprintf("validated TracingPolicyNamespaced (namespace=%s) with %d kprobes (file_open, ptrace, metadata tcp_connect)", ns, len(kprobes))
+		}
 	}
-	return false, "no Cilium Tetragon TracingPolicy document found"
+	if validCount > 0 {
+		return true, summary
+	}
+	return false, "no Cilium Tetragon TracingPolicyNamespaced document found"
 }
 
 func verifyDefaultDenyNetworkPolicy(raw []byte) (bool, string) {

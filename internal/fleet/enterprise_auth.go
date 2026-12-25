@@ -524,6 +524,7 @@ func (a *MTLSAdminAuthenticator) AuthenticateClientCert(cert *x509.Certificate) 
 			Scopes:               append([]string(nil), e.principal.Scopes...),
 			TokenHash:            e.identityID,
 			CredentialGeneration: e.principal.CredentialGeneration,
+			ExpiresAt:            cert.NotAfter.UTC(),
 		}, true
 	}
 	return AdminPrincipal{}, false

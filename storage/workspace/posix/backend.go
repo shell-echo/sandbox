@@ -158,7 +158,7 @@ func (b *Backend) RestoreWorkspace(ctx context.Context, binding workspace.Bindin
 		return snapshot.RestoreStats{}, err
 	}
 
-	stageRel := relScope + "/.restore-" + randomHex8()
+	stageRel := relScope + "/." + binding.WorkspaceID + ".restore-" + randomHex8()
 	if err := rootFS.Mkdir(stageRel, 0o700); err != nil {
 		return snapshot.RestoreStats{}, fmt.Errorf("create snapshot staging dir: %w", err)
 	}
@@ -181,7 +181,7 @@ func (b *Backend) RestoreWorkspace(ctx context.Context, binding workspace.Bindin
 	}
 	defer wsRoot.Close()
 
-	backupRel := relScope + "/.restore-backup-" + randomHex8()
+	backupRel := relScope + "/." + binding.WorkspaceID + ".restore-backup-" + randomHex8()
 	if err := rootFS.Mkdir(backupRel, 0o700); err != nil {
 		return snapshot.RestoreStats{}, fmt.Errorf("create snapshot restore backup dir: %w", err)
 	}
@@ -395,15 +395,30 @@ func (b *Backend) PurgeWorkspace(ctx context.Context, binding workspace.Binding)
 	}
 	defer rootFS.Close()
 
-	if _, err := rootFS.Lstat(relWorkspace); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
+	removedAny := false
+	if _, err := rootFS.Lstat(relWorkspace); err == nil {
+		if err := rootFS.RemoveAll(relWorkspace); err != nil {
+			return false, fmt.Errorf("remove posix workspace dir: %w", err)
 		}
+		removedAny = true
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, fmt.Errorf("lstat posix workspace dir: %w", err)
 	}
-	if err := rootFS.RemoveAll(relWorkspace); err != nil {
-		return false, fmt.Errorf("remove posix workspace dir: %w", err)
+
+	tempDirs, err := workspaceRestoreTempEntries(rootFS, relScope, binding.WorkspaceID, false)
+	if err != nil {
+		return false, fmt.Errorf("scan posix workspace restore artifacts: %w", err)
 	}
+	for _, entryName := range tempDirs {
+		if err := rootFS.RemoveAll(relScope + "/" + entryName); err != nil {
+			return false, fmt.Errorf("remove posix restore artifact %q: %w", entryName, err)
+		}
+		removedAny = true
+	}
+	if !removedAny {
+		return false, nil
+	}
+
 	scopeDir, err := rootFS.Open(relScope)
 	if err == nil {
 		syncErr := scopeDir.Sync()
@@ -418,12 +433,13 @@ func (b *Backend) PurgeWorkspace(ctx context.Context, binding workspace.Binding)
 }
 
 // VerifyWorkspaceAbsent independently inspects the POSIX root via os.OpenRoot
-// to verify whether any physical directory or file remains for binding (ADR 0062).
+// to verify whether any physical directory or restore artifact remains for
+// binding (ADR 0062).
 func (b *Backend) VerifyWorkspaceAbsent(ctx context.Context, binding workspace.Binding) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return true, err
 	}
-	_, relWorkspace, err := relativeWorkspaceDirs(binding)
+	relScope, relWorkspace, err := relativeWorkspaceDirs(binding)
 	if err != nil {
 		return true, err
 	}
@@ -437,13 +453,44 @@ func (b *Backend) VerifyWorkspaceAbsent(ctx context.Context, binding workspace.B
 	defer rootFS.Close()
 
 	_, err = rootFS.Lstat(relWorkspace)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+	if err == nil {
+		return true, nil
 	}
-	if err != nil {
+	if !errors.Is(err, os.ErrNotExist) {
 		return true, fmt.Errorf("verify posix workspace absence: %w", err)
 	}
-	return true, nil
+	tempDirs, err := workspaceRestoreTempEntries(rootFS, relScope, binding.WorkspaceID, true)
+	if err != nil {
+		return true, fmt.Errorf("verify posix restore artifact absence: %w", err)
+	}
+	return len(tempDirs) > 0, nil
+}
+
+func workspaceRestoreTempEntries(rootFS *os.Root, relScope, workspaceID string, includeLegacyUnbound bool) ([]string, error) {
+	scopeDir, err := rootFS.Open(relScope)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	entries, readErr := scopeDir.ReadDir(-1)
+	closeErr := scopeDir.Close()
+	if readErr != nil {
+		return nil, errors.Join(readErr, closeErr)
+	}
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	prefix := "." + workspaceID + ".restore-"
+	var matches []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, prefix) || (includeLegacyUnbound && strings.HasPrefix(name, ".restore-")) {
+			matches = append(matches, name)
+		}
+	}
+	return matches, nil
 }
 
 func (b *Backend) verifyRootAndMount() error {

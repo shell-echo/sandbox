@@ -45,8 +45,14 @@ func TestMCPToolAnnotationsAndHarnessTools(t *testing.T) {
 		}
 		byName[td.Name] = td
 	}
-	if !byName["sandbox_workspace_file_read"].Annotations.ReadOnlyHint {
-		t.Fatalf("sandbox_workspace_file_read must be readOnlyHint=true")
+	if byName["sandbox_workspace_file_read"].Annotations.ReadOnlyHint {
+		t.Fatalf("sandbox_workspace_file_read must be readOnlyHint=false (underlying /exec may auto-attach a slot)")
+	}
+	if !byName["sandbox_workspace_file_read"].Annotations.IdempotentHint {
+		t.Fatalf("sandbox_workspace_file_read must be idempotentHint=true")
+	}
+	if !byName["sandbox_network_policies_list"].Annotations.ReadOnlyHint {
+		t.Fatalf("sandbox_network_policies_list must be readOnlyHint=true")
 	}
 	if !byName["sandbox_workspace_changes"].Annotations.ReadOnlyHint {
 		t.Fatalf("sandbox_workspace_changes must be readOnlyHint=true")

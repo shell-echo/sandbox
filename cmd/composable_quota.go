@@ -82,6 +82,16 @@ func (a *quotaLedgerAdapter) Release(ctx context.Context, reservationID string) 
 	return a.ledger.ReleaseContext(ctx, reservationID)
 }
 
+func (a *quotaLedgerAdapter) AdoptCommitted(ctx context.Context, alloc composable.QuotaAllocation) error {
+	return a.ledger.AdoptCommittedContext(ctx, quota.ReserveRequest{
+		ReservationID: alloc.ReservationID,
+		TenantID:      alloc.TenantID,
+		PrincipalID:   alloc.PrincipalID,
+		WorkspaceID:   alloc.WorkspaceID,
+		Delta:         toQuotaUsage(alloc.Delta),
+	})
+}
+
 func (a *quotaLedgerAdapter) Reconcile(ctx context.Context, active []composable.QuotaAllocation) error {
 	out := make([]quota.ActiveAllocation, 0, len(active))
 	for _, al := range active {

@@ -763,7 +763,10 @@
       capBtn.disabled = true;
       try {
         const payload = { format: "png", max_width: 1280, reason: reasonInput.value.trim() };
-        if (ticketInput) payload.ticket_id = ticketInput.value.trim();
+        if (ticketInput) {
+          payload.ticket_id = ticketInput.value.trim();
+          ticketInput.value = "";
+        }
         const resp = await fetch("/api/v1/workspaces/" + encodeURIComponent(ws.resource_ref) + "/slots/" + encodeURIComponent(sl.slot_ref) + "/frame-preview", {
           method: "POST",
           credentials: "same-origin",
@@ -1082,7 +1085,10 @@
           expected_slot_generation: sl.slot_generation,
           reason: reasonInput.value.trim()
         };
-        if (ticketInput) payload.ticket_id = ticketInput.value.trim();
+        if (ticketInput) {
+          payload.ticket_id = ticketInput.value.trim();
+          ticketInput.value = "";
+        }
         // M6: Do NOT abort issuance on modal close so if the server commits the
         // live session we still receive session_id and immediately issue DELETE!
         const sess = await apiMutate("POST", "/api/v1/workspaces/" + encodeURIComponent(ws.resource_ref) + "/slots/" + encodeURIComponent(sl.slot_ref) + "/live-sessions", payload);
@@ -1227,7 +1233,10 @@
             expected_slot_generation: sl.slot_generation,
             reason: reasonInput.value.trim()
           };
-          if (ticketInput) payload.ticket_id = ticketInput.value.trim();
+          if (ticketInput) {
+            payload.ticket_id = ticketInput.value.trim();
+            ticketInput.value = "";
+          }
           await apiMutate("POST", "/api/v1/workspaces/" + encodeURIComponent(ws.resource_ref) + "/slots/" + encodeURIComponent(sl.slot_ref) + "/recordings/start", payload, ctx.signal);
           if (ctx.isCurrent()) await loadList();
         } catch (err) {
@@ -1273,6 +1282,7 @@
 
     const listWrap = document.createElement("div");
     els.modalBody.appendChild(listWrap);
+    let playSeq = 0;
 
     function scheduleFinalizePoll(remaining) {
       if (pollFinalizeTimer !== null) clearTimeout(pollFinalizeTimer);
@@ -1339,18 +1349,22 @@
                 return;
               }
               playBtn.disabled = true;
+              const reqSeq = ++playSeq;
               try {
                 // H4: Mint session-bound audited playback grant before GET/Range video streaming.
                 const payload = { reason: reasonVal };
-                if (ticketInput) payload.ticket_id = ticketInput.value.trim();
+                if (ticketInput) {
+                  payload.ticket_id = ticketInput.value.trim();
+                  ticketInput.value = "";
+                }
                 const grant = await apiMutate("POST", "/api/v1/recordings/" + encodeURIComponent(rec.recording_ref) + "/playback-grants", payload, ctx.signal);
-                if (!grant || !ctx.isCurrent()) return;
+                if (!grant || !ctx.isCurrent() || reqSeq !== playSeq) return;
                 video.src = grant.video_path;
                 videoMeta.textContent = "Playing " + rec.recording_ref + " (HTTP 206 Range Seekable VP8 WebM · grant expires " + formatShortTime(grant.expires_at) + ")";
                 videoWrap.hidden = false;
                 video.play().catch(function () {});
               } catch (err) {
-                if (!ctx.isCurrent() || (err && err.name === "AbortError")) return;
+                if (!ctx.isCurrent() || reqSeq !== playSeq || (err && err.name === "AbortError")) return;
                 errBox.textContent = err ? err.message : "Playback authorization failed.";
                 errBox.hidden = false;
               } finally {
@@ -1375,7 +1389,10 @@
               finBtn.disabled = true;
               try {
                 const payload = { reason: reasonVal };
-                if (ticketInput) payload.ticket_id = ticketInput.value.trim();
+                if (ticketInput) {
+                  payload.ticket_id = ticketInput.value.trim();
+                  ticketInput.value = "";
+                }
                 const res = await apiMutate("POST", "/api/v1/recordings/" + encodeURIComponent(rec.recording_ref) + "/finalize", payload, ctx.signal);
                 if (!res || !ctx.isCurrent()) return;
                 await loadList();

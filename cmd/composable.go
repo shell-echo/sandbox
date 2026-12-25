@@ -35,15 +35,16 @@ import (
 )
 
 type composableAssembly struct {
-	auth         *middleware.LocalAuthenticator
-	deps         *router.ComposableDeps
-	allocator    *composable.DualSlotAllocator
-	gateway      server.Server
-	gatewaySrv   *gateway.Server
-	live         server.Server
-	liveSrv      *live.Server
-	recordingSvc *recording.Service
-	reload       func(ctx context.Context) error
+	auth            *middleware.LocalAuthenticator
+	deps            *router.ComposableDeps
+	allocator       *composable.DualSlotAllocator
+	gateway         server.Server
+	gatewaySrv      *gateway.Server
+	live            server.Server
+	liveSrv         *live.Server
+	recordingSvc    *recording.Service
+	reload          func(ctx context.Context) error
+	reloadFleetAuth func() error
 }
 
 func noOpComposableClose() error { return nil }
@@ -171,6 +172,9 @@ func newComposableRuntime(
 	}
 
 	reloadConfigPath := strings.TrimSpace(configPath)
+	if reloadConfigPath == "" {
+		reloadConfigPath = strings.TrimSpace(config.LoadedConfigPath())
+	}
 	compileRegistry := func(loadCtx context.Context, reloadFromDisk bool) (*composable.Registry, error) {
 		effectiveCaps := capsCfg
 		effectiveEnabledPlugins := compCfg.EnabledPlugins

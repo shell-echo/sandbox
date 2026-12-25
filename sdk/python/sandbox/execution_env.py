@@ -123,14 +123,41 @@ class WorkspaceExecutionEnv:
             raise ValueError(f"content exceeds {_MAX_WRITE_BYTES} bytes single-write limit")
         b64_p = base64.b64encode(clean.encode("utf-8")).decode("ascii")
         b64_c = base64.b64encode(raw_bytes).decode("ascii")
+        py_helper = (
+            "import base64,os,secrets,stat,sys\n"
+            "rel=os.environ[\"SBX_REL\"]\n"
+            "data=base64.b64decode(os.environ[\"SBX_B64\"])\n"
+            "parts=[s for s in rel.split(\"/\") if s and s!=\".\"]\n"
+            "if not parts or any(s==\"..\" for s in parts): sys.exit(2)\n"
+            "dfd=os.open(\"/mnt/user-data\",os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)\n"
+            "try:\n"
+            " for seg in parts[:-1]:\n"
+            "  try: os.mkdir(seg,0o755,dir_fd=dfd)\n"
+            "  except FileExistsError: pass\n"
+            "  nfd=os.open(seg,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=dfd)\n"
+            "  os.close(dfd); dfd=nfd\n"
+            " leaf=parts[-1]\n"
+            " try:\n"
+            "  st=os.lstat(leaf,dir_fd=dfd)\n"
+            "  if stat.S_ISLNK(st.st_mode) or stat.S_ISDIR(st.st_mode): sys.exit(2)\n"
+            " except FileNotFoundError: pass\n"
+            " tmp=\".sbxtmp.\"+secrets.token_hex(8)\n"
+            " fd=os.open(tmp,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o644,dir_fd=dfd)\n"
+            " try:\n"
+            "  with os.fdopen(fd,\"wb\") as f:\n"
+            "   f.write(data); f.flush(); os.fsync(f.fileno())\n"
+            "  os.replace(tmp,leaf,src_dir_fd=dfd,dst_dir_fd=dfd)\n"
+            " except Exception:\n"
+            "  try: os.unlink(tmp,dir_fd=dfd)\n"
+            "  except OSError: pass\n"
+            "  raise\n"
+            "finally:\n"
+            " os.close(dfd)"
+        )
         cmd = (
-            f"set -e; p=$(printf '%s' '{b64_p}' | base64 -d); "
-            f"root=$(realpath /mnt/user-data); raw=\"/mnt/user-data/$p\"; "
-            f"[ ! -L \"$raw\" ] || {{ echo 'symlink write blocked' >&2; exit 2; }}; "
-            f"parent=$(dirname \"$raw\"); mkdir -p \"$parent\"; realparent=$(realpath \"$parent\"); "
-            f"case \"$realparent\" in \"$root\"|\"$root\"/*) ;; *) echo 'symlink escape blocked' >&2; exit 2 ;; esac; "
-            f"target=\"$realparent/$(basename \"$raw\")\"; tmp=\"${{target}}.sbxtmp.$$\"; "
-            f"printf '%s' '{b64_c}' | base64 -d > \"$tmp\"; mv -f \"$tmp\" \"$target\""
+            f"set -ef; command -v python3 >/dev/null 2>&1 || {{ echo 'python3 required for atomic O_NOFOLLOW write' >&2; exit 2; }}; "
+            f"p=$(printf '%s' '{b64_p}' | base64 -d); "
+            f"SBX_REL=\"$p\" SBX_B64='{b64_c}' python3 -c '{py_helper}'"
         )
         out = self.exec(cmd)
         if out.exit_code != 0:

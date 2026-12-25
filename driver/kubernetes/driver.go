@@ -344,6 +344,17 @@ type Config struct {
 	RequireIdentityAnchor bool // fail closed in ResolveSupervisorEndpoint/ResolveRestoreEndpoint if no creation-time anchor was registered/hydrated (H-01)
 }
 
+type slotWaterKey struct {
+	tenantID    string
+	workspaceID string
+	slotID      string
+}
+
+type slotOpLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
 // Driver orchestrates hardened multi-tenant capability slot Pods on Kubernetes.
 type Driver struct {
 	namespace             string
@@ -354,9 +365,39 @@ type Driver struct {
 	discoverMu            sync.Mutex
 	capsMu                sync.RWMutex
 	runtimeCaps           multitenant.RuntimeCapabilities
+	capsVerifiedAt        time.Time
 	nodePools             map[SlotPoolClass]NodePoolSpec
 	bindingsMu            sync.RWMutex
 	bindings              map[slotBindingKey]SlotIdentityAnchor
+	slotHighWater         map[slotWaterKey]uint64
+	slotOpLocksMu         sync.Mutex
+	slotOpLocks           map[slotWaterKey]*slotOpLock
+}
+
+func (d *Driver) lockSlotOp(tenantID, workspaceID, slotID string) func() {
+	key := slotWaterKey{tenantID: tenantID, workspaceID: workspaceID, slotID: slotID}
+	d.slotOpLocksMu.Lock()
+	if d.slotOpLocks == nil {
+		d.slotOpLocks = make(map[slotWaterKey]*slotOpLock)
+	}
+	entry := d.slotOpLocks[key]
+	if entry == nil {
+		entry = &slotOpLock{}
+		d.slotOpLocks[key] = entry
+	}
+	entry.refs++
+	d.slotOpLocksMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		d.slotOpLocksMu.Lock()
+		entry.refs--
+		if entry.refs == 0 && d.slotOpLocks[key] == entry {
+			delete(d.slotOpLocks, key)
+		}
+		d.slotOpLocksMu.Unlock()
+	}
 }
 
 func NewDriver(cfg Config) (*Driver, error) {
@@ -456,6 +497,28 @@ func (d *Driver) RegisterSlotAnchor(tenantID, workspaceID, slotID string, slotGe
 		return fmt.Errorf("%w: instance_id and boot_generation are required for strict slot identity anchor", ErrInvalidPodPlan)
 	}
 	d.bindingsMu.Lock()
+	if d.slotHighWater == nil {
+		d.slotHighWater = make(map[slotWaterKey]uint64)
+	}
+	wKey := slotWaterKey{tenantID: tenantID, workspaceID: workspaceID, slotID: slotID}
+	if hw := d.slotHighWater[wKey]; slotGen < hw {
+		d.bindingsMu.Unlock()
+		return fmt.Errorf("%w: slot_generation %d regresses below high-water %d", ErrOwnershipMismatch, slotGen, hw)
+	}
+	bKey := slotBindingKey{
+		tenantID:    tenantID,
+		workspaceID: workspaceID,
+		slotID:      slotID,
+		slotGen:     slotGen,
+	}
+	if existing, exists := d.bindings[bKey]; exists {
+		if existing != anchor {
+			d.bindingsMu.Unlock()
+			return fmt.Errorf("%w: conflicting slot identity anchor overwrite for generation %d", ErrOwnershipMismatch, slotGen)
+		}
+		d.bindingsMu.Unlock()
+		return nil
+	}
 	// M-10: Prune older generations for the same slot so long-lived control
 	// planes do not accumulate historical identity anchors unboundedly.
 	for k := range d.bindings {
@@ -463,13 +526,30 @@ func (d *Driver) RegisterSlotAnchor(tenantID, workspaceID, slotID string, slotGe
 			delete(d.bindings, k)
 		}
 	}
-	d.bindings[slotBindingKey{
-		tenantID:    tenantID,
-		workspaceID: workspaceID,
-		slotID:      slotID,
-		slotGen:     slotGen,
-	}] = anchor
+	d.bindings[bKey] = anchor
+	if slotGen > d.slotHighWater[wKey] {
+		d.slotHighWater[wKey] = slotGen
+	}
 	d.bindingsMu.Unlock()
+	return nil
+}
+
+func (d *Driver) reserveMonotonicSlotGen(tenantID, workspaceID, slotID string, slotGen uint64) error {
+	if slotGen == 0 {
+		return fmt.Errorf("%w: slot_generation must be positive", ErrInvalidPodPlan)
+	}
+	wKey := slotWaterKey{tenantID: tenantID, workspaceID: workspaceID, slotID: slotID}
+	d.bindingsMu.Lock()
+	defer d.bindingsMu.Unlock()
+	if d.slotHighWater == nil {
+		d.slotHighWater = make(map[slotWaterKey]uint64)
+	}
+	if hw := d.slotHighWater[wKey]; slotGen < hw {
+		return fmt.Errorf("%w: stale slot_generation %d < high-water %d", ErrOwnershipMismatch, slotGen, hw)
+	}
+	if slotGen > d.slotHighWater[wKey] {
+		d.slotHighWater[wKey] = slotGen
+	}
 	return nil
 }
 
@@ -518,19 +598,26 @@ func (d *Driver) resolveK8sRuntimeClass(iso multitenant.IsolationProfile) (strin
 }
 
 func isTrustedHardenedHandler(handler string) bool {
-	h := strings.ToLower(strings.TrimSpace(handler))
-	return h == "runsc" || h == "gvisor" || strings.HasPrefix(h, "runsc-")
+	switch strings.ToLower(strings.TrimSpace(handler)) {
+	case "runsc", "gvisor", "runsc-kvm", "runsc-ptrace", "runsc-systrap":
+		return true
+	default:
+		return false
+	}
 }
 
 func isTrustedMicroVMHandler(handler string) bool {
-	h := strings.ToLower(strings.TrimSpace(handler))
-	return h == "kata" || h == "kata-clh" || h == "kata-fc" || h == "kata-qemu" ||
-		h == "kata-runtime" || h == "firecracker" || strings.HasPrefix(h, "kata-")
+	switch strings.ToLower(strings.TrimSpace(handler)) {
+	case "kata", "kata-clh", "kata-fc", "kata-qemu", "kata-runtime", "firecracker":
+		return true
+	default:
+		return false
+	}
 }
 
 // DiscoverAndVerifyCluster probes Kubernetes /readyz and discovers live
 // node.k8s.io/v1 RuntimeClasses, verifying handler mappings so hardened/microvm
-// scheduling never silently downgrades onto a misconfigured runtime (H-02, M-01).
+// scheduling never silently downgrades onto a misconfigured runtime (H-02, M-01, H-12).
 func (d *Driver) DiscoverAndVerifyCluster(ctx context.Context) (ClusterHealth, error) {
 	d.discoverMu.Lock()
 	defer d.discoverMu.Unlock()
@@ -543,6 +630,7 @@ func (d *Driver) DiscoverAndVerifyCluster(ctx context.Context) (ClusterHealth, e
 	if err := discoverer.CheckAPIHealth(ctx); err != nil {
 		d.capsMu.Lock()
 		d.runtimeCaps.K8sRuntimeClasses = nil
+		d.capsVerifiedAt = time.Time{}
 		d.capsMu.Unlock()
 		return ClusterHealth{Healthy: false, ObservedAt: time.Now().UTC()}, err
 	}
@@ -558,52 +646,55 @@ func (d *Driver) DiscoverAndVerifyCluster(ctx context.Context) (ClusterHealth, e
 	}
 	d.capsMu.RUnlock()
 
+	infoDisc, hasInfo := d.client.(RuntimeClassInfoDiscoverer)
+	if !hasInfo {
+		d.capsMu.Lock()
+		d.runtimeCaps.K8sRuntimeClasses = nil
+		d.capsVerifiedAt = time.Time{}
+		d.capsMu.Unlock()
+		return ClusterHealth{Healthy: false, ObservedAt: time.Now().UTC()},
+			fmt.Errorf("%w: pod client lacks RuntimeClass handler verification support", ErrRuntimeClassHandlerUntrusted)
+	}
+	infos, err := infoDisc.ListRuntimeClassInfos(ctx)
+	if err != nil {
+		d.capsMu.Lock()
+		d.runtimeCaps.K8sRuntimeClasses = nil
+		d.capsVerifiedAt = time.Time{}
+		d.capsMu.Unlock()
+		return ClusterHealth{Healthy: false, ObservedAt: time.Now().UTC()}, err
+	}
 	var verifiedClasses []string
-	if infoDisc, hasInfo := d.client.(RuntimeClassInfoDiscoverer); hasInfo {
-		infos, err := infoDisc.ListRuntimeClassInfos(ctx)
-		if err != nil {
-			d.capsMu.Lock()
-			d.runtimeCaps.K8sRuntimeClasses = nil
-			d.capsMu.Unlock()
-			return ClusterHealth{Healthy: false, ObservedAt: time.Now().UTC()}, err
-		}
-		for _, rc := range infos {
-			switch rc.Name {
-			case hardenedName:
-				if !isTrustedHardenedHandler(rc.Handler) {
-					d.capsMu.Lock()
-					d.runtimeCaps.K8sRuntimeClasses = nil
-					d.capsMu.Unlock()
-					return ClusterHealth{Healthy: false, ObservedAt: time.Now().UTC()},
-						fmt.Errorf("%w: hardened RuntimeClass %q has untrusted handler %q", ErrRuntimeClassHandlerUntrusted, rc.Name, rc.Handler)
-				}
-				verifiedClasses = append(verifiedClasses, rc.Name)
-			case microName:
-				if !isTrustedMicroVMHandler(rc.Handler) {
-					d.capsMu.Lock()
-					d.runtimeCaps.K8sRuntimeClasses = nil
-					d.capsMu.Unlock()
-					return ClusterHealth{Healthy: false, ObservedAt: time.Now().UTC()},
-						fmt.Errorf("%w: microvm RuntimeClass %q has untrusted handler %q", ErrRuntimeClassHandlerUntrusted, rc.Name, rc.Handler)
-				}
-				verifiedClasses = append(verifiedClasses, rc.Name)
-			default:
-				verifiedClasses = append(verifiedClasses, rc.Name)
+	for _, rc := range infos {
+		switch rc.Name {
+		case hardenedName:
+			if !isTrustedHardenedHandler(rc.Handler) {
+				d.capsMu.Lock()
+				d.runtimeCaps.K8sRuntimeClasses = nil
+				d.capsVerifiedAt = time.Time{}
+				d.capsMu.Unlock()
+				return ClusterHealth{Healthy: false, ObservedAt: time.Now().UTC()},
+					fmt.Errorf("%w: hardened RuntimeClass %q has untrusted handler %q", ErrRuntimeClassHandlerUntrusted, rc.Name, rc.Handler)
 			}
+			verifiedClasses = append(verifiedClasses, rc.Name)
+		case microName:
+			if !isTrustedMicroVMHandler(rc.Handler) {
+				d.capsMu.Lock()
+				d.runtimeCaps.K8sRuntimeClasses = nil
+				d.capsVerifiedAt = time.Time{}
+				d.capsMu.Unlock()
+				return ClusterHealth{Healthy: false, ObservedAt: time.Now().UTC()},
+					fmt.Errorf("%w: microvm RuntimeClass %q has untrusted handler %q", ErrRuntimeClassHandlerUntrusted, rc.Name, rc.Handler)
+			}
+			verifiedClasses = append(verifiedClasses, rc.Name)
+		default:
+			verifiedClasses = append(verifiedClasses, rc.Name)
 		}
-	} else {
-		classes, err := discoverer.ListRuntimeClasses(ctx)
-		if err != nil {
-			d.capsMu.Lock()
-			d.runtimeCaps.K8sRuntimeClasses = nil
-			d.capsMu.Unlock()
-			return ClusterHealth{Healthy: false, ObservedAt: time.Now().UTC()}, err
-		}
-		verifiedClasses = append([]string(nil), classes...)
 	}
 
+	verifiedAt := time.Now().UTC()
 	d.capsMu.Lock()
 	d.runtimeCaps.K8sRuntimeClasses = append([]string(nil), verifiedClasses...)
+	d.capsVerifiedAt = verifiedAt
 	caps := cloneRuntimeCapabilities(d.runtimeCaps)
 	d.capsMu.Unlock()
 
@@ -614,7 +705,7 @@ func (d *Driver) DiscoverAndVerifyCluster(ctx context.Context) (ClusterHealth, e
 		RuntimeClasses:   verifiedClasses,
 		SupportsHardened: hardenedErr == nil,
 		SupportsMicroVM:  microErr == nil,
-		ObservedAt:       time.Now().UTC(),
+		ObservedAt:       verifiedAt,
 	}, nil
 }
 
@@ -870,6 +961,11 @@ func (d *Driver) CreateSlotPod(ctx context.Context, plan SlotPlan) (PodSpec, err
 	if err != nil {
 		return PodSpec{}, err
 	}
+	unlock := d.lockSlotOp(plan.TenantID, plan.WorkspaceID, plan.SlotID)
+	defer unlock()
+	if err := d.reserveMonotonicSlotGen(plan.TenantID, plan.WorkspaceID, plan.SlotID, plan.SlotGeneration); err != nil {
+		return PodSpec{}, err
+	}
 	if spec.WorkspacePVCName != "" {
 		if d.pvcVerifier == nil {
 			return PodSpec{}, fmt.Errorf("%w: workspace PVC verification required but no PVCVerifier configured", ErrPVCOwnership)
@@ -991,6 +1087,8 @@ func (d *Driver) ReplaceTerminalSlotPod(ctx context.Context, plan SlotPlan) (Pod
 	if err != nil {
 		return PodSpec{}, err
 	}
+	unlock := d.lockSlotOp(plan.TenantID, plan.WorkspaceID, plan.SlotID)
+	defer unlock()
 	if spec.WorkspacePVCName != "" {
 		if d.pvcVerifier == nil {
 			return PodSpec{}, fmt.Errorf("%w: workspace PVC verification required but no PVCVerifier configured", ErrPVCOwnership)
@@ -1010,6 +1108,9 @@ func (d *Driver) ReplaceTerminalSlotPod(ctx context.Context, plan SlotPlan) (Pod
 	st, err := d.client.GetPod(ctx, d.namespace, spec.Name)
 	if err != nil {
 		if errors.Is(err, ErrPodNotFound) {
+			if err := d.reserveMonotonicSlotGen(plan.TenantID, plan.WorkspaceID, plan.SlotID, plan.SlotGeneration); err != nil {
+				return PodSpec{}, err
+			}
 			if cErr := d.client.CreatePod(ctx, spec); cErr != nil {
 				return PodSpec{}, cErr
 			}
@@ -1031,6 +1132,9 @@ func (d *Driver) ReplaceTerminalSlotPod(ctx context.Context, plan SlotPlan) (Pod
 	}
 	if strings.TrimSpace(st.UID) == "" {
 		return PodSpec{}, fmt.Errorf("%w: existing terminal pod missing uid", ErrPodUIDMismatch)
+	}
+	if err := d.reserveMonotonicSlotGen(plan.TenantID, plan.WorkspaceID, plan.SlotID, plan.SlotGeneration); err != nil {
+		return PodSpec{}, err
 	}
 	if err := d.DeleteSlotPodWithUID(ctx, plan.TenantID, plan.WorkspaceID, plan.SlotID, st.UID); err != nil && !errors.Is(err, ErrPodNotFound) {
 		return PodSpec{}, err
@@ -1099,13 +1203,16 @@ func (d *Driver) createRuntimePodAnchored(ctx context.Context, plan RuntimePodPl
 			return "", fmt.Errorf("%w: kubernetes api did not return metadata.uid on pod creation", ErrPodUIDMismatch)
 		}
 		iso, _ := multitenant.ParseIsolationProfile(string(plan.IsolationProfile))
-		_ = d.RegisterSlotAnchor(plan.TenantID, plan.WorkspaceID, plan.SlotID, plan.SlotGeneration, SlotIdentityAnchor{
+		if regErr := d.RegisterSlotAnchor(plan.TenantID, plan.WorkspaceID, plan.SlotID, plan.SlotGeneration, SlotIdentityAnchor{
 			PodUID:           uid,
 			RuntimeClassName: spec.RuntimeClassName,
 			IsolationProfile: iso,
 			InstanceID:       plan.InstanceID,
 			BootGeneration:   plan.BootGeneration,
-		})
+		}); regErr != nil {
+			delErr := d.DeleteSlotPodWithUID(context.WithoutCancel(ctx), plan.TenantID, plan.WorkspaceID, plan.SlotID, uid)
+			return "", errors.Join(regErr, delErr)
+		}
 		return uid, nil
 	}
 	rtClient, ok := d.client.(RuntimePodClient)
@@ -1131,6 +1238,11 @@ func (d *Driver) CreateRuntimeSlotPod(ctx context.Context, plan RuntimePodPlan) 
 	if err != nil {
 		return RuntimePodSpec{}, "", err
 	}
+	unlock := d.lockSlotOp(plan.TenantID, plan.WorkspaceID, plan.SlotID)
+	defer unlock()
+	if err := d.reserveMonotonicSlotGen(plan.TenantID, plan.WorkspaceID, plan.SlotID, plan.SlotGeneration); err != nil {
+		return RuntimePodSpec{}, "", err
+	}
 	uid, err := d.createRuntimePodAnchored(ctx, plan, spec)
 	if err != nil {
 		return RuntimePodSpec{}, "", err
@@ -1153,9 +1265,14 @@ func (d *Driver) ReplaceTerminalRuntimeSlotPod(ctx context.Context, plan Runtime
 	if err != nil {
 		return RuntimePodSpec{}, "", err
 	}
+	unlock := d.lockSlotOp(plan.TenantID, plan.WorkspaceID, plan.SlotID)
+	defer unlock()
 	st, err := d.client.GetPod(ctx, d.namespace, spec.Name)
 	if err != nil {
 		if errors.Is(err, ErrPodNotFound) {
+			if err := d.reserveMonotonicSlotGen(plan.TenantID, plan.WorkspaceID, plan.SlotID, plan.SlotGeneration); err != nil {
+				return RuntimePodSpec{}, "", err
+			}
 			uid, cErr := d.createRuntimePodAnchored(ctx, plan, spec)
 			if cErr != nil {
 				return RuntimePodSpec{}, "", cErr
@@ -1175,6 +1292,9 @@ func (d *Driver) ReplaceTerminalRuntimeSlotPod(ctx context.Context, plan Runtime
 	}
 	if strings.TrimSpace(st.UID) == "" {
 		return RuntimePodSpec{}, "", fmt.Errorf("%w: existing terminal pod missing uid", ErrPodUIDMismatch)
+	}
+	if err := d.reserveMonotonicSlotGen(plan.TenantID, plan.WorkspaceID, plan.SlotID, plan.SlotGeneration); err != nil {
+		return RuntimePodSpec{}, "", err
 	}
 	if err := d.DeleteSlotPodWithUID(ctx, plan.TenantID, plan.WorkspaceID, plan.SlotID, st.UID); err != nil && !errors.Is(err, ErrPodNotFound) {
 		return RuntimePodSpec{}, "", err

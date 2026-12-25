@@ -96,6 +96,8 @@ type Server struct {
 	workerMu sync.RWMutex
 	worker   *podrpc.Client
 
+	stateMu sync.RWMutex
+
 	extMu       sync.RWMutex
 	extHandlers map[string]http.Handler
 
@@ -184,7 +186,7 @@ func NewServer(cfg Config) (*Server, error) {
 		cfg:         cfg,
 		probes:      podboot.NewProbeController(cfg.BootGeneration),
 		auth:        auth,
-		coord:       podws.NewCoordinator(true),
+		coord:       podws.NewCoordinator(cfg.InitialReady),
 		transfers:   transfers,
 		store:       store,
 		fileStore:   fStore,
@@ -233,9 +235,9 @@ func (s *Server) AttachWorker(conn net.Conn) *podrpc.Client {
 		_ = old.Close()
 	}
 	if s.cfg.InitialReady {
-		s.probes.SetState(podboot.StateReady)
+		s.setPodState(podboot.StateReady)
 	} else {
-		s.probes.SetState(podboot.StateRestoreReady)
+		s.setPodState(podboot.StateRestoreReady)
 	}
 	return client
 }
@@ -372,6 +374,13 @@ func writeAPIError(w http.ResponseWriter, code int, errCode, message string) {
 	})
 }
 
+func (s *Server) setPodState(st podboot.PodState) {
+	s.stateMu.Lock()
+	s.coord.SetWritesEnabled(st == podboot.StateReady)
+	s.probes.SetState(st)
+	s.stateMu.Unlock()
+}
+
 func (s *Server) handleSetState(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		State podboot.PodState `json:"state"`
@@ -382,22 +391,40 @@ func (s *Server) handleSetState(w http.ResponseWriter, r *http.Request) {
 	}
 	switch body.State {
 	case podboot.StateReady:
+		s.stateMu.Lock()
 		if !s.coord.WorkerHealthy() {
+			s.stateMu.Unlock()
 			writeAPIError(w, http.StatusConflict, "worker_unhealthy", "cannot mark ready while worker cleanup is pending or quarantined")
 			return
 		}
+		s.coord.SetWritesEnabled(true)
 		s.probes.SetState(body.State)
+		s.stateMu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]string{"state": string(body.State)})
 	case podboot.StateInitializing, podboot.StateRestoreReady, podboot.StateHydrating,
 		podboot.StateDraining, podboot.StateQuarantined:
-		s.probes.SetState(body.State)
+		s.setPodState(body.State)
 		writeJSON(w, http.StatusOK, map[string]string{"state": string(body.State)})
 	default:
 		writeAPIError(w, http.StatusBadRequest, "invalid_state", "unsupported pod state")
 	}
 }
 
+func (s *Server) requireReadyState(w http.ResponseWriter) bool {
+	s.stateMu.RLock()
+	ready := s.probes.State() == podboot.StateReady
+	s.stateMu.RUnlock()
+	if !ready {
+		writeAPIError(w, http.StatusConflict, "pod_not_ready", "pod must be in ready state for workload execution or regular file mutations")
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleExec(w http.ResponseWriter, r *http.Request) {
+	if !s.requireReadyState(w) {
+		return
+	}
 	worker := s.Worker()
 	if worker == nil {
 		writeAPIError(w, http.StatusServiceUnavailable, "worker_unavailable", "worker is not attached")
@@ -811,6 +838,9 @@ func (s *Server) handleFilesStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleFilesWrite(w http.ResponseWriter, r *http.Request) {
+	if !s.requireReadyState(w) {
+		return
+	}
 	rel := r.URL.Query().Get("path")
 	appendMode := r.URL.Query().Get("append") == "true"
 	var modePtr *os.FileMode
@@ -851,6 +881,9 @@ func (s *Server) handleFilesWrite(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleFilesDelete(w http.ResponseWriter, r *http.Request) {
+	if !s.requireReadyState(w) {
+		return
+	}
 	rel := r.URL.Query().Get("path")
 	lease, err := s.coord.AcquireFileWriteLease()
 	if err != nil {
@@ -1169,10 +1202,10 @@ func (s *Server) handleWorkspaceImportCommit(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	s.probes.SetState(podboot.StateHydrating)
+	s.setPodState(podboot.StateHydrating)
 	mutatedLive := false
 	failAfterMutation := func(code int, errCode, msg string) {
-		s.probes.SetState(podboot.StateRestoreReady)
+		s.setPodState(podboot.StateRestoreReady)
 		s.transfers.ReopenAfterFailure(req.UploadID)
 		if mutatedLive {
 			matLease.ReleaseDirty()
@@ -1241,10 +1274,14 @@ func (s *Server) handleWorkspaceImportCommit(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Atomically commit new epoch AND release matLease under the same lock (P0-N01).
-	st, epochErr := matLease.CommitEpoch(req.WorkspaceID, req.Epoch, req.WorkRev, req.ObservedUploadsRev, true)
+	// Atomically commit new epoch, write permission, AND probe state under
+	// s.stateMu so no concurrent SetState/Exec/FileWrite can interleave (H-09, #15).
+	s.stateMu.Lock()
+	st, epochErr := matLease.CommitEpoch(req.WorkspaceID, req.Epoch, req.WorkRev, req.ObservedUploadsRev, req.MarkReady)
 	if epochErr != nil {
+		s.coord.SetWritesEnabled(false)
 		s.probes.SetState(podboot.StateRestoreReady)
+		s.stateMu.Unlock()
 		s.transfers.ReopenAfterFailure(req.UploadID)
 		writeCoordError(w, epochErr)
 		return
@@ -1254,6 +1291,7 @@ func (s *Server) handleWorkspaceImportCommit(w http.ResponseWriter, r *http.Requ
 	} else {
 		s.probes.SetState(podboot.StateRestoreReady)
 	}
+	s.stateMu.Unlock()
 	respObj := map[string]any{
 		"status":        "imported",
 		"upserts_count": len(req.Upserts),
@@ -1331,9 +1369,9 @@ func (s *Server) handleWorkspaceMaterialize(w http.ResponseWriter, r *http.Reque
 	}
 	defer matLease.Release()
 
-	s.probes.SetState(podboot.StateHydrating)
+	s.setPodState(podboot.StateHydrating)
 	if err := s.store.Materialize(r.Context(), req.WorkspaceID, req.CommitID, s.cfg.WorkspaceDir); err != nil {
-		s.probes.SetState(podboot.StateRestoreReady)
+		s.setPodState(podboot.StateRestoreReady)
 		writeAPIError(w, http.StatusBadRequest, "materialize_failed", "workspace materialize failed")
 		return
 	}
@@ -1341,10 +1379,11 @@ func (s *Server) handleWorkspaceMaterialize(w http.ResponseWriter, r *http.Reque
 	reopenErr := s.reopenFilesLocked()
 	s.filesMu.Unlock()
 	if reopenErr != nil {
+		s.setPodState(podboot.StateRestoreReady)
 		writeAPIError(w, http.StatusInternalServerError, "reopen_failed", "failed reopening materialized workspace")
 		return
 	}
-	s.probes.SetState(podboot.StateReady)
+	s.setPodState(podboot.StateReady)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "materialized", "commit_id": req.CommitID})
 }
 

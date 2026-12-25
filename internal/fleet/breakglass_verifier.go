@@ -46,6 +46,7 @@ type BreakGlassVerificationRequest struct {
 	TicketRaw    string
 	ActorSubject string
 	Capability   string // frame_preview | live | takeover | playback
+	Action       string // optional exact action binding (e.g. slot.recording.playback_grant vs slot.recording.finalize)
 	ResourceRef  string
 	SlotRef      string
 	RecordingRef string
@@ -81,6 +82,7 @@ type DualApprovalTicket struct {
 	RequesterID        string `json:"requester_id"`
 	ApproverID         string `json:"approver_id"`
 	Capability         string `json:"capability"` // frame_preview | live | takeover | playback
+	Action             string `json:"action,omitempty"`
 	ResourceRef        string `json:"resource_ref,omitempty"`
 	SlotRef            string `json:"slot_ref,omitempty"`
 	RecordingRef       string `json:"recording_ref,omitempty"`
@@ -98,6 +100,7 @@ type dualApprovalCanonicalPayload struct {
 	RequesterID  string `json:"requester_id"`
 	ApproverID   string `json:"approver_id"`
 	Capability   string `json:"capability"`
+	Action       string `json:"action,omitempty"`
 	ResourceRef  string `json:"resource_ref,omitempty"`
 	SlotRef      string `json:"slot_ref,omitempty"`
 	RecordingRef string `json:"recording_ref,omitempty"`
@@ -307,6 +310,12 @@ func (v *DualApprovalBreakGlassVerifier) VerifyAndConsume(ctx context.Context, r
 	if ticket.Capability != req.Capability {
 		return VerifiedBreakGlassTicket{}, fmt.Errorf("%w: ticket capability mismatch", ErrBreakGlassDenied)
 	}
+	if strings.TrimSpace(req.Action) != "" && ticket.Action != req.Action {
+		return VerifiedBreakGlassTicket{}, fmt.Errorf("%w: ticket action mismatch", ErrBreakGlassDenied)
+	}
+	if strings.TrimSpace(req.Action) == "" && strings.TrimSpace(ticket.Action) != "" {
+		return VerifiedBreakGlassTicket{}, fmt.Errorf("%w: unexpected ticket action binding", ErrBreakGlassDenied)
+	}
 	if strings.TrimSpace(req.ResourceRef) == "" && strings.TrimSpace(req.RecordingRef) == "" {
 		return VerifiedBreakGlassTicket{}, fmt.Errorf("%w: break-glass request requires an explicit target ref", ErrBreakGlassDenied)
 	}
@@ -366,6 +375,15 @@ func (v *DualApprovalBreakGlassVerifier) VerifyAndConsume(ctx context.Context, r
 
 	if v.closed || v.faulted {
 		return VerifiedBreakGlassTicket{}, fmt.Errorf("%w: break-glass verifier is closed or faulted", ErrBreakGlassDenied)
+	}
+	// M-07: Re-verify ticket temporal validity AFTER acquiring mutex so waiting
+	// behind slow disk I/O can never consume an expired ticket.
+	now = v.clock().UTC()
+	if issuedAt.After(now.Add(maxBreakGlassSkew)) {
+		return VerifiedBreakGlassTicket{}, fmt.Errorf("%w: ticket issued in the future", ErrBreakGlassDenied)
+	}
+	if !now.Before(expiresAt) {
+		return VerifiedBreakGlassTicket{}, ErrBreakGlassExpired
 	}
 
 	reqPub, ok := v.requesters[ticket.RequesterID]
@@ -463,6 +481,7 @@ func canonicalBreakGlassMessage(t DualApprovalTicket) ([]byte, string, error) {
 		RequesterID:  t.RequesterID,
 		ApproverID:   t.ApproverID,
 		Capability:   t.Capability,
+		Action:       t.Action,
 		ResourceRef:  t.ResourceRef,
 		SlotRef:      t.SlotRef,
 		RecordingRef: t.RecordingRef,
@@ -505,7 +524,7 @@ func parseEd25519PublicKey(raw string) (ed25519.PublicKey, error) {
 func loadConsumedDigestsFromReader(r io.Reader, now time.Time, out map[string]time.Time) error {
 	br := bufio.NewReaderSize(r, 32<<10)
 	for {
-		line, rErr := br.ReadBytes('\n')
+		line, _, rErr := readBoundedLine(br, 4096)
 		if rErr != nil && !errors.Is(rErr, io.EOF) {
 			return fmt.Errorf("read break-glass consumed_file: %w", rErr)
 		}

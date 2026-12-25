@@ -30,8 +30,14 @@ spec:
           type: RuntimeDefault
       containers:
         - name: egress-gateway
-          image: ghcr.io/shell-echo/sandbox:v1
-          args: ["egress-relay", "serve", "--config", "/etc/sandbox/egress.toml"]
+          image: ghcr.io/shell-echo/sandbox-egress-gateway:v1
+          args: ["serve"]
+          env:
+            - name: SANDBOX_EGRESS_GATEWAY_CONFIG
+              valueFrom:
+                secretKeyRef:
+                  name: sandbox-egress-gateway-config
+                  key: config.json
           ports:
             - name: dns-udp
               containerPort: 5353
@@ -44,9 +50,6 @@ spec:
               protocol: TCP
             - name: https-proxy
               containerPort: 8443
-              protocol: TCP
-            - name: health
-              containerPort: 9091
               protocol: TCP
           securityContext:
             allowPrivilegeEscalation: false
@@ -61,25 +64,17 @@ spec:
               cpu: "2"
               memory: "2Gi"
           readinessProbe:
-            httpGet:
-              path: /healthz
-              port: health
-              scheme: HTTP
+            exec:
+              command: ["/usr/local/bin/sandbox-egress-gateway", "healthcheck"]
             initialDelaySeconds: 3
             periodSeconds: 5
           volumeMounts:
             - name: tmp
               mountPath: /tmp
-            - name: config
-              mountPath: /etc/sandbox
-              readOnly: true
       volumes:
         - name: tmp
           emptyDir:
             sizeLimit: 128Mi
-        - name: config
-          secret:
-            secretName: sandbox-egress-gateway-config
 ---
 apiVersion: v1
 kind: Service

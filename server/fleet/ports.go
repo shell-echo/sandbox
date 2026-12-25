@@ -38,13 +38,15 @@ type HTTPMetrics interface {
 // SessionRecord is the sanitized, server-side session payload stored by a
 // SessionStore implementation (never contains the raw session cookie value, L-01).
 type SessionRecord struct {
-	SessionKey string // hex sha256(sessionID) for binding live/playback grants without leaking cookie value
-	Principal  fleetcore.AdminPrincipal
-	CSRFToken  string
-	CSRFDigest [32]byte
-	CreatedAt  time.Time
-	LastSeenAt time.Time
-	ExpiresAt  time.Time
+	SessionKey     string // hex sha256(sessionID) for binding live/playback grants without leaking cookie value
+	Principal      fleetcore.AdminPrincipal
+	LeafCertSHA256 [32]byte // pinned TLS client leaf certificate digest when logged in via mTLS
+	HasLeafCert    bool
+	CSRFToken      string
+	CSRFDigest     [32]byte
+	CreatedAt      time.Time
+	LastSeenAt     time.Time
+	ExpiresAt      time.Time
 }
 
 // SessionStore abstracts bounded server-side browser sessions so Solo uses an
@@ -52,6 +54,7 @@ type SessionRecord struct {
 type SessionStore interface {
 	Create(sessionID string, sess SessionRecord) bool
 	Get(sessionID string) (SessionRecord, bool)
+	HasSessionKey(sessionKey string) bool
 	Delete(sessionID string)
 	PurgeInvalid(isValid func(SessionRecord) bool)
 	Len() int

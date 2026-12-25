@@ -179,8 +179,8 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 	}
 	defer func() { result = errors.Join(result, closeFleet()) }()
 
-	if composableRT.auth != nil || composableRT.reload != nil {
-		stopReload := startLocalAuthReloadWatcher(composableRT.auth, composableRT.reload)
+	if composableRT.auth != nil || composableRT.reload != nil || composableRT.reloadFleetAuth != nil {
+		stopReload := startLocalAuthReloadWatcher(composableRT.auth, composableRT.reload, composableRT.reloadFleetAuth)
 		defer stopReload()
 	}
 

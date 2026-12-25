@@ -13,7 +13,10 @@ TOKEN="${SANDBOX_TOKEN:?set SANDBOX_TOKEN to a bearer token with composable:read
 WS_ID="${WORKSPACE_ID:-ws-ide-demo}"
 CAP="${CAPABILITY:-vscode}" # vscode or jupyter
 
-auth_hdr=(-H "Authorization: Bearer ${TOKEN}")
+CURL_AUTH_CFG="$(mktemp /tmp/sbx-walkthrough-auth.XXXXXX)"
+chmod 600 "${CURL_AUTH_CFG}"
+printf 'header = "Authorization: Bearer %s"\n' "${TOKEN}" > "${CURL_AUTH_CFG}"
+auth_hdr=(-K "${CURL_AUTH_CFG}")
 COOKIE_JAR="$(mktemp /tmp/sbx-walkthrough-cookies.XXXXXX)"
 chmod 600 "${COOKIE_JAR}"
 
@@ -39,7 +42,7 @@ cleanup() {
     curl -fsS -X DELETE "${auth_hdr[@]}" -H "If-Match: \"${WS_GEN}\"" \
       "${BASE_URL}/composable/workspaces/${WS_ID}" >/dev/null 2>&1 || true
   fi
-  rm -f "${COOKIE_JAR}"
+  rm -f "${COOKIE_JAR}" "${CURL_AUTH_CFG}"
   exit "${rc}"
 }
 trap cleanup EXIT

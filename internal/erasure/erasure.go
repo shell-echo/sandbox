@@ -224,6 +224,15 @@ func OpenCoordinator(ctx context.Context, cfg Config) (*Coordinator, error) {
 		if _, ok := cfg.Compute.(GenerationFencedComputeTerminator); !ok {
 			return nil, fmt.Errorf("%w: compute terminator must implement GenerationFencedComputeTerminator", ErrInvalidConfig)
 		}
+		if _, ok := cfg.Volumes.(GenerationFencedVolumePurger); !ok {
+			return nil, fmt.Errorf("%w: volume purger must implement GenerationFencedVolumePurger", ErrInvalidConfig)
+		}
+		if _, ok := cfg.Snaps.(GenerationFencedSnapshotPurger); !ok {
+			return nil, fmt.Errorf("%w: snapshot purger must implement GenerationFencedSnapshotPurger", ErrInvalidConfig)
+		}
+		if _, ok := cfg.Verifier.(GenerationFencedOrphanVerifier); !ok {
+			return nil, fmt.Errorf("%w: orphan verifier must implement GenerationFencedOrphanVerifier", ErrInvalidConfig)
+		}
 	}
 	clk := cfg.Clock
 	if clk == nil {
@@ -261,13 +270,21 @@ func OpenCoordinator(ctx context.Context, cfg Config) (*Coordinator, error) {
 		dirty := false
 		for _, r := range c.records {
 			if r.State == StateErased && r.Receipt != nil {
+				if err := ValidateReceiptForRecord(*r, *r.Receipt); err != nil {
+					return nil, fmt.Errorf("%w: erasure state receipt binding mismatch for %s: %v",
+						ErrStoreCorrupted, r.StoragePrefix, err)
+				}
 				stored, found := lookup.GetReceipt(r.Receipt.ReceiptID)
-				if !found || stored.DigestSHA256 != r.Receipt.DigestSHA256 {
+				if !found || stored.DigestSHA256 != r.Receipt.DigestSHA256 || ValidateReceiptForRecord(*r, stored) != nil {
 					return nil, fmt.Errorf("%w: erasure state claims ERASED for %s but matching receipt %s is missing from ledger",
 						ErrStoreCorrupted, r.StoragePrefix, r.Receipt.ReceiptID)
 				}
 			} else if r.State != StateErased && r.PendingReceipt != nil {
-				if stored, found := lookup.GetReceipt(r.PendingReceipt.ReceiptID); found && stored.DigestSHA256 == r.PendingReceipt.DigestSHA256 {
+				if err := ValidateReceiptForRecord(*r, *r.PendingReceipt); err != nil {
+					return nil, fmt.Errorf("%w: erasure pending receipt binding mismatch for %s: %v",
+						ErrStoreCorrupted, r.StoragePrefix, err)
+				}
+				if stored, found := lookup.GetReceipt(r.PendingReceipt.ReceiptID); found && stored.DigestSHA256 == r.PendingReceipt.DigestSHA256 && ValidateReceiptForRecord(*r, stored) == nil {
 					// Crash occurred after receipt append and before terminal state save; complete sealing deterministically!
 					rcptCopy := stored
 					r.State = StateErased
@@ -320,10 +337,10 @@ func (c *Coordinator) Erase(ctx context.Context, target Target) (Receipt, error)
 			return Receipt{}, fmt.Errorf("persist initial erasure state: %w", err)
 		}
 	} else {
-		// H3: Persisted Target security requirements (KMSKeyID) are immutable across retries!
-		if strings.TrimSpace(rec.Target.KMSKeyID) != "" && strings.TrimSpace(target.KMSKeyID) != strings.TrimSpace(rec.Target.KMSKeyID) {
+		// H3: Persisted Target security requirements (KMSKeyID) are strictly immutable across retries in both directions!
+		if strings.TrimSpace(target.KMSKeyID) != strings.TrimSpace(rec.Target.KMSKeyID) {
 			c.mu.Unlock()
-			return Receipt{}, fmt.Errorf("%w: cannot omit or alter persisted kms_key_id on retry", ErrInvalidTarget)
+			return Receipt{}, fmt.Errorf("%w: cannot alter persisted kms_key_id on retry", ErrInvalidTarget)
 		}
 		if strings.TrimSpace(rec.Target.KMSKeyID) != "" && c.kms == nil {
 			c.mu.Unlock()

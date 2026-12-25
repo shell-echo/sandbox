@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -90,12 +91,25 @@ type server struct {
 	inflight   map[string]*inflightCancel
 }
 
+func isLoopbackHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
 func newServer(baseURL, token string, client *http.Client) (*server, error) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	parsed, err := url.Parse(baseURL)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" ||
 		parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return nil, errors.New("invalid SANDBOX_URL: must be an http(s) origin without credentials, query, or fragment")
+	}
+	trimmedToken := strings.TrimSpace(token)
+	if trimmedToken != "" && parsed.Scheme == "http" && !isLoopbackHost(parsed.Hostname()) && os.Getenv("SANDBOX_ALLOW_INSECURE_HTTP") != "1" {
+		return nil, errors.New("refusing to send SANDBOX_TOKEN over non-loopback plaintext http:// (use https:// or set SANDBOX_ALLOW_INSECURE_HTTP=1)")
 	}
 	if client == nil {
 		client = &http.Client{}
@@ -108,7 +122,7 @@ func newServer(baseURL, token string, client *http.Client) (*server, error) {
 			return http.ErrUseLastResponse
 		}
 	}
-	maxOut := 0
+	maxOut := defaultMaxMCPOutputBytes
 	if rawMax := strings.TrimSpace(os.Getenv("SANDBOX_MCP_MAX_OUTPUT_BYTES")); rawMax != "" {
 		if parsedMax, pErr := strconv.Atoi(rawMax); pErr == nil && parsedMax > 0 {
 			maxOut = min(parsedMax, hardMaxMCPOutputBytes)
@@ -116,7 +130,7 @@ func newServer(baseURL, token string, client *http.Client) (*server, error) {
 	}
 	return &server{
 		baseURL:        baseURL,
-		token:          strings.TrimSpace(token),
+		token:          trimmedToken,
 		client:         client,
 		maxOutputBytes: maxOut,
 		inflight:       make(map[string]*inflightCancel),
@@ -339,7 +353,15 @@ func (s *server) callBackend(ctx context.Context, method, path string, body []by
 	return s.callBackendWithTimeout(ctx, defaultBackendTimeout, method, path, body)
 }
 
+func (s *server) callBackendWithHeaders(ctx context.Context, method, path string, body []byte, extraHeaders map[string]string) (int, string, error) {
+	return s.callBackendWithTimeoutAndHeaders(ctx, defaultBackendTimeout, method, path, body, extraHeaders)
+}
+
 func (s *server) callBackendWithTimeout(ctx context.Context, timeout time.Duration, method, path string, body []byte) (int, string, error) {
+	return s.callBackendWithTimeoutAndHeaders(ctx, timeout, method, path, body, nil)
+}
+
+func (s *server) callBackendWithTimeoutAndHeaders(ctx context.Context, timeout time.Duration, method, path string, body []byte, extraHeaders map[string]string) (int, string, error) {
 	if timeout <= 0 {
 		timeout = defaultBackendTimeout
 	}
@@ -352,6 +374,9 @@ func (s *server) callBackendWithTimeout(ctx context.Context, timeout time.Durati
 	req, err := http.NewRequestWithContext(reqCtx, method, s.baseURL+path, r)
 	if err != nil {
 		return 0, "", err
+	}
+	for k, v := range extraHeaders {
+		req.Header.Set(k, v)
 	}
 	if len(body) > 0 {
 		req.Header.Set("Content-Type", "application/json")
@@ -561,8 +586,9 @@ func (s *server) composableTools(enabledCaps []string) []toolDefinition {
 				"type":     "object",
 				"required": []string{"workspace_id", "capability"},
 				"properties": map[string]any{
-					"workspace_id": map[string]any{"type": "string"},
-					"capability":   capItemSchema,
+					"workspace_id":        map[string]any{"type": "string"},
+					"capability":          capItemSchema,
+					"expected_generation": map[string]any{"type": "integer", "minimum": 1, "description": "Optional optimistic concurrency workspace generation sent via If-Match"},
 				},
 				"additionalProperties": false,
 			},
@@ -1107,8 +1133,9 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			return "composable capabilities are unavailable or unauthorized", true
 		}
 		var a struct {
-			WorkspaceID string `json:"workspace_id"`
-			Capability  string `json:"capability"`
+			WorkspaceID        string          `json:"workspace_id"`
+			Capability         string          `json:"capability"`
+			ExpectedGeneration json.RawMessage `json:"expected_generation,omitempty"`
 		}
 		if err := decodeStrictArgs(rawArgs, &a); err != nil {
 			return fmt.Sprintf("invalid arguments: %v", err), true
@@ -1124,7 +1151,18 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		if !containsString(enabledCaps, capID) {
 			return fmt.Sprintf("capability %q is not enabled or authorized", capID), true
 		}
-		status, body, err = s.callBackend(ctx, http.MethodDelete, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/slots/"+url.PathEscape(capID), nil)
+		var hdrs map[string]string
+		if rawGen := bytes.TrimSpace(a.ExpectedGeneration); len(rawGen) > 0 {
+			if bytes.Equal(rawGen, []byte("null")) {
+				return "invalid expected_generation: must be an integer >= 1", true
+			}
+			var gen uint64
+			if err := json.Unmarshal(rawGen, &gen); err != nil || gen < 1 {
+				return "invalid expected_generation: must be an integer >= 1", true
+			}
+			hdrs = map[string]string{"If-Match": fmt.Sprintf("\"%d\"", gen)}
+		}
+		status, body, err = s.callBackendWithHeaders(ctx, http.MethodDelete, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/slots/"+url.PathEscape(capID), nil, hdrs)
 	case "sandbox_snapshot_create":
 		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
 			return "composable capabilities are unavailable or unauthorized", true
@@ -1592,6 +1630,10 @@ func (s *server) serveStdio(ctx context.Context, in io.Reader, out io.Writer) er
 
 	type workItem struct {
 		req      rpcRequest
+		reqCtx   context.Context
+		cancel   context.CancelFunc
+		key      string
+		entry    *inflightCancel
 		parseErr bool
 	}
 	workCh := make(chan workItem, 64)
@@ -1618,7 +1660,17 @@ func (s *server) serveStdio(ctx context.Context, in io.Reader, out io.Writer) er
 				}
 				continue
 			}
-			workCh <- workItem{req: req}
+			// M-17b: Register cancellation context BEFORE enqueueing into workCh so
+			// notifications/cancelled cancels even queued requests immediately.
+			reqCtx, cancel := context.WithCancel(ctx)
+			key := normalizeRPCID(req.ID)
+			entry := &inflightCancel{cancel: cancel}
+			if key != "" {
+				s.inflightMu.Lock()
+				s.inflight[key] = entry
+				s.inflightMu.Unlock()
+			}
+			workCh <- workItem{req: req, reqCtx: reqCtx, cancel: cancel, key: key, entry: entry}
 		}
 		scanErrCh <- scanner.Err()
 	}()
@@ -1629,23 +1681,18 @@ func (s *server) serveStdio(ctx context.Context, in io.Reader, out io.Writer) er
 			_ = enc.Encode(rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: -32700, Message: "parse error"}})
 			continue
 		}
-		reqCtx, cancel := context.WithCancel(ctx)
-		key := normalizeRPCID(item.req.ID)
-		entry := &inflightCancel{cancel: cancel}
-		if key != "" {
-			s.inflightMu.Lock()
-			s.inflight[key] = entry
-			s.inflightMu.Unlock()
+		var resp *rpcResponse
+		if item.reqCtx.Err() == nil {
+			resp = s.handleRequest(item.reqCtx, item.req)
 		}
-		resp := s.handleRequest(reqCtx, item.req)
-		if key != "" {
+		if item.key != "" {
 			s.inflightMu.Lock()
-			if s.inflight[key] == entry {
-				delete(s.inflight, key)
+			if s.inflight[item.key] == item.entry {
+				delete(s.inflight, item.key)
 			}
 			s.inflightMu.Unlock()
 		}
-		cancel()
+		item.cancel()
 		if resp != nil {
 			if err := enc.Encode(resp); err != nil {
 				return err

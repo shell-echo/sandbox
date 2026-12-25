@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	fleetcore "github.com/shell-echo/sandbox/internal/fleet"
@@ -63,6 +64,21 @@ type playbackGrant struct {
 	ticketID      string
 	expiresAt     time.Time
 	streamAudited bool
+	ctx           context.Context
+	cancel        context.CancelFunc
+	timer         *time.Timer
+}
+
+func (g *playbackGrant) revoke() {
+	if g == nil {
+		return
+	}
+	if g.timer != nil {
+		g.timer.Stop()
+	}
+	if g.cancel != nil {
+		g.cancel()
+	}
 }
 
 // CapabilityOptions controls which independently opt-in Phase 2 Fleet
@@ -139,6 +155,10 @@ type Server struct {
 
 	playbackMu     sync.Mutex
 	playbackGrants map[playbackGrantKey]*playbackGrant
+
+	lifecycleMu sync.Mutex
+	closing     atomic.Bool
+	sensitiveWG sync.WaitGroup
 
 	mu         sync.Mutex
 	httpServer *http.Server
@@ -483,7 +503,8 @@ func (s *Server) Startup(ctx context.Context) error {
 }
 
 // revokeSessionBoundResources immediately terminates all Live sessions,
-// ControlLeases, and Playback grants tied to a revoked/expired Fleet session (H3, H4).
+// ControlLeases, and Playback grants (including in-flight Range streams) tied
+// to a revoked/expired Fleet session (H3, H4, H-17).
 func (s *Server) revokeSessionBoundResources(sessionKey string) {
 	if s == nil || sessionKey == "" {
 		return
@@ -491,42 +512,118 @@ func (s *Server) revokeSessionBoundResources(sessionKey string) {
 	if s.live != nil {
 		s.live.RevokeFleetSession(sessionKey)
 	}
+	var canceled []*playbackGrant
 	s.playbackMu.Lock()
-	for k := range s.playbackGrants {
+	for k, g := range s.playbackGrants {
 		if k.sessionKey == sessionKey {
+			canceled = append(canceled, g)
 			delete(s.playbackGrants, k)
 		}
 	}
 	s.playbackMu.Unlock()
+	for _, g := range canceled {
+		g.revoke()
+	}
 }
 
-// Shutdown gracefully drains the Fleet HTTP server, unregisters reload hooks,
-// terminates all tracked Live sessions and Playback grants, and closes any
-// unused pre-bound listener (H3).
+func (s *Server) tryBeginSensitive() bool {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	if s.closing.Load() {
+		return false
+	}
+	s.sensitiveWG.Add(1)
+	return true
+}
+
+func (s *Server) isSessionKeyActive(sessionKey string) bool {
+	if s == nil || s.sessions == nil || sessionKey == "" || s.closing.Load() {
+		return false
+	}
+	return s.sessions.HasSessionKey(sessionKey)
+}
+
+func (s *Server) revokeAllActiveStreams() {
+	if s.live != nil {
+		s.live.RevokeAllSessions()
+	}
+	var canceled []*playbackGrant
+	s.playbackMu.Lock()
+	for _, g := range s.playbackGrants {
+		canceled = append(canceled, g)
+	}
+	s.playbackGrants = make(map[playbackGrantKey]*playbackGrant)
+	s.playbackMu.Unlock()
+	for _, g := range canceled {
+		g.revoke()
+	}
+}
+
+// Shutdown sets the closing barrier to reject new sensitive operations,
+// terminates active Live/Playback streams, drains the HTTP server, waits for
+// in-flight sensitive handlers to finish their final audit writes, runs a final
+// sweep for any resource minted right before the barrier, stops the session
+// expiry timer, and unregisters reload hooks (H3, M-09).
 func (s *Server) Shutdown(ctx context.Context) error {
 	if s == nil {
 		return nil
 	}
+	s.lifecycleMu.Lock()
+	s.closing.Store(true)
+	s.lifecycleMu.Unlock()
+
 	if s.unregReload != nil {
 		s.unregReload()
 	}
-	if s.live != nil {
-		s.live.RevokeAllSessions()
-	}
-	s.playbackMu.Lock()
-	s.playbackGrants = make(map[playbackGrantKey]*playbackGrant)
-	s.playbackMu.Unlock()
+	s.revokeAllActiveStreams()
+
 	s.mu.Lock()
 	srv := s.httpServer
 	ln := s.listener
 	s.mu.Unlock()
+	var shutErr error
 	if srv != nil {
-		return srv.Shutdown(ctx)
+		shutErr = srv.Shutdown(ctx)
+	} else if ln != nil {
+		shutErr = ln.Close()
 	}
-	if ln != nil {
-		return ln.Close()
+
+	// Wait for in-flight sensitive handlers to finish writing final audit entries
+	// before callers close the AuditLedger.
+	done := make(chan struct{})
+	go func() {
+		s.sensitiveWG.Wait()
+		close(done)
+	}()
+	if ctx != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			if shutErr == nil {
+				shutErr = ctx.Err()
+			}
+		}
+	} else {
+		<-done
 	}
-	return nil
+
+	// Final sweep cancels any playback grants (late Live sessions already
+	// self-revoke when observing closing==true after IssueLiveSession).
+	var lateGrants []*playbackGrant
+	s.playbackMu.Lock()
+	for _, g := range s.playbackGrants {
+		lateGrants = append(lateGrants, g)
+	}
+	s.playbackGrants = make(map[playbackGrantKey]*playbackGrant)
+	s.playbackMu.Unlock()
+	for _, g := range lateGrants {
+		g.revoke()
+	}
+
+	if closer, ok := s.sessions.(interface{ Close() }); ok {
+		closer.Close()
+	}
+	return shutErr
 }
 
 func (s *Server) observeOutcome(outcome string) {
@@ -555,6 +652,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s == nil || r == nil || s.auth == nil || s.projection == nil || s.sessions == nil {
 		setSecurityHeaders(w.Header(), false)
 		writeJSONError(w, http.StatusServiceUnavailable, "FLEET_UNAVAILABLE", "fleet console is unavailable")
+		return
+	}
+	if s.closing.Load() {
+		setSecurityHeadersForCaps(w.Header(), s.tlsMode || r.TLS != nil, s.caps)
+		writeJSONErrorForMethod(w, r.Method, http.StatusServiceUnavailable, "FLEET_SHUTTING_DOWN", "fleet console is shutting down")
 		return
 	}
 	setSecurityHeadersForCaps(w.Header(), s.tlsMode || r.TLS != nil, s.caps)

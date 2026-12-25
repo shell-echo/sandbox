@@ -460,9 +460,9 @@ func TestMCPServer_ResponseBodyLimitStrictArgsAndNetworkPolicies(t *testing.T) {
 		t.Fatalf("newServer: %v", err)
 	}
 
-	// 1. Exact 4 MiB response succeeds; 4 MiB + 1 fails closed without silent truncation.
-	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_health", json.RawMessage(`{}`)); isErr || len(msg) < maxHTTPBodyBytes {
-		t.Fatalf("exact 4 MiB response should succeed: isErr=%v len=%d", isErr, len(msg))
+	// 1. Exact 4 MiB response succeeds (truncated cleanly to default 64 KiB MCP output budget); 4 MiB + 1 fails closed.
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_health", json.RawMessage(`{}`)); isErr || len(msg) > defaultMaxMCPOutputBytes || !strings.Contains(msg, "truncated") {
+		t.Fatalf("exact 4 MiB response should succeed with bounded truncation: isErr=%v len=%d", isErr, len(msg))
 	}
 	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_list", json.RawMessage(`{}`)); !isErr || !strings.Contains(msg, "exceeded 4 MiB limit") {
 		t.Fatalf("4 MiB + 1 response must fail closed, got isErr=%v msg=%q", isErr, msg)
@@ -498,5 +498,53 @@ func TestMCPServer_ResponseBodyLimitStrictArgsAndNetworkPolicies(t *testing.T) {
 	}
 	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_workspace_create", json.RawMessage(`{"id":"ws-net","capabilities":["coding"],"network_policy_ref":"dev-web"}`)); isErr || !strings.Contains(msg, `"network_policy_ref":"dev-web"`) || !strings.Contains(lastWSCreateBody, `"network_policy_ref":"dev-web"`) {
 		t.Fatalf("sandbox_workspace_create with network_policy_ref failed: isErr=%v msg=%q sent=%q", isErr, msg, lastWSCreateBody)
+	}
+}
+
+func TestMCPSlotDetachRejectsInvalidExpectedGeneration(t *testing.T) {
+	deleteCalled := false
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/composable/capabilities":
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":"coding","adapter":"exec"}]}`))
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/composable/workspaces/"):
+			deleteCalled = true
+			if r.Header.Get("If-Match") != `"3"` {
+				w.WriteHeader(http.StatusPreconditionRequired)
+				return
+			}
+			_, _ = w.Write([]byte(`{"success":true,"data":{"detached":true}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer backend.Close()
+
+	srv, err := newServer(backend.URL, "tok", backend.Client())
+	if err != nil {
+		t.Fatalf("newServer: %v", err)
+	}
+
+	for _, badArgs := range []string{
+		`{"workspace_id":"ws-1","capability":"coding","expected_generation":0}`,
+		`{"workspace_id":"ws-1","capability":"coding","expected_generation":null}`,
+		`{"workspace_id":"ws-1","capability":"coding","expected_generation":-1}`,
+		`{"workspace_id":"ws-1","capability":"coding","expected_generation":"3"}`,
+	} {
+		msg, isErr := srv.dispatchTool(context.Background(), "sandbox_slot_detach", json.RawMessage(badArgs))
+		if !isErr || !strings.Contains(msg, "invalid expected_generation") {
+			t.Fatalf("expected invalid expected_generation error for %s, got isErr=%v msg=%q", badArgs, isErr, msg)
+		}
+		if deleteCalled {
+			t.Fatalf("backend DELETE must NOT be called for invalid args %s", badArgs)
+		}
+	}
+
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_slot_detach", json.RawMessage(`{"workspace_id":"ws-1","capability":"coding","expected_generation":3}`)); isErr {
+		t.Fatalf("valid expected_generation=3 should succeed, got %q", msg)
+	}
+	if !deleteCalled {
+		t.Fatal("expected valid expected_generation=3 to invoke backend DELETE with If-Match")
 	}
 }

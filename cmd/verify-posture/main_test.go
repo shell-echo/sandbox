@@ -31,9 +31,29 @@ func TestVerifyPostureNegativeDriftDetection(t *testing.T) {
 	if ok, _ := verifyTetragonPolicy([]byte(":::invalid-yaml::: [")); ok {
 		t.Fatal("expected malformed Tetragon YAML to fail")
 	}
-	// 3. Missing kprobe in Tetragon must fail.
-	if ok, _ := verifyTetragonPolicy([]byte("apiVersion: cilium.io/v1alpha1\nkind: TracingPolicy\nspec:\n  kprobes:\n    - call: security_file_open\n")); ok {
-		t.Fatal("expected incomplete Tetragon TracingPolicy to fail")
+	// 3. Missing kprobe or cluster-wide TracingPolicy in Tetragon must fail.
+	if ok, _ := verifyTetragonPolicy([]byte("apiVersion: cilium.io/v1alpha1\nkind: TracingPolicy\nspec:\n  kprobes:\n    - call: security_file_open\n    - call: sys_ptrace\n    - call: tcp_connect\n")); ok {
+		t.Fatal("expected cluster-wide Tetragon TracingPolicy to fail")
+	}
+	if ok, _ := verifyTetragonPolicy([]byte("apiVersion: cilium.io/v1alpha1\nkind: TracingPolicyNamespaced\nmetadata:\n  namespace: sandbox-enterprise\nspec:\n  podSelector:\n    matchLabels:\n      sandbox.shell-echo.io/managed: \"true\"\n  kprobes:\n    - call: security_file_open\n")); ok {
+		t.Fatal("expected incomplete Tetragon TracingPolicyNamespaced to fail")
+	}
+	// Multi-document YAML smuggling a cluster-wide TracingPolicy after a valid namespaced policy must fail.
+	if ok, _ := verifyTetragonPolicy([]byte("apiVersion: cilium.io/v1alpha1\nkind: TracingPolicyNamespaced\nmetadata:\n  namespace: sandbox-enterprise\nspec:\n  podSelector:\n    matchLabels:\n      sandbox.shell-echo.io/managed: \"true\"\n  kprobes:\n    - call: security_file_open\n    - call: sys_ptrace\n    - call: tcp_connect\n---\napiVersion: cilium.io/v1alpha1\nkind: TracingPolicy\nspec:\n  kprobes:\n    - call: security_file_open\n")); ok {
+		t.Fatal("expected multi-document Tetragon YAML with trailing cluster-wide TracingPolicy to fail")
+	}
+	// Empty matchLabels, wrong workload label, or wrong namespace must fail closed.
+	if ok, _ := verifyTetragonPolicy([]byte("apiVersion: cilium.io/v1alpha1\nkind: TracingPolicyNamespaced\nmetadata:\n  namespace: sandbox-enterprise\nspec:\n  podSelector:\n    matchLabels: {}\n  kprobes:\n    - call: security_file_open\n    - call: sys_ptrace\n    - call: tcp_connect\n")); ok {
+		t.Fatal("expected empty podSelector.matchLabels to fail")
+	}
+	if ok, _ := verifyTetragonPolicy([]byte("apiVersion: cilium.io/v1alpha1\nkind: TracingPolicyNamespaced\nmetadata:\n  namespace: sandbox-enterprise\nspec:\n  podSelector:\n    matchLabels:\n      app: unrelated\n  kprobes:\n    - call: security_file_open\n    - call: sys_ptrace\n    - call: tcp_connect\n")); ok {
+		t.Fatal("expected podSelector without sandbox.shell-echo.io/managed=true to fail")
+	}
+	if ok, _ := verifyTetragonPolicy([]byte("apiVersion: cilium.io/v1alpha1\nkind: TracingPolicyNamespaced\nmetadata:\n  namespace: default\nspec:\n  podSelector:\n    matchLabels:\n      sandbox.shell-echo.io/managed: \"true\"\n  kprobes:\n    - call: security_file_open\n    - call: sys_ptrace\n    - call: tcp_connect\n")); ok {
+		t.Fatal("expected wrong namespace to fail")
+	}
+	if ok, _ := verifyTetragonPolicy([]byte("apiVersion: cilium.io/v1alpha1\nkind: TracingPolicyNamespaced\nmetadata:\n  namespace: \" sandbox-enterprise \"\nspec:\n  podSelector:\n    matchLabels:\n      sandbox.shell-echo.io/managed: \"true\"\n  kprobes:\n    - call: security_file_open\n    - call: sys_ptrace\n    - call: tcp_connect\n")); ok {
+		t.Fatal("expected padded namespace with whitespace to fail")
 	}
 	// 4. Nested invalid plugin manifest under examples/plugins must fail closed.
 	tmpRoot := t.TempDir()

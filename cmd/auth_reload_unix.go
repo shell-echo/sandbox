@@ -7,23 +7,27 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/shell-echo/sandbox/server/api/middleware"
 )
 
-func startLocalAuthReloadWatcher(auth *middleware.LocalAuthenticator, reloadCapabilities func(context.Context) error) func() {
-	if auth == nil && reloadCapabilities == nil {
+func startLocalAuthReloadWatcher(auth *middleware.LocalAuthenticator, reloadCapabilities func(context.Context) error, reloadFleetAuth func() error) func() {
+	if auth == nil && reloadCapabilities == nil && reloadFleetAuth == nil {
 		return func() {}
 	}
+	watchCtx, cancelWatch := context.WithCancel(context.Background())
 	sigCh := make(chan os.Signal, 1)
-	stopCh := make(chan struct{})
 	signal.Notify(sigCh, syscall.SIGHUP)
+	var wg sync.WaitGroup
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		for {
 			select {
-			case <-stopCh:
+			case <-watchCtx.Done():
 				return
 			case <-sigCh:
 				if auth != nil {
@@ -33,8 +37,15 @@ func startLocalAuthReloadWatcher(auth *middleware.LocalAuthenticator, reloadCapa
 						slog.Info("local api auth credentials reloaded")
 					}
 				}
+				if reloadFleetAuth != nil {
+					if err := reloadFleetAuth(); err != nil {
+						slog.Warn("solo fleet auth reload failed; keeping previous credentials")
+					} else {
+						slog.Info("solo fleet auth credentials reloaded")
+					}
+				}
 				if reloadCapabilities != nil {
-					rCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					rCtx, cancel := context.WithTimeout(watchCtx, 10*time.Second)
 					err := reloadCapabilities(rCtx)
 					cancel()
 					if err != nil {
@@ -46,8 +57,12 @@ func startLocalAuthReloadWatcher(auth *middleware.LocalAuthenticator, reloadCapa
 			}
 		}
 	}()
+	var stopOnce sync.Once
 	return func() {
-		signal.Stop(sigCh)
-		close(stopCh)
+		stopOnce.Do(func() {
+			signal.Stop(sigCh)
+			cancelWatch()
+			wg.Wait()
+		})
 	}
 }

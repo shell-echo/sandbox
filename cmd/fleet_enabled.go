@@ -213,7 +213,23 @@ func newFleetServer(
 			}
 			return nil
 		})
-		cleanupFns = append(cleanupFns, func() { composableRT.auth.SetReloadValidator(nil) })
+		adminAuth.SetReloadValidator(func(candidateHashes [][32]byte) error {
+			localHashes := composableRT.auth.TokenHashes()
+			localSet := make(map[[32]byte]struct{}, len(localHashes))
+			for _, h := range localHashes {
+				localSet[h] = struct{}{}
+			}
+			for _, h := range candidateHashes {
+				if _, dup := localSet[h]; dup {
+					return errors.New("fleet admin auth reload rejected: token_sha256 collides with active local api_auth credentials")
+				}
+			}
+			return nil
+		})
+		cleanupFns = append(cleanupFns, func() {
+			composableRT.auth.SetReloadValidator(nil)
+			adminAuth.SetReloadValidator(nil)
+		})
 	}
 
 	redactor, err := fleet.NewRedactor(nil)
@@ -351,10 +367,13 @@ func newFleetServer(
 	}
 
 	committed = true
+	composableRT.reloadFleetAuth = adminAuth.Reload
 	closeFn := func() error {
+		composableRT.reloadFleetAuth = nil
 		if composableRT.auth != nil {
 			composableRT.auth.SetReloadValidator(nil)
 		}
+		adminAuth.SetReloadValidator(nil)
 		mgr.SetStateChangeObserver(nil)
 		proj.Close()
 		if auditLog != nil {

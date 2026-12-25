@@ -427,24 +427,53 @@ PY
     </div>
   </div>
 </div>
+<script id="briefing-data" type="application/json">__DATA_JSON__</script>
 <script>
-const DATA = __DATA_JSON__;
+const DATA = JSON.parse(document.getElementById('briefing-data').textContent || '{}');
 let sortBy = 'views';
 
-document.getElementById('hdr-title').textContent = `公网调研简报 · ${DATA.query}`;
-document.getElementById('hdr-time').textContent = `Collected ${DATA.collected_at}`;
-document.getElementById('k-vids').textContent = String(DATA.video_count);
-document.getElementById('k-ch').textContent = String(DATA.unique_channels);
-document.getElementById('k-views').textContent = DATA.total_parsed_views.toLocaleString();
-document.getElementById('k-gh').textContent = String(DATA.github_repos.length);
+function safeHttpsUrl(raw) {
+  try {
+    const u = new URL(String(raw || ''));
+    return (u.protocol === 'https:' || u.protocol === 'http:') ? u.toString() : '#';
+  } catch {
+    return '#';
+  }
+}
 
-document.getElementById('g-list').innerHTML = DATA.github_repos.map(r => `
-  <div class="repo">
-    <a class="rname" href="${r.url}" target="_blank">${r.full_name}</a>
-    <div class="rdesc">${r.description || 'No description'}</div>
-    <div class="rtags"><span class="rtag">★ ${Number(r.stars || 0).toLocaleString()}</span><span class="rtag">${r.language}</span></div>
-  </div>
-`).join('');
+document.getElementById('hdr-title').textContent = `公网调研简报 · ${DATA.query || ''}`;
+document.getElementById('hdr-time').textContent = `Collected ${DATA.collected_at || ''}`;
+document.getElementById('k-vids').textContent = String(DATA.video_count || 0);
+document.getElementById('k-ch').textContent = String(DATA.unique_channels || 0);
+document.getElementById('k-views').textContent = Number(DATA.total_parsed_views || 0).toLocaleString();
+document.getElementById('k-gh').textContent = String((DATA.github_repos || []).length);
+
+const gList = document.getElementById('g-list');
+gList.replaceChildren();
+for (const r of (DATA.github_repos || [])) {
+  const repo = document.createElement('div');
+  repo.className = 'repo';
+  const a = document.createElement('a');
+  a.className = 'rname';
+  a.href = safeHttpsUrl(r.url);
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  a.textContent = String(r.full_name || '');
+  const desc = document.createElement('div');
+  desc.className = 'rdesc';
+  desc.textContent = String(r.description || 'No description');
+  const tags = document.createElement('div');
+  tags.className = 'rtags';
+  const starTag = document.createElement('span');
+  starTag.className = 'rtag';
+  starTag.textContent = `★ ${Number(r.stars || 0).toLocaleString()}`;
+  const langTag = document.createElement('span');
+  langTag.className = 'rtag';
+  langTag.textContent = String(r.language || '');
+  tags.append(starTag, langTag);
+  repo.append(a, desc, tags);
+  gList.appendChild(repo);
+}
 
 function setSort(mode) {
   sortBy = mode;
@@ -455,19 +484,44 @@ function setSort(mode) {
 
 function render() {
   const kw = (document.getElementById('q').value || '').trim().toLowerCase();
-  let rows = DATA.videos.filter(v => !kw || (v.title + ' ' + v.channel + ' ' + v.snippet).toLowerCase().includes(kw));
+  let rows = (DATA.videos || []).filter(v => !kw || (String(v.title || '') + ' ' + String(v.channel || '') + ' ' + String(v.snippet || '')).toLowerCase().includes(kw));
   if (sortBy === 'views') rows = [...rows].sort((a, b) => (b.views_num || 0) - (a.views_num || 0));
   document.getElementById('v-count').textContent = `${rows.length} videos`;
-  document.getElementById('v-list').innerHTML = rows.map(v => `
-    <div class="vid">
-      <a href="${v.url}" target="_blank"><img class="thumb" src="${v.thumbnail}" alt="" /></a>
-      <div>
-        <a class="vtitle" href="${v.url}" target="_blank">${v.title}</a>
-        <div class="vmeta">${v.channel} · ${v.views_text || '-'} ${v.published_text ? '· ' + v.published_text : ''} ${v.duration ? '· ' + v.duration : ''}</div>
-        ${v.snippet ? `<div class="vsnip">${v.snippet.slice(0, 120)}</div>` : ''}
-      </div>
-    </div>
-  `).join('');
+  const vList = document.getElementById('v-list');
+  vList.replaceChildren();
+  for (const v of rows) {
+    const row = document.createElement('div');
+    row.className = 'vid';
+    const thumbLink = document.createElement('a');
+    thumbLink.href = safeHttpsUrl(v.url);
+    thumbLink.target = '_blank';
+    thumbLink.rel = 'noopener noreferrer';
+    const img = document.createElement('img');
+    img.className = 'thumb';
+    img.src = safeHttpsUrl(v.thumbnail);
+    img.alt = '';
+    thumbLink.appendChild(img);
+
+    const body = document.createElement('div');
+    const titleLink = document.createElement('a');
+    titleLink.className = 'vtitle';
+    titleLink.href = safeHttpsUrl(v.url);
+    titleLink.target = '_blank';
+    titleLink.rel = 'noopener noreferrer';
+    titleLink.textContent = String(v.title || '');
+    const meta = document.createElement('div');
+    meta.className = 'vmeta';
+    meta.textContent = `${v.channel || ''} · ${v.views_text || '-'}${v.published_text ? ' · ' + v.published_text : ''}${v.duration ? ' · ' + v.duration : ''}`;
+    body.append(titleLink, meta);
+    if (v.snippet) {
+      const snip = document.createElement('div');
+      snip.className = 'vsnip';
+      snip.textContent = String(v.snippet).slice(0, 120);
+      body.appendChild(snip);
+    }
+    row.append(thumbLink, body);
+    vList.appendChild(row);
+  }
 }
 render();
 </script>
@@ -483,7 +537,13 @@ with open("/mnt/user-data/outputs/research_dataset.json", encoding="utf-8") as f
 with open("/mnt/user-data/workspace/youtube_briefing_template.html", encoding="utf-8") as fh:
     tpl = fh.read()
 
-html = tpl.replace("__DATA_JSON__", json.dumps(d, ensure_ascii=False))
+safe_json = (
+    json.dumps(d, ensure_ascii=False)
+    .replace("&", "\\u0026")
+    .replace("<", "\\u003c")
+    .replace(">", "\\u003e")
+)
+html = tpl.replace("__DATA_JSON__", safe_json)
 with open("/mnt/user-data/outputs/youtube_research_briefing.html", "w", encoding="utf-8") as fh:
     fh.write(html)
 

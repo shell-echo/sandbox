@@ -709,16 +709,105 @@ func (l *Ledger) CommitContext(ctx context.Context, reservationID string) error 
 	now := l.clock().UTC()
 	prevRes := l.cloneReservationsLocked()
 	prevRev := l.revision
-	l.reapExpiredLocked(now)
+	reaped := l.reapExpiredLocked(now)
 	rec, ok := l.reservations[reservationID]
 	if !ok || rec.State == StateReleased {
 		l.restoreReservationsLocked(prevRes, prevRev)
 		return ErrReservationMissing
 	}
 	if rec.State == StateCommitted {
+		if reaped > 0 {
+			l.pruneReleasedLocked()
+			if err := l.persistLocked(ctx, now); err != nil {
+				l.restoreReservationsLocked(prevRes, prevRev)
+				return err
+			}
+		}
 		return nil
 	}
 	rec.State = StateCommitted
+	l.pruneReleasedLocked()
+	if err := l.persistLocked(ctx, now); err != nil {
+		l.restoreReservationsLocked(prevRes, prevRev)
+		return err
+	}
+	return nil
+}
+
+// AdoptCommittedContext unconditionally records or promotes a live physical
+// allocation as StateCommitted — even if its original reservation TTL expired
+// or committing exceeds soft ceilings — so surviving workloads never escape
+// four-tier capacity accounting when compensation fails.
+func (l *Ledger) AdoptCommittedContext(ctx context.Context, req ReserveRequest) error {
+	if req.ReservationID == "" {
+		return fmt.Errorf("%w: reservation_id is required", ErrInvalidQuota)
+	}
+	if req.TenantID == "" || req.PrincipalID == "" || req.WorkspaceID == "" {
+		return fmt.Errorf("%w: tenant_id, principal_id, and workspace_id are required", ErrInvalidQuota)
+	}
+	if err := req.Delta.validate(); err != nil {
+		return err
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.clock().UTC()
+	prevRes := l.cloneReservationsLocked()
+	prevRev := l.revision
+	reaped := l.reapExpiredLocked(now)
+
+	rec, exists := l.reservations[req.ReservationID]
+	if exists && rec.State == StateCommitted {
+		if reaped > 0 {
+			l.pruneReleasedLocked()
+			if err := l.persistLocked(ctx, now); err != nil {
+				l.restoreReservationsLocked(prevRes, prevRev)
+				return err
+			}
+		}
+		return nil
+	}
+	if exists && rec.State == StateReserved {
+		rec.State = StateCommitted
+	} else {
+		pKey := principalKey(req.TenantID, req.PrincipalID)
+		wKey := workspaceKey(req.TenantID, req.WorkspaceID)
+		nextCluster, err := l.clusterUsage.addChecked(req.Delta)
+		if err != nil {
+			l.restoreReservationsLocked(prevRes, prevRev)
+			return err
+		}
+		nextTenant, err := l.tenantUsage[req.TenantID].addChecked(req.Delta)
+		if err != nil {
+			l.restoreReservationsLocked(prevRes, prevRev)
+			return err
+		}
+		nextPrincipal, err := l.principalUsage[pKey].addChecked(req.Delta)
+		if err != nil {
+			l.restoreReservationsLocked(prevRes, prevRev)
+			return err
+		}
+		nextWorkspace, err := l.workspaceUsage[wKey].addChecked(req.Delta)
+		if err != nil {
+			l.restoreReservationsLocked(prevRes, prevRev)
+			return err
+		}
+		l.reservations[req.ReservationID] = &Reservation{
+			ReservationID: req.ReservationID,
+			TenantID:      req.TenantID,
+			PrincipalID:   req.PrincipalID,
+			WorkspaceID:   req.WorkspaceID,
+			Delta:         req.Delta,
+			State:         StateCommitted,
+			CreatedAt:     now,
+			ExpiresAt:     now.Add(l.reservationTTL),
+		}
+		l.clusterUsage = nextCluster
+		l.tenantUsage[req.TenantID] = nextTenant
+		l.principalUsage[pKey] = nextPrincipal
+		l.workspaceUsage[wKey] = nextWorkspace
+	}
+
 	l.pruneReleasedLocked()
 	if err := l.persistLocked(ctx, now); err != nil {
 		l.restoreReservationsLocked(prevRes, prevRev)

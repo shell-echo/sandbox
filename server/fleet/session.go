@@ -29,12 +29,14 @@ const (
 )
 
 type memorySessionStore struct {
-	mu      sync.Mutex
-	records map[[32]byte]SessionRecord
-	maximum int
-	idleTTL time.Duration
-	clock   func() time.Time
-	onEvict func(sessionKey string)
+	mu        sync.Mutex
+	records   map[[32]byte]SessionRecord
+	maximum   int
+	idleTTL   time.Duration
+	clock     func() time.Time
+	onEvict   func(sessionKey string)
+	nextTimer *time.Timer
+	closed    bool
 }
 
 func newMemorySessionStore(maximum int, idleTTL time.Duration, clock func() time.Time, onEvict func(sessionKey string)) *memorySessionStore {
@@ -55,7 +57,8 @@ func sessionKeyHex(sessionID string) string {
 func (s *memorySessionStore) Create(sessionID string, sess SessionRecord) bool {
 	s.mu.Lock()
 	evicted := s.purgeExpiredLocked()
-	if len(s.records) >= s.maximum {
+	if s.closed || len(s.records) >= s.maximum {
+		s.scheduleNextExpiryLocked()
 		s.mu.Unlock()
 		s.notifyEvicted(evicted)
 		return false
@@ -65,6 +68,7 @@ func (s *memorySessionStore) Create(sessionID string, sess SessionRecord) bool {
 		sess.SessionKey = hex.EncodeToString(sum[:])
 	}
 	s.records[sum] = sess
+	s.scheduleNextExpiryLocked()
 	s.mu.Unlock()
 	s.notifyEvicted(evicted)
 	return true
@@ -86,6 +90,7 @@ func (s *memorySessionStore) Get(sessionID string) (SessionRecord, bool) {
 		if evictedKey == "" {
 			evictedKey = hex.EncodeToString(key[:])
 		}
+		s.scheduleNextExpiryLocked()
 		s.mu.Unlock()
 		s.notifyEvicted([]string{evictedKey})
 		return SessionRecord{}, false
@@ -95,6 +100,7 @@ func (s *memorySessionStore) Get(sessionID string) (SessionRecord, bool) {
 		sess.SessionKey = hex.EncodeToString(key[:])
 	}
 	s.records[key] = sess
+	s.scheduleNextExpiryLocked()
 	s.mu.Unlock()
 	return sess, true
 }
@@ -108,10 +114,62 @@ func (s *memorySessionStore) Delete(sessionID string) {
 	if evictedKey == "" {
 		evictedKey = hex.EncodeToString(key[:])
 	}
+	s.scheduleNextExpiryLocked()
 	s.mu.Unlock()
 	if existed {
 		s.notifyEvicted([]string{evictedKey})
 	}
+}
+
+func (s *memorySessionStore) HasSessionKey(sessionKey string) bool {
+	if sessionKey == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.clock().UTC()
+	for _, sess := range s.records {
+		if sess.SessionKey == sessionKey {
+			return now.Before(sess.ExpiresAt) && now.Sub(sess.LastSeenAt) < s.idleTTL
+		}
+	}
+	return false
+}
+
+func (s *memorySessionStore) Close() {
+	s.mu.Lock()
+	s.closed = true
+	if s.nextTimer != nil {
+		s.nextTimer.Stop()
+		s.nextTimer = nil
+	}
+	s.mu.Unlock()
+}
+
+func (s *memorySessionStore) scheduleNextExpiryLocked() {
+	if s.nextTimer != nil {
+		s.nextTimer.Stop()
+		s.nextTimer = nil
+	}
+	if s.closed || len(s.records) == 0 {
+		return
+	}
+	var earliest time.Time
+	for _, sess := range s.records {
+		exp := sess.ExpiresAt
+		idleExp := sess.LastSeenAt.Add(s.idleTTL)
+		if idleExp.Before(exp) {
+			exp = idleExp
+		}
+		if earliest.IsZero() || exp.Before(earliest) {
+			earliest = exp
+		}
+	}
+	wait := earliest.Sub(s.clock().UTC())
+	if wait < 10*time.Millisecond {
+		wait = 10 * time.Millisecond
+	}
+	s.nextTimer = time.AfterFunc(wait, s.PurgeExpired)
 }
 
 func (s *memorySessionStore) Len() int {
@@ -136,6 +194,14 @@ func (s *memorySessionStore) purgeExpiredLocked() []string {
 	return evicted
 }
 
+func (s *memorySessionStore) PurgeExpired() {
+	s.mu.Lock()
+	evicted := s.purgeExpiredLocked()
+	s.scheduleNextExpiryLocked()
+	s.mu.Unlock()
+	s.notifyEvicted(evicted)
+}
+
 func (s *memorySessionStore) PurgeInvalid(isValid func(SessionRecord) bool) {
 	s.mu.Lock()
 	evicted := s.purgeExpiredLocked()
@@ -149,6 +215,7 @@ func (s *memorySessionStore) PurgeInvalid(isValid func(SessionRecord) bool) {
 			evicted = append(evicted, ek)
 		}
 	}
+	s.scheduleNextExpiryLocked()
 	s.mu.Unlock()
 	s.notifyEvicted(evicted)
 }
@@ -292,12 +359,19 @@ func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var (
-		principal fleetcore.AdminPrincipal
-		valid     bool
+		principal      fleetcore.AdminPrincipal
+		valid          bool
+		leafCertSHA256 [32]byte
+		hasLeafCert    bool
 	)
 	if len(r.Header.Values("Authorization")) == 0 && s.tlsMode && r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
 		if mtlsAuth, ok := s.auth.(ClientCertAuthenticator); ok {
-			principal, valid = mtlsAuth.AuthenticateClientCert(r.TLS.PeerCertificates[0])
+			leaf := r.TLS.PeerCertificates[0]
+			principal, valid = mtlsAuth.AuthenticateClientCert(leaf)
+			if valid && len(leaf.Raw) > 0 {
+				leafCertSHA256 = sha256.Sum256(leaf.Raw)
+				hasLeafCert = true
+			}
 		}
 	} else {
 		token, ok := extractBearerToken(r.Header.Values("Authorization"))
@@ -358,13 +432,15 @@ func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess := SessionRecord{
-		SessionKey: sessionKeyHex(sessionID),
-		Principal:  principal,
-		CSRFToken:  csrfToken,
-		CSRFDigest: sha256.Sum256([]byte(csrfToken)),
-		CreatedAt:  now,
-		LastSeenAt: now,
-		ExpiresAt:  expiresAt,
+		SessionKey:     sessionKeyHex(sessionID),
+		Principal:      principal,
+		LeafCertSHA256: leafCertSHA256,
+		HasLeafCert:    hasLeafCert,
+		CSRFToken:      csrfToken,
+		CSRFDigest:     sha256.Sum256([]byte(csrfToken)),
+		CreatedAt:      now,
+		LastSeenAt:     now,
+		ExpiresAt:      expiresAt,
 	}
 	if !s.sessions.Create(sessionID, sess) {
 		s.observeOutcome("overloaded")
@@ -429,7 +505,18 @@ func (s *Server) matchesMTLSClientCert(r *http.Request, sess SessionRecord) bool
 	if r == nil || r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
 		return false
 	}
-	certPrincipal, ok := mtlsAuth.AuthenticateClientCert(r.TLS.PeerCertificates[0])
+	leaf := r.TLS.PeerCertificates[0]
+	now := s.clock().UTC()
+	if leaf == nil || len(leaf.Raw) == 0 || now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) {
+		return false
+	}
+	if sess.HasLeafCert {
+		leafSum := sha256.Sum256(leaf.Raw)
+		if subtle.ConstantTimeCompare(leafSum[:], sess.LeafCertSHA256[:]) != 1 {
+			return false
+		}
+	}
+	certPrincipal, ok := mtlsAuth.AuthenticateClientCert(leaf)
 	if !ok {
 		return false
 	}

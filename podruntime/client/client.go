@@ -488,6 +488,7 @@ type SyncOptions struct {
 
 type SyncStats struct {
 	SealedSeq             uint64
+	SourceManifestSHA256  string
 	FilesTransferred      int
 	BytesTransferred      int64
 	ChunksSkippedResumed  int
@@ -514,6 +515,7 @@ func SyncWorkspaceCrossNode(ctx context.Context, src, dst *Client, opts SyncOpti
 	diff := podws.DiffManifests(dstExp.Manifest, srcExp.Manifest)
 	stats := SyncStats{
 		SealedSeq:             srcExp.SealedSeq,
+		SourceManifestSHA256:  srcExp.Manifest.ManifestSHA256,
 		FilesSkippedUnchanged: len(diff.Unchanged),
 		FilesDeleted:          len(diff.Deletes),
 	}

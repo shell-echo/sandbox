@@ -353,19 +353,21 @@ type Manager struct {
 	udsEnabled               bool
 	clock                    func() time.Time
 
-	mu              sync.Mutex
-	recoverMu       sync.Mutex
-	reloadMu        sync.Mutex
-	reapMu          sync.Mutex
-	recovered       bool
-	inflight        map[attachKey]*inflightAttach
-	activeAlloc     map[wsAllocKey]map[*inflightAllocHandle]struct{}
-	slotActivity    map[string]time.Time
-	slotPins        map[string]int
-	codeBindings    map[string]slotCodeBinding
-	lifecycleOwners map[string]string
-	sessionLocksMu  sync.Mutex
-	sessionLocks    map[string]*wsSessionLock
+	mu                   sync.Mutex
+	recoverMu            sync.Mutex
+	reloadMu             sync.Mutex
+	reapMu               sync.Mutex
+	recovered            bool
+	inflight             map[attachKey]*inflightAttach
+	activeAlloc          map[wsAllocKey]map[*inflightAllocHandle]struct{}
+	slotActivity         map[string]time.Time
+	slotPins             map[string]int
+	codeBindings         map[string]slotCodeBinding
+	lifecycleOwners      map[string]string
+	lifecycleShared      map[string]int
+	pendingQuotaReleases map[string]struct{}
+	sessionLocksMu       sync.Mutex
+	sessionLocks         map[string]*wsSessionLock
 }
 
 // ManagerOption customizes Manager construction.
@@ -698,26 +700,14 @@ func (m *Manager) lockWorkspaceSession(key string) func() {
 	}
 }
 
-func lookupWorkspaceLocked(wss map[string]*PersistedWorkspace, tenantID, workspaceID string) (string, *PersistedWorkspace, bool) {
-	if tenantID != "" {
-		k := WorkspaceStoreKey(tenantID, workspaceID)
-		ws, ok := wss[k]
-		return k, ws, ok
-	}
-	var (
-		matchKey string
-		matchWS  *PersistedWorkspace
-	)
-	for k, ws := range wss {
-		if ws.ID == workspaceID {
-			if matchWS != nil {
-				return "", nil, false
-			}
-			matchKey = k
-			matchWS = ws
-		}
-	}
-	return matchKey, matchWS, matchWS != nil
+// lookupWorkspaceExactLocked resolves ONLY the exact (tenantID, workspaceID)
+// store key without wildcard empty-tenant scanning, guaranteeing that a
+// transaction never mutates a tenant other than the one locked by
+// enterWorkspaceOperation.
+func lookupWorkspaceExactLocked(wss map[string]*PersistedWorkspace, tenantID, workspaceID string) (string, *PersistedWorkspace, bool) {
+	k := WorkspaceStoreKey(tenantID, workspaceID)
+	ws, ok := wss[k]
+	return k, ws, ok
 }
 
 func (m *Manager) registerInFlightAlloc(tenantID, wsID string, wsGen uint64, parent context.Context) (context.Context, func()) {
@@ -865,6 +855,34 @@ func (m *Manager) Recover(ctx context.Context) error {
 				}); err != nil {
 					recErrs = append(recErrs, fmt.Errorf("recover workspace %s delete record: %w", ws.ID, err))
 				}
+			}
+
+		case WorkspaceRestoring:
+			// A process restart while in WorkspaceRestoring means the prior
+			// in-flight RestoreSession died before completing; quarantine the
+			// workspace as WorkspaceRestoreFailed so normal slot/exec paths
+			// stay fail-closed and workspace data is NOT auto-deleted on
+			// restart, while retry restore, Destroy, and Erasure work.
+			wsKey := WorkspaceStoreKey(ws.TenantID, ws.ID)
+			if err := m.store.Transact(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+				if cur, ok := wss[wsKey]; ok && cur.Generation == ws.Generation && cur.State == WorkspaceRestoring {
+					cur.State = WorkspaceRestoreFailed
+					cur.UpdatedAt = m.clock()
+				}
+				return nil
+			}); err != nil {
+				recErrs = append(recErrs, fmt.Errorf("recover workspace %s quarantine interrupted restore: %w", ws.ID, err))
+			}
+			for _, slot := range ws.Slots {
+				trackedSlotIDs[slot.SlotID] = struct{}{}
+			}
+
+		case WorkspaceRestoreFailed:
+			// Preserve quarantined failed-restore workspaces across restarts so
+			// operators/callers can either retry RestoreSnapshot or explicitly
+			// Destroy/Erase them.
+			for _, slot := range ws.Slots {
+				trackedSlotIDs[slot.SlotID] = struct{}{}
 			}
 
 		case WorkspaceReady:
@@ -1142,12 +1160,15 @@ func (m *Manager) CreateWorkspace(ctx context.Context, spec WorkspaceSpec) (Work
 	if err := m.checkRecovered(); err != nil {
 		return WorkspaceState{}, err
 	}
-	if err := m.checkLifecycleAdmission(ctx, spec.TenantID, spec.ID); err != nil {
-		return WorkspaceState{}, err
-	}
 	if err := spec.Validate(); err != nil {
 		return WorkspaceState{}, err
 	}
+	resolvedTenant, releaseOp, err := m.enterWorkspaceOperation(ctx, spec.TenantID, spec.ID)
+	if err != nil {
+		return WorkspaceState{}, err
+	}
+	defer releaseOp()
+	spec.TenantID = resolvedTenant
 	if spec.NetworkPolicyRef != "" {
 		if _, ok := m.networkPolicies[spec.NetworkPolicyRef]; !ok {
 			return WorkspaceState{}, fmt.Errorf("%w: unknown network_policy_ref %q", ErrInvalidWorkspace, spec.NetworkPolicyRef)
@@ -1194,7 +1215,7 @@ func (m *Manager) CreateWorkspace(ctx context.Context, spec WorkspaceSpec) (Work
 	now := m.clock()
 	wsKey := WorkspaceStoreKey(spec.TenantID, spec.ID)
 	var wsGen uint64
-	err := m.store.TransactFullIfHealthy(ctx, func(wss map[string]*PersistedWorkspace, nextGen map[string]uint64, quarantined map[string]QuarantinedSlotRecord) error {
+	err = m.store.TransactFullIfHealthy(ctx, func(wss map[string]*PersistedWorkspace, nextGen map[string]uint64, quarantined map[string]QuarantinedSlotRecord) error {
 		if _, exists := wss[wsKey]; exists {
 			return ErrWorkspaceExists
 		}
@@ -1282,37 +1303,37 @@ func (m *Manager) CreateWorkspace(ctx context.Context, spec WorkspaceSpec) (Work
 	}
 	m.observeWorkspaceActivated()
 
-	return m.SnapshotForTenant(spec.TenantID, spec.ID)
+	return m.snapshotExactForTenant(spec.TenantID, spec.ID)
 }
 
 func (m *Manager) ensureWorkspaceSession(ctx context.Context, tenantID, workspaceID string, expectedWSGen uint64, allowCreating bool) (string, string, error) {
 	if m.sessionHook == nil {
-		ws, ok, err := m.store.GetWorkspaceForTenantIfHealthy(tenantID, workspaceID)
+		ws, ok, err := m.store.GetWorkspaceExactIfHealthy(tenantID, workspaceID)
 		if err != nil {
 			return "", "", err
 		}
-		if !ok || (tenantID != "" && ws.TenantID != tenantID) || ws.Generation != expectedWSGen {
+		if !ok || ws.TenantID != tenantID || ws.Generation != expectedWSGen {
 			return "", "", ErrStaleGeneration
 		}
 		return "", ws.SharedVolume, nil
 	}
 
-	wsInit, ok, err := m.store.GetWorkspaceForTenantIfHealthy(tenantID, workspaceID)
+	wsInit, ok, err := m.store.GetWorkspaceExactIfHealthy(tenantID, workspaceID)
 	if err != nil {
 		return "", "", err
 	}
-	if !ok || (tenantID != "" && wsInit.TenantID != tenantID) {
+	if !ok || wsInit.TenantID != tenantID {
 		return "", "", ErrWorkspaceMissing
 	}
 	wsKey := WorkspaceStoreKey(wsInit.TenantID, workspaceID)
 	unlockSession := m.lockWorkspaceSession(wsKey)
 	defer unlockSession()
 
-	ws, ok, err := m.store.GetWorkspaceForTenantIfHealthy(wsInit.TenantID, workspaceID)
+	ws, ok, err := m.store.GetWorkspaceExactIfHealthy(wsInit.TenantID, workspaceID)
 	if err != nil {
 		return "", "", err
 	}
-	if !ok || (tenantID != "" && ws.TenantID != tenantID) {
+	if !ok || ws.TenantID != tenantID {
 		return "", "", ErrWorkspaceMissing
 	}
 	if ws.Generation != expectedWSGen {
@@ -1380,7 +1401,7 @@ func (m *Manager) rollbackCreatingWorkspace(ctx context.Context, tenantID, works
 		sessionID    string
 		slotsToClean []*PersistedSlot
 	)
-	ws, exists := m.store.GetWorkspaceForTenant(tenantID, workspaceID)
+	ws, exists := m.store.GetWorkspaceExact(tenantID, workspaceID)
 	if !exists || ws.Generation != wsGen {
 		return errors.Join(errs...)
 	}
@@ -1476,9 +1497,11 @@ func (m *Manager) AttachSlotWithAccessMode(ctx context.Context, tenantID, worksp
 	if err := m.checkRecovered(); err != nil {
 		return Slot{}, err
 	}
-	if err := m.checkLifecycleAdmission(ctx, tenantID, workspaceID); err != nil {
+	tenantID, releaseOp, err := m.enterWorkspaceOperation(ctx, tenantID, workspaceID)
+	if err != nil {
 		return Slot{}, err
 	}
+	defer releaseOp()
 	reg := m.Registry()
 	capSpec, err := reg.GetEnabled(string(capName))
 	if err != nil {
@@ -1499,11 +1522,11 @@ func (m *Manager) AttachSlotWithAccessMode(ctx context.Context, tenantID, worksp
 		return Slot{}, fmt.Errorf("%w: capability %q does not support access_mode %q", ErrInvalidWorkspace, capSpec.ID, resolvedMode)
 	}
 
-	ws, exists, err := m.store.GetWorkspaceForTenantIfHealthy(tenantID, workspaceID)
+	ws, exists, err := m.store.GetWorkspaceExactIfHealthy(tenantID, workspaceID)
 	if err != nil {
 		return Slot{}, err
 	}
-	if !exists || (tenantID != "" && ws.TenantID != tenantID) {
+	if !exists || ws.TenantID != tenantID {
 		return Slot{}, ErrWorkspaceMissing
 	}
 	if expectedWSGen != 0 && ws.Generation != expectedWSGen {
@@ -1611,8 +1634,8 @@ func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, worksp
 	// Step 1: Atomically verify tenant + generation + state + ceilings and persist
 	// SlotCreating (including deterministic SocketRelDir for UDS crash cleanup, P1-16).
 	err = m.store.TransactFullIfHealthy(allocCtx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64, quarantined map[string]QuarantinedSlotRecord) error {
-		_, ws, ok := lookupWorkspaceLocked(wss, tenantID, workspaceID)
-		if !ok || (tenantID != "" && ws.TenantID != tenantID) {
+		_, ws, ok := lookupWorkspaceExactLocked(wss, tenantID, workspaceID)
+		if !ok || ws.TenantID != tenantID {
 			return ErrWorkspaceMissing
 		}
 		if ws.Generation != expectedWSGen {
@@ -1728,9 +1751,10 @@ func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, worksp
 		cancel()
 		if destroyErr != nil {
 			// P0-3 / P0-5 / M2: 5-tuple fenced outcome_unknown prevents premature session release
-			// AND commits the quota hold so an unknown live container cannot expire out of quota!
-			_ = m.commitSlotQuota(context.Background(), wsTenantID, workspaceID, expectedWSGen, capSpec.ID, slotGen)
-			_ = m.markSlotOutcomeUnknown(context.Background(), wsTenantID, workspaceID, expectedWSGen, capSpec.ID, slotID, slotGen, "allocate_abort_destroy_failed")
+			// AND adopts the surviving slot into Committed quota even if reservation TTL expired!
+			adoptErr := m.adoptCommittedSlotQuota(context.Background(), wsTenantID, ownerSubject, workspaceID, expectedWSGen, capSpec, slotGen)
+			markErr := m.markSlotOutcomeUnknown(context.Background(), wsTenantID, workspaceID, expectedWSGen, capSpec.ID, slotID, slotGen, "allocate_abort_destroy_failed")
+			return Slot{}, errors.Join(fmt.Errorf("hot-attach %s slot: %w", capSpec.ID, allocErr), destroyErr, adoptErr, markErr)
 		} else {
 			_ = m.deleteSlotRecord(context.Background(), wsTenantID, workspaceID, expectedWSGen, capSpec.ID, slotID, slotGen)
 			_ = m.releaseSlotQuota(context.Background(), wsTenantID, workspaceID, expectedWSGen, capSpec.ID, slotGen, false)
@@ -1803,7 +1827,7 @@ func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, worksp
 		cancel()
 
 		persistedSlotID := slotID
-		if curWS, ok := m.store.GetWorkspaceForTenant(wsTenantID, workspaceID); ok && curWS.Generation == expectedWSGen {
+		if curWS, ok := m.store.GetWorkspaceExact(wsTenantID, workspaceID); ok && curWS.Generation == expectedWSGen {
 			if curSlot, exists := curWS.Slots[capSpec.ID]; exists && curSlot.SlotGeneration == slotGen &&
 				(curSlot.SlotID == slotID || curSlot.SlotID == actualSlotID) {
 				persistedSlotID = curSlot.SlotID
@@ -1812,8 +1836,9 @@ func (m *Manager) allocateSlotForWorkspace(ctx context.Context, tenantID, worksp
 
 		var persistErr error
 		if destroyErr != nil {
-			_ = m.commitSlotQuota(context.Background(), wsTenantID, workspaceID, expectedWSGen, capSpec.ID, slotGen)
-			persistErr = m.markSlotOutcomeUnknownWithRuntime(context.Background(), wsTenantID, workspaceID, expectedWSGen, capSpec.ID, persistedSlotID, slotGen, actualSlotID, actualKind, actualRelDir, res.EgressSocketRelDir, res.EgressGateway, "stale_commit_destroy_failed")
+			adoptErr := m.adoptCommittedSlotQuota(context.Background(), wsTenantID, ownerSubject, workspaceID, expectedWSGen, capSpec, slotGen)
+			markErr := m.markSlotOutcomeUnknownWithRuntime(context.Background(), wsTenantID, workspaceID, expectedWSGen, capSpec.ID, persistedSlotID, slotGen, actualSlotID, actualKind, actualRelDir, res.EgressSocketRelDir, res.EgressGateway, "stale_commit_destroy_failed")
+			persistErr = errors.Join(adoptErr, markErr)
 		} else {
 			persistErr = m.deleteSlotRecord(context.Background(), wsTenantID, workspaceID, expectedWSGen, capSpec.ID, persistedSlotID, slotGen)
 			_ = m.releaseSlotQuota(context.Background(), wsTenantID, workspaceID, expectedWSGen, capSpec.ID, slotGen, false)
@@ -1842,6 +1867,11 @@ func (m *Manager) DetachSlotExactForTenant(ctx context.Context, tenantID, worksp
 	if err := m.checkRecovered(); err != nil {
 		return err
 	}
+	tenantID, releaseOp, err := m.enterWorkspaceOperation(ctx, tenantID, workspaceID)
+	if err != nil {
+		return err
+	}
+	defer releaseOp()
 	capID := string(capName)
 	var (
 		target       *PersistedSlot
@@ -1851,9 +1881,9 @@ func (m *Manager) DetachSlotExactForTenant(ctx context.Context, tenantID, worksp
 		sessID       string
 		wasReadySlot bool
 	)
-	err := m.store.TransactIfHealthy(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
-		_, ws, ok := lookupWorkspaceLocked(wss, tenantID, workspaceID)
-		if !ok || (tenantID != "" && ws.TenantID != tenantID) {
+	err = m.store.TransactIfHealthy(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+		_, ws, ok := lookupWorkspaceExactLocked(wss, tenantID, workspaceID)
+		if !ok || ws.TenantID != tenantID {
 			return ErrWorkspaceMissing
 		}
 		if expectedWSGen != 0 && ws.Generation != expectedWSGen {
@@ -1913,19 +1943,33 @@ func (m *Manager) DetachSlotExactForTenant(ctx context.Context, tenantID, worksp
 		return fmt.Errorf("detach %s slot: %w", capID, err)
 	}
 
+	return m.finalizeDestroyedSlot(context.WithoutCancel(ctx), wsTenantID, wsOwner, workspaceID, wsGen, capName, target, teardownAt, wasReadySlot)
+}
+
+// finalizeDestroyedSlot records active-window usage BEFORE deleting the slot
+// record and releases the four-tier quota hold, keeping manual detach and idle
+// reaper accounting strictly identical.
+func (m *Manager) finalizeDestroyedSlot(
+	ctx context.Context,
+	wsTenantID, wsOwner, workspaceID string,
+	wsGen uint64,
+	capName Capability,
+	target *PersistedSlot,
+	teardownAt time.Time,
+	wasReadySlot bool,
+) error {
+	capID := string(capName)
 	m.clearSlotActivity(wsTenantID, workspaceID, capName)
-	// H2: Persist active-window usage BEFORE deleting the slot record so
-	// metering failure keeps the record in OutcomeUnknown for retry/reconciliation!
 	if uErr := m.emitSlotUsage(wsTenantID, wsOwner, workspaceID, wsGen, target, teardownAt); uErr != nil {
-		_ = m.markSlotOutcomeUnknown(context.WithoutCancel(ctx), wsTenantID, workspaceID, wsGen, capID, target.SlotID, target.SlotGeneration, "usage_meter_failed")
+		_ = m.markSlotOutcomeUnknown(ctx, wsTenantID, workspaceID, wsGen, capID, target.SlotID, target.SlotGeneration, "usage_meter_failed")
 		return fmt.Errorf("record usage for detached %s slot: %w", capID, uErr)
 	}
-	deleted, err := m.deleteSlotRecordTracked(context.WithoutCancel(ctx), wsTenantID, workspaceID, wsGen, capID, target.SlotID, target.SlotGeneration)
+	deleted, err := m.deleteSlotRecordTracked(ctx, wsTenantID, workspaceID, wsGen, capID, target.SlotID, target.SlotGeneration)
 	if err != nil {
 		return err
 	}
 	if deleted {
-		if rErr := m.releaseSlotQuotaByID(context.WithoutCancel(ctx), wsTenantID, workspaceID, wsGen, capID, target.SlotGeneration, target.QuotaReservationID, wasReadySlot); rErr != nil {
+		if rErr := m.releaseSlotQuotaByID(ctx, wsTenantID, workspaceID, wsGen, capID, target.SlotGeneration, target.QuotaReservationID, wasReadySlot); rErr != nil {
 			return fmt.Errorf("release quota for detached %s slot: %w", capID, rErr)
 		}
 	}
@@ -1942,18 +1986,20 @@ func (m *Manager) ResolveForActionForTenant(ctx context.Context, tenantID, works
 	if err := m.checkRecovered(); err != nil {
 		return Slot{}, err
 	}
-	if err := m.checkLifecycleAdmission(ctx, tenantID, workspaceID); err != nil {
+	tenantID, releaseOp, err := m.enterWorkspaceOperation(ctx, tenantID, workspaceID)
+	if err != nil {
 		return Slot{}, err
 	}
+	defer releaseOp()
 	reg := m.Registry()
 	if _, err := reg.GetEnabled(string(capName)); err != nil {
 		return Slot{}, err
 	}
-	ws, ok, err := m.store.GetWorkspaceForTenantIfHealthy(tenantID, workspaceID)
+	ws, ok, err := m.store.GetWorkspaceExactIfHealthy(tenantID, workspaceID)
 	if err != nil {
 		return Slot{}, err
 	}
-	if !ok || (tenantID != "" && ws.TenantID != tenantID) {
+	if !ok || ws.TenantID != tenantID {
 		return Slot{}, ErrWorkspaceMissing
 	}
 	if ws.State != WorkspaceReady {
@@ -1981,6 +2027,20 @@ func (m *Manager) ResolveForActionForTenant(ctx context.Context, tenantID, works
 // Snapshot returns an isolated copy of a Workspace and its attached slots.
 func (m *Manager) Snapshot(workspaceID string) (WorkspaceState, error) {
 	return m.SnapshotForTenant("", workspaceID)
+}
+
+func (m *Manager) snapshotExactForTenant(tenantID, workspaceID string) (WorkspaceState, error) {
+	if err := m.checkRecovered(); err != nil {
+		return WorkspaceState{}, err
+	}
+	ws, ok, err := m.store.GetWorkspaceExactIfHealthy(tenantID, workspaceID)
+	if err != nil {
+		return WorkspaceState{}, err
+	}
+	if !ok || ws.TenantID != tenantID {
+		return WorkspaceState{}, ErrWorkspaceMissing
+	}
+	return workspaceStateFromPersisted(ws), nil
 }
 
 // SnapshotForTenant returns a workspace snapshot only if recovered/healthy and
@@ -2047,9 +2107,12 @@ func (m *Manager) DestroyWorkspaceWithOptions(ctx context.Context, tenantID, wor
 	if err := m.checkRecovered(); err != nil {
 		return err
 	}
-	if err := m.checkLifecycleAdmission(ctx, tenantID, workspaceID); err != nil {
+	callerTenant := tenantID
+	tenantID, releaseOp, err := m.enterWorkspaceOperation(ctx, tenantID, workspaceID)
+	if err != nil {
 		return err
 	}
+	defer releaseOp()
 	var (
 		wsKey      string
 		wsTenantID string
@@ -2058,10 +2121,10 @@ func (m *Manager) DestroyWorkspaceWithOptions(ctx context.Context, tenantID, wor
 		wsQuotaID  string
 		wasReadyWS bool
 	)
-	err := m.store.TransactIfHealthy(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
-		key, ws, ok := lookupWorkspaceLocked(wss, tenantID, workspaceID)
-		if !ok || (tenantID != "" && ws.TenantID != tenantID) {
-			if tenantID != "" {
+	err = m.store.TransactIfHealthy(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+		key, ws, ok := lookupWorkspaceExactLocked(wss, tenantID, workspaceID)
+		if !ok || ws.TenantID != tenantID {
+			if callerTenant != "" {
 				return ErrWorkspaceMissing
 			}
 			return nil
@@ -2069,8 +2132,8 @@ func (m *Manager) DestroyWorkspaceWithOptions(ctx context.Context, tenantID, wor
 		if expectedWSGen != 0 && ws.Generation != expectedWSGen {
 			return ErrStaleGeneration
 		}
-		if ws.State == WorkspaceDestroying {
-			return fmt.Errorf("%w: workspace %q is already destroying", ErrWorkspaceBusy, workspaceID)
+		if ws.State == WorkspaceDestroying || ws.State == WorkspaceRestoring {
+			return fmt.Errorf("%w: workspace %q is currently %s", ErrWorkspaceBusy, workspaceID, ws.State)
 		}
 		wasReadyWS = ws.State == WorkspaceReady
 		ws.State = WorkspaceDestroying
@@ -2173,7 +2236,7 @@ func (m *Manager) DestroyWorkspaceWithOptions(ctx context.Context, tenantID, wor
 	}
 
 	// Verify ZERO non-removed slots remain before closing Session!
-	if curWS, ok := m.store.GetWorkspaceForTenant(wsTenantID, workspaceID); ok && curWS.Generation == wsGen {
+	if curWS, ok := m.store.GetWorkspaceExact(wsTenantID, workspaceID); ok && curWS.Generation == wsGen {
 		for _, s := range curWS.Slots {
 			if s.State != SlotRemoved {
 				errs = append(errs, fmt.Errorf("slot %s (%s) still in state %s", s.SlotID, s.CapabilityID, s.State))
@@ -2234,7 +2297,7 @@ func (m *Manager) markSlotOutcomeUnknown(ctx context.Context, tenantID, workspac
 // identity with the actual allocated container ID/kind/UDS dirs (e.g. warm-idle, P0-D).
 func (m *Manager) markSlotOutcomeUnknownWithRuntime(ctx context.Context, tenantID, workspaceID string, wsGen uint64, capID, origSlotID string, slotGen uint64, actualSlotID, actualKind, actualRelDir, actualEgressRelDir string, actualGateway *SlotGatewayAttachment, errCode string) error {
 	return m.store.Transact(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
-		_, ws, ok := lookupWorkspaceLocked(wss, tenantID, workspaceID)
+		_, ws, ok := lookupWorkspaceExactLocked(wss, tenantID, workspaceID)
 		if !ok || ws.Generation != wsGen {
 			return nil
 		}
@@ -2265,7 +2328,7 @@ func (m *Manager) markSlotOutcomeUnknownWithRuntime(ctx context.Context, tenantI
 
 func (m *Manager) markSlotFailed(ctx context.Context, tenantID, workspaceID string, wsGen uint64, capID, slotID string, slotGen uint64, errCode string) error {
 	return m.store.Transact(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
-		_, ws, ok := lookupWorkspaceLocked(wss, tenantID, workspaceID)
+		_, ws, ok := lookupWorkspaceExactLocked(wss, tenantID, workspaceID)
 		if !ok || ws.Generation != wsGen {
 			return nil
 		}
@@ -2290,7 +2353,7 @@ func (m *Manager) deleteSlotRecord(ctx context.Context, tenantID, workspaceID st
 func (m *Manager) deleteSlotRecordTracked(ctx context.Context, tenantID, workspaceID string, wsGen uint64, capID, slotID string, slotGen uint64) (bool, error) {
 	deleted := false
 	err := m.store.Transact(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
-		_, ws, ok := lookupWorkspaceLocked(wss, tenantID, workspaceID)
+		_, ws, ok := lookupWorkspaceExactLocked(wss, tenantID, workspaceID)
 		if !ok || ws.Generation != wsGen {
 			return nil
 		}

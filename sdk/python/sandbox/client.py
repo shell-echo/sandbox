@@ -624,10 +624,10 @@ class ComposableGrant:
     """Short-lived one-time browser grant issued for a web-accessible slot."""
 
     grant_id: str
-    grant_token: str
-    origin: str
-    redeem_url: str
-    expires_at: str
+    grant_token: str = dataclasses.field(repr=False)
+    origin: str = ""
+    redeem_url: str = ""
+    expires_at: str = ""
     access_mode: str = ""
 
     @classmethod
@@ -677,8 +677,8 @@ class ComposableLiveConnection:
     protocol_profile: str
     access_mode: str
     gateway_uri: str
-    connection_ticket: str
-    expires_at: str
+    connection_ticket: str = dataclasses.field(repr=False)
+    expires_at: str = ""
     control_lease_id: str | None = None
     control_fence: int | None = None
     control_lease_expires_at: str | None = None
@@ -1027,13 +1027,29 @@ class SandboxClient:
         endpoint: str = "http://127.0.0.1:8080",
         api_token: str | None = None,
         timeout: float = 30.0,
+        allow_insecure_http: bool = False,
     ) -> None:
         endpoint = endpoint.strip().rstrip("/")
         parsed = urllib.parse.urlparse(endpoint)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             raise ValueError(f"invalid sandbox endpoint: {endpoint!r}")
+        token = api_token.strip() if api_token else None
+        if token and parsed.scheme == "http" and not allow_insecure_http:
+            host = (parsed.hostname or "").lower()
+            is_loopback = host in ("localhost", "127.0.0.1", "::1")
+            if not is_loopback:
+                try:
+                    import ipaddress
+                    is_loopback = ipaddress.ip_address(host).is_loopback
+                except ValueError:
+                    is_loopback = False
+            if not is_loopback:
+                raise ValueError(
+                    "refusing to send api_token over non-loopback plaintext http:// "
+                    "(use https:// or pass allow_insecure_http=True)"
+                )
         self.endpoint = endpoint
-        self.api_token = api_token.strip() if api_token else None
+        self.api_token = token
         self.timeout = timeout
 
     def _request_with_headers(
@@ -1065,7 +1081,10 @@ class SandboxClient:
         opener = urllib.request.urlopen if allow_redirects else _NO_REDIRECT_OPENER.open
         try:
             with opener(req, timeout=effective_timeout) as resp:
-                raw = resp.read().decode("utf-8", errors="replace")
+                raw_bytes = resp.read(16 * 1024 * 1024 + 1)
+                if len(raw_bytes) > 16 * 1024 * 1024:
+                    raise SandboxError(resp.status, "response body exceeds 16 MiB client ceiling")
+                raw = raw_bytes.decode("utf-8", errors="replace")
                 resp_headers = {k.lower(): v for k, v in resp.headers.items()}
                 if not raw:
                     return None, resp_headers
@@ -1075,7 +1094,7 @@ class SandboxClient:
                     raise SandboxError(resp.status, "invalid JSON response", payload=raw) from exc
         except urllib.error.HTTPError as exc:
             try:
-                raw = exc.read().decode("utf-8", errors="replace")
+                raw = exc.read(1 * 1024 * 1024).decode("utf-8", errors="replace")
             finally:
                 exc.close()
             try:

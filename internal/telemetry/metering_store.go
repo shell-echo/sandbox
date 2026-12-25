@@ -245,7 +245,47 @@ func (m *UsageMeter) writeHeaderLineLocked(f *os.File) error {
 	if err := f.Sync(); err != nil {
 		return fmt.Errorf("sync WAL header: %w", err)
 	}
+	if m.filePath != "" {
+		df, dErr := os.Open(filepath.Dir(m.filePath))
+		if dErr != nil {
+			return fmt.Errorf("open WAL dir for header sync: %w", dErr)
+		}
+		syncErr := df.Sync()
+		closeErr := df.Close()
+		if syncErr != nil || closeErr != nil {
+			return fmt.Errorf("sync WAL dir after header: %w", errors.Join(syncErr, closeErr))
+		}
+	}
 	m.fileSize = int64(len(hdr))
+	return nil
+}
+
+func (m *UsageMeter) verifyOpenWALIdentityLocked() error {
+	if m.file == nil || m.filePath == "" {
+		return nil
+	}
+	finfo, err := m.file.Stat()
+	if err != nil {
+		m.broken = true
+		m.storeHealthy = false
+		return fmt.Errorf("%w: fstat active WAL: %v", ErrMeterStoreCorrupted, err)
+	}
+	linfo, err := os.Lstat(m.filePath)
+	if err != nil {
+		m.broken = true
+		m.storeHealthy = false
+		return fmt.Errorf("%w: lstat active WAL: %v", ErrMeterStoreCorrupted, err)
+	}
+	if linfo.Mode()&os.ModeSymlink != 0 || !finfo.Mode().IsRegular() || finfo.Mode().Perm() != 0o600 || !os.SameFile(linfo, finfo) {
+		m.broken = true
+		m.storeHealthy = false
+		return fmt.Errorf("%w: usage WAL replaced or altered on disk", ErrMeterStoreCorrupted)
+	}
+	if err := verifyWALOwnershipAndLinks(finfo); err != nil {
+		m.broken = true
+		m.storeHealthy = false
+		return err
+	}
 	return nil
 }
 
@@ -325,8 +365,8 @@ func (m *UsageMeter) replayWALLocked(f *os.File, allowPartialTail bool) error {
 			m.ackedSeq = entry.AckedSeq
 			m.lastSeq = entry.AckedSeq
 			for _, d := range entry.Dedupe {
-				if d.Seq > entry.AckedSeq {
-					return fmt.Errorf("%w: WAL line %d dedupe seq %d exceeds acked_seq %d", ErrMeterStoreCorrupted, idx+2, d.Seq, entry.AckedSeq)
+				if d.Seq == 0 || d.Seq > entry.AckedSeq {
+					return fmt.Errorf("%w: WAL line %d invalid dedupe seq %d for acked_seq %d", ErrMeterStoreCorrupted, idx+2, d.Seq, entry.AckedSeq)
 				}
 				k := usageDedupeKey{
 					tenantID:            d.TenantID,
@@ -334,10 +374,11 @@ func (m *UsageMeter) replayWALLocked(f *os.File, allowPartialTail bool) error {
 					workspaceGeneration: d.WorkspaceGeneration,
 					idempotencyKey:      d.IdempotencyKey,
 				}
-				if _, exists := m.seen[k]; !exists {
-					m.seen[k] = d.Seq
-					m.seenOrder = append(m.seenOrder, k)
+				if _, exists := m.seen[k]; exists {
+					return fmt.Errorf("%w: WAL line %d duplicate checkpoint dedupe key", ErrMeterStoreCorrupted, idx+2)
 				}
+				m.seen[k] = d.Seq
+				m.seenOrder = append(m.seenOrder, k)
 			}
 		case "event":
 			seenEvent = true
@@ -347,8 +388,8 @@ func (m *UsageMeter) replayWALLocked(f *os.File, allowPartialTail bool) error {
 			if err := entry.Event.Validate(); err != nil {
 				return fmt.Errorf("%w: WAL line %d invalid event: %v", ErrMeterStoreCorrupted, idx+2, err)
 			}
-			if entry.Seq <= m.lastSeq {
-				return fmt.Errorf("%w: WAL line %d non-monotonic seq %d <= %d", ErrMeterStoreCorrupted, idx+2, entry.Seq, m.lastSeq)
+			if entry.Seq != m.lastSeq+1 {
+				return fmt.Errorf("%w: WAL line %d non-consecutive seq %d (expected %d)", ErrMeterStoreCorrupted, idx+2, entry.Seq, m.lastSeq+1)
 			}
 			m.lastSeq = entry.Seq
 			k := usageDedupeKey{
@@ -357,10 +398,11 @@ func (m *UsageMeter) replayWALLocked(f *os.File, allowPartialTail bool) error {
 				workspaceGeneration: entry.Event.WorkspaceGeneration,
 				idempotencyKey:      entry.Event.IdempotencyKey,
 			}
-			if _, exists := m.seen[k]; !exists {
-				m.seen[k] = entry.Seq
-				m.seenOrder = append(m.seenOrder, k)
+			if _, exists := m.seen[k]; exists {
+				return fmt.Errorf("%w: WAL line %d duplicate event idempotency key", ErrMeterStoreCorrupted, idx+2)
 			}
+			m.seen[k] = entry.Seq
+			m.seenOrder = append(m.seenOrder, k)
 			if entry.Seq > m.ackedSeq {
 				m.records = append(m.records, MeteredRecord{
 					Seq:        entry.Seq,
@@ -380,6 +422,9 @@ func (m *UsageMeter) replayWALLocked(f *os.File, allowPartialTail bool) error {
 }
 
 func (m *UsageMeter) appendWALEventLocked(rec MeteredRecord) error {
+	if err := m.verifyOpenWALIdentityLocked(); err != nil {
+		return err
+	}
 	evCopy := rec.Event
 	line, err := json.Marshal(usageWALEntry{
 		Kind:       "event",
@@ -456,10 +501,15 @@ func (m *UsageMeter) AcknowledgeUpTo(ackSeq uint64) error {
 		return fmt.Errorf("%w: usage WAL is faulted; reopen required", ErrMeterStoreCorrupted)
 	}
 	if ackSeq > m.lastSeq {
-		ackSeq = m.lastSeq
+		return fmt.Errorf("%w: acknowledge seq %d exceeds latest recorded seq %d", ErrInvalidUsageEvent, ackSeq, m.lastSeq)
 	}
 	if ackSeq <= m.ackedSeq {
 		return nil
+	}
+	if m.file != nil {
+		if err := m.verifyOpenWALIdentityLocked(); err != nil {
+			return err
+		}
 	}
 
 	remaining := make([]MeteredRecord, 0, len(m.records))

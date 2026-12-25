@@ -49,10 +49,17 @@ type uploadSession struct {
 	updatedAt    time.Time
 	inFlight     int
 	totalBytes   int64
-	pending      map[string]map[int64]bool          // relPath -> offset currently being written
+	pendingBytes int64
+	pending      map[string]map[int64]int64         // relPath -> offset -> reserved length currently being written
 	files        map[string]map[int64]ChunkProgress // relPath -> offset -> verified chunk
 	commitDigest string
 	commitResp   map[string]any
+}
+
+func rangesOverlap(offA, lenA, offB, lenB int64) bool {
+	endA := offA + lenA
+	endB := offB + lenB
+	return offA < endB && offB < endA
 }
 
 // TransferManager coordinates resumable, session-locked staged chunk uploads
@@ -120,7 +127,7 @@ func (m *TransferManager) WriteChunk(uploadID, relPath string, offset int64, dat
 			stageRoot: newSessionStageDir(m.stagingRoot, uploadID),
 			createdAt: time.Now().UTC(),
 			updatedAt: time.Now().UTC(),
-			pending:   make(map[string]map[int64]bool),
+			pending:   make(map[string]map[int64]int64),
 			files:     make(map[string]map[int64]ChunkProgress),
 		}
 		m.sessions[uploadID] = sess
@@ -129,12 +136,9 @@ func (m *TransferManager) WriteChunk(uploadID, relPath string, offset int64, dat
 		m.mu.Unlock()
 		return 0, fmt.Errorf("%w: session %s is %s", ErrSessionState, uploadID, sess.state)
 	}
-	if sess.totalBytes+int64(len(data)) > m.maxBytes {
-		m.mu.Unlock()
-		return 0, fmt.Errorf("%w: session total bytes exceeds limit", ErrIntegrity)
-	}
+	chunkLen := int64(len(data))
 	if prev, exists := sess.files[clean][offset]; exists {
-		if prev.Length == int64(len(data)) && prev.SHA256 == actualSHA {
+		if prev.Length == chunkLen && prev.SHA256 == actualSHA {
 			sess.updatedAt = time.Now().UTC()
 			m.mu.Unlock()
 			return len(data), nil
@@ -142,21 +146,44 @@ func (m *TransferManager) WriteChunk(uploadID, relPath string, offset int64, dat
 		m.mu.Unlock()
 		return 0, fmt.Errorf("%w: conflicting chunk at offset %d", ErrIntegrity, offset)
 	}
-	if sess.pending[clean][offset] {
+	for prevOff, prev := range sess.files[clean] {
+		if rangesOverlap(offset, chunkLen, prevOff, prev.Length) {
+			m.mu.Unlock()
+			return 0, fmt.Errorf("%w: overlapping chunk range [%d,%d) conflicts with [%d,%d)", ErrIntegrity, offset, offset+chunkLen, prevOff, prevOff+prev.Length)
+		}
+	}
+	for pendOff, pendLen := range sess.pending[clean] {
+		if pendOff == offset || rangesOverlap(offset, chunkLen, pendOff, pendLen) {
+			m.mu.Unlock()
+			return 0, fmt.Errorf("%w: concurrent write already active for overlapping range at offset %d", ErrSessionState, offset)
+		}
+	}
+	if sess.totalBytes+sess.pendingBytes+chunkLen > m.maxBytes {
 		m.mu.Unlock()
-		return 0, fmt.Errorf("%w: concurrent write already active for offset %d", ErrSessionState, offset)
+		return 0, fmt.Errorf("%w: session total bytes exceeds limit", ErrIntegrity)
 	}
 	if sess.pending[clean] == nil {
-		sess.pending[clean] = make(map[int64]bool)
+		sess.pending[clean] = make(map[int64]int64)
 	}
-	sess.pending[clean][offset] = true
+	sess.pending[clean][offset] = chunkLen
+	sess.pendingBytes += chunkLen
 	sess.inFlight++
 	stageRoot := sess.stageRoot
 	m.mu.Unlock()
 
+	settled := false
 	defer func() {
+		if settled {
+			return
+		}
 		m.mu.Lock()
-		delete(sess.pending[clean], offset)
+		if reserved, ok := sess.pending[clean][offset]; ok {
+			delete(sess.pending[clean], offset)
+			sess.pendingBytes -= reserved
+			if sess.pendingBytes < 0 {
+				sess.pendingBytes = 0
+			}
+		}
 		if sess.inFlight > 0 {
 			sess.inFlight--
 		}
@@ -179,16 +206,27 @@ func (m *TransferManager) WriteChunk(uploadID, relPath string, offset int64, dat
 	}
 
 	m.mu.Lock()
+	if reserved, ok := sess.pending[clean][offset]; ok {
+		delete(sess.pending[clean], offset)
+		sess.pendingBytes -= reserved
+		if sess.pendingBytes < 0 {
+			sess.pendingBytes = 0
+		}
+	}
+	if sess.inFlight > 0 {
+		sess.inFlight--
+	}
 	if sess.files[clean] == nil {
 		sess.files[clean] = make(map[int64]ChunkProgress)
 	}
 	sess.files[clean][offset] = ChunkProgress{
 		Offset: offset,
-		Length: int64(len(data)),
+		Length: chunkLen,
 		SHA256: actualSHA,
 	}
-	sess.totalBytes += int64(len(data))
+	sess.totalBytes += chunkLen
 	sess.updatedAt = time.Now().UTC()
+	settled = true
 	m.mu.Unlock()
 	return n, nil
 }
@@ -236,7 +274,7 @@ func (m *TransferManager) SealForCommit(uploadID, commitDigest string) (stageRoo
 			stageRoot: newSessionStageDir(m.stagingRoot, uploadID),
 			createdAt: time.Now().UTC(),
 			updatedAt: time.Now().UTC(),
-			pending:   make(map[string]map[int64]bool),
+			pending:   make(map[string]map[int64]int64),
 			files:     make(map[string]map[int64]ChunkProgress),
 		}
 		m.sessions[uploadID] = sess

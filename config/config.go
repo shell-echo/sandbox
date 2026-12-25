@@ -56,6 +56,25 @@ const (
 // loaders holds every registered section loader, populated by package inits.
 var loaders []rawLoader
 
+var loadedConfigPath struct {
+	sync.RWMutex
+	path string
+}
+
+// LoadedConfigPath returns the resolved config file path read by the most
+// recent Load call (empty when running purely from defaults/env without a file).
+func LoadedConfigPath() string {
+	loadedConfigPath.RLock()
+	defer loadedConfigPath.RUnlock()
+	return loadedConfigPath.path
+}
+
+func setLoadedConfigPath(path string) {
+	loadedConfigPath.Lock()
+	loadedConfigPath.path = path
+	loadedConfigPath.Unlock()
+}
+
 var phase6CoreStartup struct {
 	sync.RWMutex
 	deployment string
@@ -108,6 +127,7 @@ func newViper() *viper.Viper {
 // is fatal. Environment variables always override file and default values.
 func Load(path string) error {
 	clearPhase6CoreStartup()
+	setLoadedConfigPath("")
 	v := newViper()
 
 	explicit := path != ""
@@ -115,6 +135,7 @@ func Load(path string) error {
 		path = DefaultPath
 	}
 	var rawTOML []byte
+	var resolvedPath string
 	data, err := os.ReadFile(path)
 	if err != nil {
 		// A missing default file is fine; an explicitly requested file that is
@@ -127,13 +148,18 @@ func Load(path string) error {
 			return fmt.Errorf("read config: file exceeds %d bytes", maxConfigFileBytes)
 		}
 		rawTOML = data
+		resolvedPath = filepath.Clean(path)
 		v.SetConfigType("toml")
 		if err := v.ReadConfig(bytes.NewReader(data)); err != nil {
 			return fmt.Errorf("read config: %w", err)
 		}
 	}
 
-	return loadViperWithRaw(v, rawTOML)
+	if err := loadViperWithRaw(v, rawTOML); err != nil {
+		return err
+	}
+	setLoadedConfigPath(resolvedPath)
+	return nil
 }
 
 var phase6CoreSections = map[string]string{
@@ -242,6 +268,12 @@ func loadViperWithRaw(v *viper.Viper, rawTOML []byte) error {
 		isEnterpriseFleet := v.GetBool("fleet.enabled") && strings.EqualFold(strings.TrimSpace(v.GetString("fleet.mode")), string(FleetModeEnterprise))
 		if !isEnterpriseFleet && (v.GetBool("fleet.enabled") || hasRawFleetTOMLSection(rawTOML) || hasFleetEnvOverrides()) {
 			return errors.New("production mode rejects Local Solo Fleet Console configuration; deploy an independent Enterprise read-only Fleet source once qualified")
+		}
+		// H-12: Production Kubernetes runtime MUST verify RuntimeClass handlers
+		// against the cluster (applies unconditionally to both TOML and env-var config).
+		if strings.EqualFold(strings.TrimSpace(v.GetString("runtime.driver")), string(RuntimeKubernetesDriver)) &&
+			!v.GetBool("runtime.kubernetes.verify_runtime_classes") {
+			return errors.New("production mode requires runtime.kubernetes.verify_runtime_classes=true")
 		}
 		if len(rawTOML) > 0 {
 			caps, err := ParseCapabilitiesTOML(rawTOML)

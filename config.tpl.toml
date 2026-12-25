@@ -976,7 +976,7 @@ max_retained_erased = 4096                # 16..65536
 # idle_ttl_seconds = 900                  # 15m (60..session_ttl_seconds)
 # max_sessions = 64                       # 1..1024
 # sync_interval_seconds = 5               # 1..300
-# min_sync_interval_ms = 1000             # 100..sync_interval_seconds*1000
+# min_sync_interval_ms = 1000             # 100..min(sync_interval_seconds*1000, 60000)
 # stale_after_seconds = 15                # >= sync_interval_seconds (3..600)
 # max_workspaces = 512                    # 1..4096
 # max_quarantined = 256                   # 1..2048

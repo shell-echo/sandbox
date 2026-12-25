@@ -1,4 +1,5 @@
 import { callProduct } from "/assets/client.generated.js";
+import { productOperations } from "/assets/client.generated.js";
 
 const $ = (selector) => document.querySelector(selector);
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -9,7 +10,7 @@ const capabilityProfiles = new Map([
   ["product.desktop", "product-desktop.v1"],
 ]);
 const state = {
-  csrf: "", capabilities: new Map(), workspaces: [], workspace: null, workspaceSwitchSeq: 0, sessions: [], socket: null,
+  csrf: "", capabilities: new Map(), workspaces: [], workspace: null, workspaceSwitchSeq: 0, sessions: [], socket: null, terminalLease: null, pendingTerminalLease: null,
   peer: null, channel: null, browserLease: null, browserGeneration: 0,
   reconnectAttempts: 0, reconnectTimer: null, intentionalBrowserClose: false,
   sequence: 0, pendingControls: new Map(),
@@ -401,13 +402,18 @@ function scheduleBrowserRecovery(wait = 800) {
     return;
   }
   const attempt = ++state.reconnectAttempts;
+  const switchSeq = state.workspaceSwitchSeq;
+  const targetWorkspaceId = state.workspace?.workspace_id;
   $("#browser-connection-state").textContent = `等待恢复 ${attempt}/3`;
   state.reconnectTimer = setTimeout(async () => {
     state.reconnectTimer = null;
+    if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) return;
     try {
       await loadSessions();
+      if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) return;
       await connectBrowser(true);
     } catch (error) {
+      if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) return;
       cleanupBrowserPeer();
       announce(`第 ${attempt} 次恢复失败`, true);
       scheduleBrowserRecovery(Math.min(6000, 800 * 2 ** attempt));
@@ -865,12 +871,42 @@ async function loadRecordings(expectedSeq = state.workspaceSwitchSeq) {
   if (!page.items.length) appendEmptyRow(body, 6, "暂无录制");
 }
 
+function releaseTerminalLeaseEntry(entry, reason, options = {}) {
+  if (!entry || entry.released || !entry.lease || !entry.workspaceId) return;
+  entry.released = true;
+  if (state.terminalLease === entry) state.terminalLease = null;
+  if (state.pendingTerminalLease === entry) state.pendingTerminalLease = null;
+  const payload = { fence: entry.lease.fence, reason };
+  if (options.keepalive) {
+    const op = productOperations.releaseControlLease;
+    if (op) {
+      const path = op.path
+        .replace("{workspace_id}", encodeURIComponent(entry.workspaceId))
+        .replace("{lease_id}", encodeURIComponent(entry.lease.lease_id));
+      fetch("/web" + path, {
+        method: op.method,
+        credentials: "same-origin",
+        keepalive: true,
+        headers: mutationHeaders("control-release"),
+        body: JSON.stringify(payload),
+      }).catch(() => {});
+    }
+    return;
+  }
+  callProduct("releaseControlLease", {
+    path: { workspace_id: entry.workspaceId, lease_id: entry.lease.lease_id },
+    headers: mutationHeaders("control-release"),
+    body: payload,
+  }).catch(() => {});
+}
+
 async function connectTerminal() {
   const session = state.sessions.find((item) => item.session_id === $("#session-select").value);
   if (!session || !state.workspace) return;
   const switchSeq = state.workspaceSwitchSeq;
   const targetWorkspaceId = state.workspace.workspace_id;
   let control = {};
+  let leaseEntry = null;
   if (session.requires_control_lease) {
     const freshWorkspace = await callProduct("getWorkspace", { path: { workspace_id: targetWorkspaceId } });
     if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) return;
@@ -879,20 +915,43 @@ async function connectTerminal() {
       path: { workspace_id: targetWorkspaceId }, headers: mutationHeaders("control"),
       body: { expected_workspace_version: freshWorkspace.version, scope: { scope_type: "session", scope_id: session.session_id }, duration_seconds: 120 },
     });
-    if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) return;
+    leaseEntry = { workspaceId: targetWorkspaceId, lease, released: false };
+    state.pendingTerminalLease = leaseEntry;
+    if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) {
+      releaseTerminalLeaseEntry(leaseEntry, "workspace switched during terminal lease acquire");
+      return;
+    }
     control = { control_lease_id: lease.lease_id, control_fence: lease.fence };
   }
-  const grant = await callProduct("createSessionConnectionGrant", {
-    path: { session_id: session.session_id }, headers: mutationHeaders("connect"),
-    body: { expected_session_version: session.version, protocol_profile: "product-terminal.v1", ...control },
-  });
-  if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) return;
-  disconnectTerminal();
-  const socket = new WebSocket(grant.gateway_uri, ["product-terminal.v1", `product-ticket.${grant.connection_ticket}`]);
+  let grant;
+  try {
+    grant = await callProduct("createSessionConnectionGrant", {
+      path: { session_id: session.session_id }, headers: mutationHeaders("connect"),
+      body: { expected_session_version: session.version, protocol_profile: "product-terminal.v1", ...control },
+    });
+  } catch (err) {
+    releaseTerminalLeaseEntry(leaseEntry, "terminal grant failed");
+    throw err;
+  }
+  if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) {
+    releaseTerminalLeaseEntry(leaseEntry, "workspace switched before terminal connect");
+    return;
+  }
+  disconnectTerminal("replaced by new terminal connection");
+  let socket;
+  try {
+    socket = new WebSocket(grant.gateway_uri, ["product-terminal.v1", `product-ticket.${grant.connection_ticket}`]);
+  } catch (err) {
+    releaseTerminalLeaseEntry(leaseEntry, "terminal websocket init failed");
+    throw err;
+  }
   socket.binaryType = "arraybuffer";
   state.socket = socket;
+  if (state.pendingTerminalLease === leaseEntry) state.pendingTerminalLease = null;
+  state.terminalLease = leaseEntry;
   socket.addEventListener("open", () => {
     if (state.socket !== socket || switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) {
+      releaseTerminalLeaseEntry(leaseEntry, "stale terminal socket");
       socket.close(1000, "stale terminal socket");
       return;
     }
@@ -902,16 +961,21 @@ async function connectTerminal() {
   socket.addEventListener("message", (event) => {
     if (state.socket !== socket) return;
     const bytes = event.data instanceof ArrayBuffer ? new Uint8Array(event.data) : new TextEncoder().encode(String(event.data));
-    $("#terminal").textContent += new TextDecoder().decode(bytes);
-    $("#terminal").scrollTop = $("#terminal").scrollHeight;
+    const term = $("#terminal");
+    let nextText = term.textContent + new TextDecoder().decode(bytes);
+    if (nextText.length > 262144) nextText = nextText.slice(nextText.length - 262144);
+    term.textContent = nextText;
+    term.scrollTop = term.scrollHeight;
   });
   socket.addEventListener("close", () => {
+    releaseTerminalLeaseEntry(leaseEntry, "terminal socket closed");
     if (state.socket !== socket) return;
     state.socket = null;
     setTerminalEnabled(false);
     announce("终端连接已关闭");
   });
   socket.addEventListener("error", () => {
+    releaseTerminalLeaseEntry(leaseEntry, "terminal socket error");
     if (state.socket !== socket) return;
     announce("终端连接失败", true);
   });
@@ -923,21 +987,36 @@ function setTerminalEnabled(enabled) {
   $("#terminal-input-form button").disabled = !enabled;
 }
 
-function disconnectTerminal() {
-  if (state.socket) state.socket.close(1000, "user disconnect");
+function disconnectTerminal(reason = "user disconnect") {
+  const reasonText = typeof reason === "string" && reason ? reason : "user disconnect";
+  const activeSocket = state.socket;
+  const activeLease = state.terminalLease;
   state.socket = null;
+  state.terminalLease = null;
+  if (activeSocket) activeSocket.close(1000, reasonText);
+  releaseTerminalLeaseEntry(activeLease, reasonText);
   setTerminalEnabled(false);
 }
 
+window.addEventListener("pagehide", () => {
+  releaseTerminalLeaseEntry(state.terminalLease, "page unloading", { keepalive: true });
+  releaseTerminalLeaseEntry(state.pendingTerminalLease, "page unloading", { keepalive: true });
+});
+
 async function loadFiles(refresh = false) {
-  const root = `/web/data/workspaces/${encodeURIComponent(state.workspace.workspace_id)}/slots/primary-code/files`;
+  if (!state.workspace) return;
+  const switchSeq = state.workspaceSwitchSeq;
+  const targetWorkspaceId = state.workspace.workspace_id;
+  const root = `/web/data/workspaces/${encodeURIComponent(targetWorkspaceId)}/slots/primary-code/files`;
   const path = $("#file-path").value;
   if (refresh) {
     const response = await fetch(`${root}/refresh?${new URLSearchParams({ path })}`, { method: "POST", credentials: "same-origin", headers: { "X-CSRF-Token": state.csrf } });
+    if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) return;
     if (!response.ok) throw new Error((await response.json()).message || "文件同步失败");
   }
   const response = await fetch(`${root}?${new URLSearchParams({ path, limit: "100" })}`, { credentials: "same-origin" });
   const page = await response.json();
+  if (switchSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) return;
   if (!response.ok) throw new Error(page.message || "文件读取失败");
   const body = $("#file-list");
   body.replaceChildren();
@@ -1037,12 +1116,18 @@ function report(error) { announce(error?.message || "请求失败", true); }
 $("#login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const input = $("#bearer");
-  try { await establishSession(input.value); input.value = ""; announce("安全会话已建立"); } catch (error) { report(error); }
+  const token = input.value;
+  input.value = "";
+  try { await establishSession(token); announce("安全会话已建立"); } catch (error) { report(error); }
 });
 $("#logout").addEventListener("click", async () => {
   disconnectTerminal();
   await Promise.all([disconnectBrowser(true), disconnectDesktop(true)]);
-  await fetch("/web/session", { method: "DELETE", credentials: "same-origin", headers: { "X-CSRF-Token": state.csrf } });
+  const response = await fetch("/web/session", { method: "DELETE", credentials: "same-origin", headers: { "X-CSRF-Token": state.csrf } });
+  if (!response.ok && response.status !== 401) {
+    report(new Error("退出会话失败，请重试"));
+    return;
+  }
   location.reload();
 });
 $("#refresh-workspaces").addEventListener("click", () => loadWorkspaces().catch(report));
@@ -1135,5 +1220,8 @@ if (themeToggle) {
     themeToggle.setAttribute("aria-label", isDark ? "切换浅色主题" : "切换深色主题");
   });
 }
+
+const loginSubmit = $("#login-submit");
+if (loginSubmit) loginSubmit.disabled = false;
 
 restoreSession().catch(report);

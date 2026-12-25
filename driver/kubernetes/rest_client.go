@@ -413,9 +413,15 @@ func (c *RESTClient) CreatePod(ctx context.Context, spec PodSpec) error {
 			"hostPID":                      spec.HostPID,
 			"hostIPC":                      spec.HostIPC,
 			"runtimeClassName":             optionalString(spec.RuntimeClassName),
-			"nodeSelector":                 spec.NodeSelector,
-			"tolerations":                  k8sTolerations(spec.Tolerations),
-			"volumes":                      vols,
+			"securityContext": map[string]any{
+				"runAsNonRoot": spec.SecurityContext.RunAsNonRoot,
+				"runAsUser":    spec.SecurityContext.RunAsUser,
+				"runAsGroup":   spec.SecurityContext.RunAsGroup,
+				"fsGroup":      spec.SecurityContext.FSGroup,
+			},
+			"nodeSelector": spec.NodeSelector,
+			"tolerations":  k8sTolerations(spec.Tolerations),
+			"volumes":      vols,
 			"containers": []map[string]any{
 				{
 					"name":            "sandbox",
@@ -514,6 +520,22 @@ func (c *RESTClient) CreateRuntimePodWithUID(ctx context.Context, spec RuntimePo
 			"securityContext": k8sContainerSecurityContext(ctr.SecurityContext),
 			"resources":       k8sResources(ctr.NanoCPUs, ctr.MemoryBytes, ctr.EphemeralStorageRequestBytes, ctr.EphemeralStorageLimitBytes),
 		}
+		if len(ctr.Ports) > 0 {
+			ports := make([]map[string]any, 0, len(ctr.Ports))
+			for _, cp := range ctr.Ports {
+				pm := map[string]any{
+					"containerPort": cp.ContainerPort,
+				}
+				if cp.Name != "" {
+					pm["name"] = cp.Name
+				}
+				if cp.Protocol != "" {
+					pm["protocol"] = cp.Protocol
+				}
+				ports = append(ports, pm)
+			}
+			item["ports"] = ports
+		}
 		if ctr.LivenessProbe != nil {
 			item["livenessProbe"] = k8sProbe(ctr.LivenessProbe)
 		}
@@ -598,7 +620,12 @@ type k8sPodWire struct {
 		NodeName         string `json:"nodeName"`
 		RuntimeClassName string `json:"runtimeClassName,omitempty"`
 		Containers       []struct {
-			Name      string `json:"name"`
+			Name  string   `json:"name"`
+			Args  []string `json:"args"`
+			Ports []struct {
+				Name          string `json:"name"`
+				ContainerPort int    `json:"containerPort"`
+			} `json:"ports"`
 			Resources struct {
 				Limits map[string]string `json:"limits"`
 			} `json:"resources"`
@@ -683,8 +710,22 @@ func (p k8sPodWire) toPodStatus() PodStatus {
 				}
 			}
 		}
-		if ctr.Name == "supervisor" && ctr.ReadinessProbe != nil && ctr.ReadinessProbe.HTTPGet != nil && ctr.ReadinessProbe.HTTPGet.Port > 0 {
-			supPort = ctr.ReadinessProbe.HTTPGet.Port
+		if ctr.Name == "supervisor" {
+			// Prefer explicit named "rpc" containerPort, then --listen arg port,
+			// and only fall back to readinessProbe.httpGet.port for legacy specs
+			// so dedicated mTLS HTTP probe ports never hijack RPC discovery.
+			for _, cp := range ctr.Ports {
+				if cp.Name == "rpc" && cp.ContainerPort > 0 {
+					supPort = cp.ContainerPort
+					break
+				}
+			}
+			if supPort == 0 {
+				supPort = parseListenArgPort(ctr.Args)
+			}
+			if supPort == 0 && ctr.ReadinessProbe != nil && ctr.ReadinessProbe.HTTPGet != nil && ctr.ReadinessProbe.HTTPGet.Port > 0 {
+				supPort = ctr.ReadinessProbe.HTTPGet.Port
+			}
 		}
 	}
 	var createdAt, startedAt time.Time
@@ -1034,9 +1075,9 @@ func parseK8sQuantityBytes(raw string) (int64, error) {
 			break
 		}
 	}
-	// M-06: Reject whitespace and rational slash syntax (e.g. "1/2Gi") which
-	// big.Rat accepts but Kubernetes resource.Quantity rejects.
-	if numPart == "" || strings.ContainsAny(numPart, " \t\r\n/") {
+	// M-06 + L-06: Enforce strict Kubernetes decimal/scientific lexical grammar
+	// (rejecting Go hex/octal/binary/underscore/rational-slash literals accepted by big.Rat).
+	if !isValidK8sDecimalLiteral(numPart) {
 		return 0, fmt.Errorf("invalid quantity %q", raw)
 	}
 	base, ok := new(big.Rat).SetString(numPart)
@@ -1055,6 +1096,75 @@ func parseK8sQuantityBytes(raw string) (int64, error) {
 		return 0, fmt.Errorf("quantity %q overflows int64", raw)
 	}
 	return q.Int64(), nil
+}
+
+func isValidK8sDecimalLiteral(s string) bool {
+	if s == "" {
+		return false
+	}
+	i := 0
+	if s[i] == '+' {
+		i++
+		if i >= len(s) {
+			return false
+		}
+	}
+	intDigits := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		intDigits++
+		i++
+	}
+	fracDigits := 0
+	if i < len(s) && s[i] == '.' {
+		i++
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			fracDigits++
+			i++
+		}
+	}
+	if intDigits == 0 && fracDigits == 0 {
+		return false
+	}
+	if i < len(s) {
+		if s[i] != 'e' && s[i] != 'E' {
+			return false
+		}
+		i++
+		if i < len(s) && (s[i] == '+' || s[i] == '-') {
+			i++
+		}
+		expDigits := 0
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			expDigits++
+			i++
+		}
+		if expDigits == 0 {
+			return false
+		}
+	}
+	return i == len(s)
+}
+
+func parseListenArgPort(args []string) int {
+	for i := 0; i < len(args); i++ {
+		var addr string
+		switch {
+		case args[i] == "--listen" && i+1 < len(args):
+			addr = args[i+1]
+		case strings.HasPrefix(args[i], "--listen="):
+			addr = strings.TrimPrefix(args[i], "--listen=")
+		default:
+			continue
+		}
+		_, portStr, err := net.SplitHostPort(strings.TrimSpace(addr))
+		if err != nil {
+			continue
+		}
+		if port, err := strconv.Atoi(portStr); err == nil && port > 0 && port <= 65535 {
+			return port
+		}
+	}
+	return 0
 }
 
 func optionalString(s string) any {
@@ -1148,11 +1258,15 @@ func k8sResources(nanoCPUs, memBytes, ephReq, ephLim int64) map[string]any {
 }
 
 func k8sProbe(p *ProbeSpec) map[string]any {
+	httpGet := map[string]any{
+		"path": p.Path,
+		"port": p.Port,
+	}
+	if s := strings.TrimSpace(p.Scheme); s != "" {
+		httpGet["scheme"] = s
+	}
 	return map[string]any{
-		"httpGet": map[string]any{
-			"path": p.Path,
-			"port": p.Port,
-		},
+		"httpGet":             httpGet,
 		"initialDelaySeconds": p.InitialDelaySeconds,
 		"periodSeconds":       p.PeriodSeconds,
 		"failureThreshold":    p.FailureThreshold,

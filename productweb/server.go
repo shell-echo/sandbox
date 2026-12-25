@@ -96,10 +96,12 @@ type Server struct {
 	webmExportAborted       atomic.Int64
 }
 
+const maxSessionCSRFDigests = 8
+
 type browserSession struct {
 	principal      productapi.Principal
 	encryptedToken []byte
-	csrfDigest     [32]byte
+	csrfDigests    [][32]byte
 	createdAt      time.Time
 	lastSeenAt     time.Time
 	expiresAt      time.Time
@@ -241,7 +243,7 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 }
 
 func securityHeaders(header http.Header, tls bool) {
-	header.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' wss:; img-src 'self'; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+	header.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' wss:; img-src 'self'; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 	header.Set("Cross-Origin-Opener-Policy", "same-origin")
 	header.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
 	header.Set("Referrer-Policy", "no-referrer")
@@ -283,8 +285,11 @@ func (s *Server) sessionRoute(writer http.ResponseWriter, request *http.Request)
 			writeWebError(writer, http.StatusServiceUnavailable, "WEB_SESSION_UNAVAILABLE", "session service unavailable")
 			return
 		}
-		session.csrfDigest = sha256.Sum256([]byte(csrf))
-		s.sessions.replace(sessionID, session)
+		if !s.sessions.appendCSRF(sessionID, sha256.Sum256([]byte(csrf))) {
+			http.SetCookie(writer, expiredSessionCookie())
+			writeWebError(writer, http.StatusUnauthorized, "WEB_SESSION_EXPIRED", "browser session expired")
+			return
+		}
 		writeWebJSON(writer, http.StatusOK, sessionDocument(session.principal, csrf, session.expiresAt))
 	case http.MethodDelete:
 		sessionID, session, ok := s.requireSession(writer, request)
@@ -318,7 +323,7 @@ func (s *Server) createSession(writer http.ResponseWriter, token string, princip
 	}
 	ciphertext := s.aead.Seal(nonce, nonce, []byte(token), []byte(s.origin))
 	now := s.clock().UTC()
-	session := browserSession{principal: principal, encryptedToken: ciphertext, csrfDigest: sha256.Sum256([]byte(csrf)), createdAt: now, lastSeenAt: now, expiresAt: now.Add(s.sessionTTL)}
+	session := browserSession{principal: principal, encryptedToken: ciphertext, csrfDigests: [][32]byte{sha256.Sum256([]byte(csrf))}, createdAt: now, lastSeenAt: now, expiresAt: now.Add(s.sessionTTL)}
 	if !s.sessions.create(sessionID, session) {
 		writeWebError(writer, http.StatusServiceUnavailable, "WEB_SESSION_CAPACITY", "session capacity is exhausted")
 		return
@@ -611,6 +616,28 @@ func (s *Server) requireSession(writer http.ResponseWriter, request *http.Reques
 		writeWebError(writer, http.StatusUnauthorized, "WEB_SESSION_EXPIRED", "browser session expired")
 		return "", browserSession{}, false
 	}
+	// H-19: Re-verify the encrypted Bearer token against the authoritative
+	// authenticator so revoked or downgraded principals immediately lose access
+	// on direct service routes (files, transfers, development, recordings).
+	token, err := s.decryptToken(session.encryptedToken)
+	if err != nil {
+		s.sessions.delete(sessionID)
+		http.SetCookie(writer, expiredSessionCookie())
+		writeWebError(writer, http.StatusUnauthorized, "WEB_SESSION_INVALID", "session is invalid")
+		return "", browserSession{}, false
+	}
+	livePrincipal, authErr := s.authenticator.Authenticate(request.Context(), token)
+	token = ""
+	if authErr != nil || livePrincipal.TenantID != session.principal.TenantID || livePrincipal.Actor != session.principal.Actor {
+		s.sessions.delete(sessionID)
+		http.SetCookie(writer, expiredSessionCookie())
+		writeWebError(writer, http.StatusUnauthorized, "WEB_SESSION_EXPIRED", "browser session expired")
+		return "", browserSession{}, false
+	}
+	if livePrincipal.Role != session.principal.Role {
+		session.principal = livePrincipal
+		s.sessions.updatePrincipal(sessionID, livePrincipal)
+	}
 	return sessionID, session, true
 }
 
@@ -642,7 +669,13 @@ func (s *Server) authorizeMutation(writer http.ResponseWriter, request *http.Req
 		return false
 	}
 	digest := sha256.Sum256([]byte(values[0]))
-	if subtle.ConstantTimeCompare(digest[:], session.csrfDigest[:]) != 1 {
+	matched := false
+	for i := range session.csrfDigests {
+		if subtle.ConstantTimeCompare(digest[:], session.csrfDigests[i][:]) == 1 {
+			matched = true
+		}
+	}
+	if !matched {
 		writeWebError(writer, http.StatusForbidden, "WEB_CSRF_REJECTED", "csrf token is invalid")
 		return false
 	}
@@ -688,6 +721,35 @@ func (s *sessionStore) get(sessionID string) (browserSession, bool) {
 	session.lastSeenAt = now
 	s.records[key] = session
 	return session, true
+}
+
+func (s *sessionStore) appendCSRF(sessionID string, digest [32]byte) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := sha256.Sum256([]byte(sessionID))
+	session, ok := s.records[key]
+	if !ok {
+		return false
+	}
+	digests := append(append([][32]byte(nil), session.csrfDigests...), digest)
+	if len(digests) > maxSessionCSRFDigests {
+		digests = digests[len(digests)-maxSessionCSRFDigests:]
+	}
+	session.csrfDigests = digests
+	s.records[key] = session
+	return true
+}
+
+func (s *sessionStore) updatePrincipal(sessionID string, principal productapi.Principal) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := sha256.Sum256([]byte(sessionID))
+	session, ok := s.records[key]
+	if !ok {
+		return
+	}
+	session.principal = principal
+	s.records[key] = session
 }
 
 func (s *sessionStore) replace(sessionID string, session browserSession) {

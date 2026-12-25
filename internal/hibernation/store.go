@@ -205,6 +205,14 @@ func validatePersistedRecord(rec WorkspaceRecord) error {
 	if rec.State == StateSnapshotVerified && rec.ActiveSnapshot == nil {
 		return errors.New("SNAPSHOT_VERIFIED record missing active_snapshot")
 	}
+	for i, sp := range rec.SlotSpecs {
+		if strings.TrimSpace(sp.CapabilityID) == "" {
+			return fmt.Errorf("slot_specs[%d] missing capability_id", i)
+		}
+		if sp.AccessMode != "view" && sp.AccessMode != "control" {
+			return fmt.Errorf("slot_specs[%d] invalid access_mode %q (must be view or control)", i, sp.AccessMode)
+		}
+	}
 	return nil
 }
 

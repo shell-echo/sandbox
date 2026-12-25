@@ -301,6 +301,7 @@ func TestEnterpriseTLSHttpsServerSecureCookieMTLSBreakGlassAndMetrics(t *testing
 		RequesterID:  "sre-mtls@corp",
 		ApproverID:   "lead-bob@corp",
 		Capability:   "frame_preview",
+		Action:       "slot.frame_preview",
 		ResourceRef:  wsRef,
 		SlotRef:      slotRef,
 		ReasonSHA256: hex.EncodeToString(rSum[:]),
@@ -605,13 +606,14 @@ func TestEnterpriseSecurityReleaseFixes_C01_C02_H04_H05_M08(t *testing.T) {
 	}
 
 	// Open a live view session on wsA/slotA with a signed "live" ticket.
-	signTicket := func(capName, wsRef, slotRef, reason, nonce string) string {
+	signTicket := func(capName, action, wsRef, slotRef, reason, nonce string) string {
 		rSum := sha256.Sum256([]byte(reason))
 		tok, err := fleetcore.SignDualApprovalTicket(fleetcore.DualApprovalTicket{
 			TicketID:     "INC-" + nonce,
 			RequesterID:  "sre-a@corp",
 			ApproverID:   "lead-bob@corp",
 			Capability:   capName,
+			Action:       action,
 			ResourceRef:  wsRef,
 			SlotRef:      slotRef,
 			ReasonSHA256: hex.EncodeToString(rSum[:]),
@@ -629,7 +631,7 @@ func TestEnterpriseSecurityReleaseFixes_C01_C02_H04_H05_M08(t *testing.T) {
 		"protocol_profile": "product-rfb.v1",
 		"access_mode":      "view",
 		"reason":           "SEV-1 view desktop A",
-		"ticket_id":        signTicket("live", wsA, slotA, "SEV-1 view desktop A", "openA"),
+		"ticket_id":        signTicket("live", "slot.live_session.open", wsA, slotA, "SEV-1 view desktop A", "openA"),
 	})
 	openReq := httptest.NewRequest(http.MethodPost, "/api/v1/workspaces/"+wsA+"/slots/"+slotA+"/live-sessions", bytes.NewReader(openBody))
 	openReq.Host = "127.0.0.1:18456"
@@ -650,7 +652,7 @@ func TestEnterpriseSecurityReleaseFixes_C01_C02_H04_H05_M08(t *testing.T) {
 	wrongTargetBody, _ := json.Marshal(map[string]any{
 		"access_mode": "control",
 		"reason":      "SEV-1 takeover desktop",
-		"ticket_id":   signTicket("takeover", wsB, slotB, "SEV-1 takeover desktop", "wrongB"),
+		"ticket_id":   signTicket("takeover", "slot.live_session.mode_control", wsB, slotB, "SEV-1 takeover desktop", "wrongB"),
 	})
 	mReq1 := httptest.NewRequest(http.MethodPost, "/api/v1/live-sessions/"+liveSess.SessionID+"/mode", bytes.NewReader(wrongTargetBody))
 	mReq1.Host = "127.0.0.1:18456"
@@ -669,7 +671,7 @@ func TestEnterpriseSecurityReleaseFixes_C01_C02_H04_H05_M08(t *testing.T) {
 	rightTargetBody, _ := json.Marshal(map[string]any{
 		"access_mode": "control",
 		"reason":      "SEV-1 takeover desktop",
-		"ticket_id":   signTicket("takeover", wsA, slotA, "SEV-1 takeover desktop", "rightA"),
+		"ticket_id":   signTicket("takeover", "slot.live_session.mode_control", wsA, slotA, "SEV-1 takeover desktop", "rightA"),
 	})
 	mReq2 := httptest.NewRequest(http.MethodPost, "/api/v1/live-sessions/"+liveSess.SessionID+"/mode", bytes.NewReader(rightTargetBody))
 	mReq2.Host = "127.0.0.1:18456"
@@ -743,7 +745,7 @@ func TestEnterpriseSecurityReleaseFixes_C01_C02_H04_H05_M08(t *testing.T) {
 
 	frameBody, _ := json.Marshal(map[string]any{
 		"reason":    "SEV-1 frame check",
-		"ticket_id": signTicket("frame_preview", wsA, slotA, "SEV-1 frame check", "frameFault"),
+		"ticket_id": signTicket("frame_preview", "slot.frame_preview", wsA, slotA, "SEV-1 frame check", "frameFault"),
 	})
 	fReq := httptest.NewRequest(http.MethodPost, "/api/v1/workspaces/"+wsA+"/slots/"+slotA+"/frame-preview", bytes.NewReader(frameBody))
 	fReq.Host = "127.0.0.1:18456"

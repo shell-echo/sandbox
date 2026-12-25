@@ -177,6 +177,17 @@ func (c *Coordinator) WorkerHealthy() bool {
 	return !c.workerPending && !c.workerQuarantined
 }
 
+// SetWritesEnabled toggles regular exec/file-write admission under coordinator lock.
+func (c *Coordinator) SetWritesEnabled(enabled bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if enabled {
+		c.tracker.EnableWrites()
+	} else {
+		c.tracker.DisableWrites()
+	}
+}
+
 func (c *Coordinator) AcquireExecLease() (*WriteLease, error) {
 	return c.acquireWriteLease(true)
 }

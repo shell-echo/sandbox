@@ -209,8 +209,8 @@ func (c *Controller) IssueLiveSession(ctx context.Context, req fleet.LiveSession
 func (c *Controller) pruneInactiveSessionsLocked(now time.Time) {
 	auth := c.liveSrv.Authority()
 	for id, sess := range c.liveSessions {
-		if sess.connectionID == "" {
-			continue // in-flight reservation
+		if sess.connectionID == "" || sess.connecting {
+			continue // in-flight issuance or WS upgrade handshake
 		}
 		if !sess.consumed {
 			if !sess.ticketExpiresAt.IsZero() && now.After(sess.ticketExpiresAt) {
@@ -455,6 +455,7 @@ func (c *Controller) ServeLiveWebSocket(w http.ResponseWriter, r *http.Request, 
 		return fleet.ErrTicketInvalid
 	}
 	sess.consumed = true
+	sess.connecting = true
 	rawTicket := sess.rawTicket
 	livePath := sess.livePath
 	proto := sess.protocol
@@ -462,6 +463,14 @@ func (c *Controller) ServeLiveWebSocket(w http.ResponseWriter, r *http.Request, 
 	sess.connectToken = ""
 	sess.rawTicket = ""
 	c.liveMu.Unlock()
+
+	defer func() {
+		c.liveMu.Lock()
+		if cur, stillTracked := c.liveSessions[sessionID]; stillTracked && cur == sess {
+			cur.connecting = false
+		}
+		c.liveMu.Unlock()
+	}()
 
 	r2 := r.Clone(r.Context())
 	r2.URL.Path = livePath

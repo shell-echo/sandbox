@@ -63,6 +63,7 @@ type trackedLiveSession struct {
 	connectToken    string // single-use Fleet-only WS token; wiped on consume (H2)
 	rawTicket       string // server-held Local Live ticket; NEVER sent to browser (H2)
 	consumed        bool
+	connecting      bool // true while ServeLiveWebSocket upgrade is in progress so pruner never drops it
 	ticketExpiresAt time.Time
 }
 

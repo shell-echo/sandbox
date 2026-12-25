@@ -150,6 +150,8 @@ type nonceEntry struct {
 // Authenticator enforces Ed25519 request verification, bounded O(1)-expiry
 // replay rejection, and response integrity signing for both success and error
 // responses of authenticated endpoints.
+const defaultMaxConcurrentBodyBytes = 32 << 20 // 32 MiB total concurrent unauthenticated RPC body budget (H-11)
+
 type Authenticator struct {
 	instanceID       string
 	podUID           string
@@ -160,6 +162,10 @@ type Authenticator struct {
 	maxBodyBytes     int64
 	maxReplayEntries int
 	now              func() time.Time
+
+	bodyBudgetMu       sync.Mutex
+	inFlightBodyBytes  int64
+	maxConcurrentBytes int64
 
 	mu     sync.Mutex
 	nonces map[string]time.Time
@@ -201,17 +207,43 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		cfg.Now = time.Now
 	}
 	return &Authenticator{
-		instanceID:       cfg.InstanceID,
-		podUID:           cfg.PodUID,
-		bootGeneration:   cfg.BootGeneration,
-		callerPubKey:     cfg.CallerPubKey,
-		serverPrivKey:    cfg.ServerPrivKey,
-		maxClockSkew:     cfg.MaxClockSkew,
-		maxBodyBytes:     cfg.MaxBodyBytes,
-		maxReplayEntries: cfg.MaxReplayEntries,
-		now:              cfg.Now,
-		nonces:           make(map[string]time.Time),
+		instanceID:         cfg.InstanceID,
+		podUID:             cfg.PodUID,
+		bootGeneration:     cfg.BootGeneration,
+		callerPubKey:       cfg.CallerPubKey,
+		serverPrivKey:      cfg.ServerPrivKey,
+		maxClockSkew:       cfg.MaxClockSkew,
+		maxBodyBytes:       cfg.MaxBodyBytes,
+		maxConcurrentBytes: max(defaultMaxConcurrentBodyBytes, cfg.MaxBodyBytes*2),
+		maxReplayEntries:   cfg.MaxReplayEntries,
+		now:                cfg.Now,
+		nonces:             make(map[string]time.Time),
 	}, nil
+}
+
+func (a *Authenticator) reserveBodyBudget(n int64) bool {
+	if n <= 0 {
+		return true
+	}
+	a.bodyBudgetMu.Lock()
+	defer a.bodyBudgetMu.Unlock()
+	if a.inFlightBodyBytes+n > a.maxConcurrentBytes {
+		return false
+	}
+	a.inFlightBodyBytes += n
+	return true
+}
+
+func (a *Authenticator) releaseBodyBudget(n int64) {
+	if n <= 0 {
+		return
+	}
+	a.bodyBudgetMu.Lock()
+	a.inFlightBodyBytes -= n
+	if a.inFlightBodyBytes < 0 {
+		a.inFlightBodyBytes = 0
+	}
+	a.bodyBudgetMu.Unlock()
 }
 
 func canonicalRequestPayload(method, requestURI, instanceID, podUID, bootGen, ts, nonce, rng, expectedSHA, chunkSHA, bodySHA string) []byte {
@@ -323,8 +355,26 @@ func (a *Authenticator) Wrap(next http.Handler) http.Handler {
 			return
 		}
 
+		if r.ContentLength > a.maxBodyBytes {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		budgetReserve := a.maxBodyBytes
+		if r.ContentLength >= 0 && r.ContentLength < budgetReserve {
+			budgetReserve = r.ContentLength
+		}
+		if !a.reserveBodyBudget(budgetReserve) {
+			http.Error(w, "server body buffer busy", http.StatusTooManyRequests)
+			return
+		}
+		defer a.releaseBodyBudget(budgetReserve)
+
 		body, err := io.ReadAll(io.LimitReader(r.Body, a.maxBodyBytes+1))
-		if err != nil || int64(len(body)) > a.maxBodyBytes {
+		if err != nil {
+			http.Error(w, "request body read failed", http.StatusRequestTimeout)
+			return
+		}
+		if int64(len(body)) > a.maxBodyBytes {
 			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
 			return
 		}

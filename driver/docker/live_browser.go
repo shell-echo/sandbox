@@ -497,7 +497,7 @@ func (d *Driver) OpenComposableSlotBrowserLiveSession(
 
 	// 6. Pump incoming CDP JPEG frames (+ steady target-FPS keepalive repeats so
 	// ffmpeg emits VP8 keyframes every ~1s and WebRTC renders immediately on connect).
-	go pumpCDPFramesToEncoder(sessCtx, cdp.frames, encIn, norm.MaxFPS)
+	go pumpCDPFramesToEncoder(sessCtx, cdp.done, cdp.frames, encIn, norm.MaxFPS)
 
 	return session, nil
 }
@@ -599,7 +599,7 @@ func (h *hostFFmpegCloser) Close() error {
 	return nil
 }
 
-func pumpCDPFramesToEncoder(ctx context.Context, frames <-chan []byte, dst io.WriteCloser, targetFPS int) {
+func pumpCDPFramesToEncoder(ctx context.Context, done <-chan struct{}, frames <-chan []byte, dst io.WriteCloser, targetFPS int) {
 	defer func() { _ = dst.Close() }()
 	period := time.Second / time.Duration(max(5, targetFPS))
 	if period > browserKeepalivePeriod {
@@ -612,6 +612,8 @@ func pumpCDPFramesToEncoder(ctx context.Context, frames <-chan []byte, dst io.Wr
 	for {
 		select {
 		case <-ctx.Done():
+			return
+		case <-done:
 			return
 		case frame, ok := <-frames:
 			if !ok {
@@ -805,7 +807,13 @@ func (c *cdpLiveClient) captureAndQueueFrame(ctx context.Context) (int, int, err
 
 func (c *cdpLiveClient) enqueueLatestFrame(jpg []byte) {
 	select {
+	case <-c.done:
+		return
+	default:
+	}
+	select {
 	case c.frames <- jpg:
+	case <-c.done:
 	default:
 		select {
 		case <-c.frames:
@@ -813,6 +821,7 @@ func (c *cdpLiveClient) enqueueLatestFrame(jpg []byte) {
 		}
 		select {
 		case c.frames <- jpg:
+		case <-c.done:
 		default:
 		}
 	}
@@ -827,7 +836,6 @@ func (c *cdpLiveClient) readLoop() {
 			delete(c.pending, id)
 		}
 		c.pendMu.Unlock()
-		close(c.frames)
 	}()
 
 	for {

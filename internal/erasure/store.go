@@ -213,6 +213,29 @@ func isValidState(st State) bool {
 	}
 }
 
+// ValidateReceiptForRecord verifies both cryptographic integrity of rcpt AND
+// strict identity cross-binding against rec (TenantID, WorkspaceID,
+// WorkspaceGeneration, StoragePrefix, deterministic ReceiptID, and KMS proof).
+func ValidateReceiptForRecord(rec Record, rcpt Receipt) error {
+	if err := VerifyReceipt(rcpt); err != nil {
+		return err
+	}
+	if rcpt.TenantID != rec.Target.TenantID ||
+		rcpt.WorkspaceID != rec.Target.WorkspaceID ||
+		rcpt.WorkspaceGeneration != rec.Target.WorkspaceGeneration ||
+		rcpt.StoragePrefix != rec.StoragePrefix {
+		return fmt.Errorf("%w: receipt identity does not match erasure record", ErrReceiptInvalid)
+	}
+	expectedID := fmt.Sprintf("erase_%s_%d", shortHash(rec.StoragePrefix), rec.Target.WorkspaceGeneration)
+	if rcpt.ReceiptID != expectedID {
+		return fmt.Errorf("%w: receipt_id %q does not match expected %q", ErrReceiptInvalid, rcpt.ReceiptID, expectedID)
+	}
+	if strings.TrimSpace(rec.Target.KMSKeyID) != "" && !rcpt.KMSShredded {
+		return fmt.Errorf("%w: receipt lacks kms_shredded proof for KMS-protected target", ErrReceiptInvalid)
+	}
+	return nil
+}
+
 func validatePersistedRecord(rec Record) error {
 	prefix, err := rec.Target.Validate()
 	if err != nil {
@@ -231,7 +254,7 @@ func validatePersistedRecord(rec Record) error {
 		if rec.Receipt == nil {
 			return errors.New("ERASED record missing compliance receipt")
 		}
-		if err := VerifyReceipt(*rec.Receipt); err != nil {
+		if err := ValidateReceiptForRecord(rec, *rec.Receipt); err != nil {
 			return fmt.Errorf("invalid receipt on ERASED record: %w", err)
 		}
 		// H3: If original target required KMS shredding, ERASED record MUST carry positive shredding proof.
@@ -239,12 +262,12 @@ func validatePersistedRecord(rec Record) error {
 			return errors.New("ERASED record required KMS shredding but lacks positive kms_shredded proof")
 		}
 	} else if rec.Receipt != nil {
-		if err := VerifyReceipt(*rec.Receipt); err != nil {
+		if err := ValidateReceiptForRecord(rec, *rec.Receipt); err != nil {
 			return fmt.Errorf("invalid receipt: %w", err)
 		}
 	}
 	if rec.PendingReceipt != nil {
-		if err := VerifyReceipt(*rec.PendingReceipt); err != nil {
+		if err := ValidateReceiptForRecord(rec, *rec.PendingReceipt); err != nil {
 			return fmt.Errorf("invalid pending_receipt: %w", err)
 		}
 	}

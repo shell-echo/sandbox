@@ -33,10 +33,11 @@ type toolAnnotations struct {
 func annotationsForTool(name string) *toolAnnotations {
 	switch name {
 	case "sandbox_health", "sandbox_list", "sandbox_inspect", "sandbox_exec_poll", "sandbox_exec_lookup",
-		"sandbox_capabilities_list", "sandbox_workspace_inspect", "sandbox_snapshot_list",
-		"sandbox_workspace_changes", "sandbox_workspace_file_read", "sandbox_workspace_file_grep":
+		"sandbox_capabilities_list", "sandbox_network_policies_list", "sandbox_workspace_inspect", "sandbox_snapshot_list",
+		"sandbox_workspace_changes":
 		return &toolAnnotations{ReadOnlyHint: true, DestructiveHint: false, IdempotentHint: true, OpenWorldHint: false}
-	case "sandbox_capability_ensure", "sandbox_start", "sandbox_stop":
+	case "sandbox_capability_ensure", "sandbox_start", "sandbox_stop",
+		"sandbox_workspace_file_read", "sandbox_workspace_file_grep":
 		return &toolAnnotations{ReadOnlyHint: false, DestructiveHint: false, IdempotentHint: true, OpenWorldHint: false}
 	case "sandbox_create", "sandbox_workspace_create", "sandbox_slot_attach",
 		"sandbox_code_context_create", "sandbox_workspace_code_context_create",
@@ -365,7 +366,35 @@ func (s *server) callHarnessTool(ctx context.Context, name string, rawArgs json.
 		}
 		b64Path := base64.StdEncoding.EncodeToString([]byte(rel))
 		b64Content := base64.StdEncoding.EncodeToString([]byte(a.Content))
-		cmd := fmt.Sprintf(`set -e; p=$(printf '%%s' '%s' | base64 -d); root=$(realpath /mnt/user-data); raw="/mnt/user-data/$p"; [ ! -L "$raw" ] || { echo "symlink write blocked" >&2; exit 2; }; parent=$(dirname "$raw"); mkdir -p "$parent"; realparent=$(realpath "$parent"); case "$realparent" in "$root"|"$root"/*) ;; *) echo "symlink escape blocked" >&2; exit 2 ;; esac; target="$realparent/$(basename "$raw")"; tmp="${target}.sbxtmp.$$"; printf '%%s' '%s' | base64 -d > "$tmp"; mv -f "$tmp" "$target"`, b64Path, b64Content)
+		cmd := fmt.Sprintf(`set -ef; command -v python3 >/dev/null 2>&1 || { echo "python3 required for atomic O_NOFOLLOW write" >&2; exit 2; }; p=$(printf '%%s' '%s' | base64 -d); SBX_REL="$p" SBX_B64='%s' python3 -c 'import base64,os,secrets,stat,sys
+rel=os.environ["SBX_REL"]
+data=base64.b64decode(os.environ["SBX_B64"])
+parts=[s for s in rel.split("/") if s and s!="."]
+if not parts or any(s==".." for s in parts): sys.exit(2)
+dfd=os.open("/mnt/user-data",os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+try:
+ for seg in parts[:-1]:
+  try: os.mkdir(seg,0o755,dir_fd=dfd)
+  except FileExistsError: pass
+  nfd=os.open(seg,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=dfd)
+  os.close(dfd); dfd=nfd
+ leaf=parts[-1]
+ try:
+  st=os.lstat(leaf,dir_fd=dfd)
+  if stat.S_ISLNK(st.st_mode) or stat.S_ISDIR(st.st_mode): sys.exit(2)
+ except FileNotFoundError: pass
+ tmp=".sbxtmp."+secrets.token_hex(8)
+ fd=os.open(tmp,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o644,dir_fd=dfd)
+ try:
+  with os.fdopen(fd,"wb") as f:
+   f.write(data); f.flush(); os.fsync(f.fileno())
+  os.replace(tmp,leaf,src_dir_fd=dfd,dst_dir_fd=dfd)
+ except Exception:
+  try: os.unlink(tmp,dir_fd=dfd)
+  except OSError: pass
+  raise
+finally:
+ os.close(dfd)'`, b64Path, b64Content)
 		reqMap := map[string]any{"command": cmd, "cwd": "/mnt/user-data", "timeout_seconds": 15}
 		if strings.TrimSpace(a.Capability) != "" {
 			reqMap["capability"] = strings.TrimSpace(a.Capability)

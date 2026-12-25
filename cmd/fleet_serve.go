@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	"github.com/shell-echo/sandbox/config"
@@ -67,7 +68,10 @@ func startEnterpriseFleetReloadWatcher(assembly *EnterpriseFleetAssembly) func()
 	sigCh := make(chan os.Signal, 1)
 	done := make(chan struct{})
 	signal.Notify(sigCh, syscall.SIGHUP)
+	var wg sync.WaitGroup
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		for {
 			select {
 			case <-done:
@@ -81,8 +85,12 @@ func startEnterpriseFleetReloadWatcher(assembly *EnterpriseFleetAssembly) func()
 			}
 		}
 	}()
+	var stopOnce sync.Once
 	return func() {
-		signal.Stop(sigCh)
-		close(done)
+		stopOnce.Do(func() {
+			signal.Stop(sigCh)
+			close(done)
+			wg.Wait()
+		})
 	}
 }

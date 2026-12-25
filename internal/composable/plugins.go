@@ -371,15 +371,25 @@ func (m *Manager) detachSlotIfIdle(
 	expectedSlotGen uint64,
 	idleTTL time.Duration,
 ) (bool, error) {
+	tenantID, releaseOp, err := m.enterWorkspaceOperation(ctx, tenantID, workspaceID)
+	if err != nil {
+		if errors.Is(err, ErrWorkspaceBusy) {
+			return false, nil
+		}
+		return false, err
+	}
+	defer releaseOp()
+
 	capID := string(capName)
 	var (
 		wsTenantID string
+		wsOwner    string
 		sessID     string
 		target     *PersistedSlot
 	)
-	err := m.store.TransactIfHealthy(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
-		_, ws, ok := lookupWorkspaceLocked(wss, tenantID, workspaceID)
-		if !ok {
+	err = m.store.TransactIfHealthy(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+		_, ws, ok := lookupWorkspaceExactLocked(wss, tenantID, workspaceID)
+		if !ok || ws.TenantID != tenantID {
 			return ErrWorkspaceMissing
 		}
 		if ws.Generation != wsGen {
@@ -411,6 +421,7 @@ func (m *Manager) detachSlotIfIdle(
 		}
 
 		wsTenantID = ws.TenantID
+		wsOwner = ws.OwnerSubject
 		sessID = ws.SessionID
 		slot.State = SlotRemoving
 		slot.UpdatedAt = now
@@ -425,6 +436,7 @@ func (m *Manager) detachSlotIfIdle(
 		return false, err
 	}
 
+	teardownAt := m.clock().UTC()
 	if m.onSlotRevoke != nil {
 		m.onSlotRevoke(workspaceID, target.SlotID, target.SlotGeneration)
 	}
@@ -445,8 +457,7 @@ func (m *Manager) detachSlotIfIdle(
 		return false, fmt.Errorf("reap idle %s slot: %w", capID, err)
 	}
 
-	m.clearSlotActivity(wsTenantID, workspaceID, capName)
-	if err := m.deleteSlotRecord(context.WithoutCancel(ctx), wsTenantID, workspaceID, wsGen, capID, target.SlotID, target.SlotGeneration); err != nil {
+	if err := m.finalizeDestroyedSlot(context.WithoutCancel(ctx), wsTenantID, wsOwner, workspaceID, wsGen, capName, target, teardownAt, true); err != nil {
 		return false, err
 	}
 	return true, nil

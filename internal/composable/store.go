@@ -28,6 +28,8 @@ type WorkspaceLifecycleState string
 const (
 	WorkspaceCreating       WorkspaceLifecycleState = "creating"
 	WorkspaceReady          WorkspaceLifecycleState = "ready"
+	WorkspaceRestoring      WorkspaceLifecycleState = "restoring"
+	WorkspaceRestoreFailed  WorkspaceLifecycleState = "restore_failed"
 	WorkspaceDestroying     WorkspaceLifecycleState = "destroying"
 	WorkspaceDestroyed      WorkspaceLifecycleState = "destroyed"
 	WorkspaceFailed         WorkspaceLifecycleState = "failed"
@@ -36,7 +38,7 @@ const (
 
 func isValidWorkspaceState(s WorkspaceLifecycleState) bool {
 	switch s {
-	case WorkspaceCreating, WorkspaceReady, WorkspaceDestroying, WorkspaceDestroyed, WorkspaceFailed, WorkspaceOutcomeUnknown:
+	case WorkspaceCreating, WorkspaceReady, WorkspaceRestoring, WorkspaceRestoreFailed, WorkspaceDestroying, WorkspaceDestroyed, WorkspaceFailed, WorkspaceOutcomeUnknown:
 		return true
 	default:
 		return false
@@ -278,6 +280,18 @@ func (s *Store) GetWorkspaceForTenant(tenantID, id string) (*PersistedWorkspace,
 	return cloneWorkspace(ws), true
 }
 
+// GetWorkspaceExact returns a deep defensive copy ONLY for the exact
+// (tenantID, id) store key without wildcard empty-tenant fallback.
+func (s *Store) GetWorkspaceExact(tenantID, id string) (*PersistedWorkspace, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	ws, ok := s.workspaces[WorkspaceStoreKey(tenantID, id)]
+	if !ok {
+		return nil, false
+	}
+	return cloneWorkspace(ws), true
+}
+
 // GetWorkspaceIfHealthy atomically verifies !needsRecovery and returns a deep
 // defensive copy of the workspace record under a single RLock (P1-03).
 func (s *Store) GetWorkspaceIfHealthy(id string) (*PersistedWorkspace, bool, error) {
@@ -293,6 +307,22 @@ func (s *Store) GetWorkspaceForTenantIfHealthy(tenantID, id string) (*PersistedW
 		return nil, false, ErrNotRecovered
 	}
 	ws, ok := s.findWorkspaceLocked(tenantID, id)
+	if !ok {
+		return nil, false, nil
+	}
+	return cloneWorkspace(ws), true, nil
+}
+
+// GetWorkspaceExactIfHealthy atomically verifies !needsRecovery and returns a
+// deep defensive copy ONLY for the exact (tenantID, id) store key without
+// wildcard empty-tenant fallback.
+func (s *Store) GetWorkspaceExactIfHealthy(tenantID, id string) (*PersistedWorkspace, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.needsRecovery {
+		return nil, false, ErrNotRecovered
+	}
+	ws, ok := s.workspaces[WorkspaceStoreKey(tenantID, id)]
 	if !ok {
 		return nil, false, nil
 	}

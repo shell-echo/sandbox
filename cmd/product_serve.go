@@ -368,7 +368,8 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 		}
 		fileGuest = client
 	}
-	var servedHandler http.Handler = apiHandler
+	var servedAPI http.Handler = apiHandler
+	var servedWeb http.Handler
 	if productConfig.Web.Enabled {
 		composed, webErr := buildProductProductionWebBFF(productConfig.Web, productCompositionInputs{
 			Capabilities:  productConfig.Capabilities,
@@ -384,19 +385,23 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 		if webErr != nil {
 			return webErr
 		}
-		servedHandler = composed.Web
+		servedWeb = composed.Web
 	}
 	if productMetrics, mErr := telemetry.New([]telemetry.Metric{
 		{Name: "sandbox_product_requests_total"},
 		{Name: "sandbox_product_errors_total"},
 	}); mErr == nil {
-		servedHandler = telemetry.HTTPMiddleware(
+		mw := telemetry.HTTPMiddleware(
 			productMetrics,
 			"sandbox_product_requests_total",
 			"sandbox_product_errors_total",
-		)(servedHandler)
+		)
+		servedAPI = mw(servedAPI)
+		if servedWeb != nil {
+			servedWeb = mw(servedWeb)
+		}
 	}
-	productServer, err := productprocess.NewTLSServer(productConfig.API, servedHandler, readiness, tlsConfig)
+	productServer, err := productprocess.NewTLSServerWithWeb(productConfig.API, servedAPI, servedWeb, readiness, tlsConfig)
 	if err != nil {
 		return err
 	}

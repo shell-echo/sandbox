@@ -338,7 +338,12 @@ func syncWithSourceConsistencyCheck(ctx context.Context, srcCli, dstCli *podclie
 	if err != nil {
 		return podclient.SyncStats{}, fmt.Errorf("snapshot source manifest before sync: %w", err)
 	}
-	stats, err := podclient.SyncWorkspaceCrossNode(ctx, srcCli, dstCli, opts)
+	// M-16c: Always defer MarkReady on the destination until source manifest
+	// stability has been re-verified post-transfer, then explicitly promote!
+	wantReady := opts.MarkReady
+	stagedOpts := opts
+	stagedOpts.MarkReady = false
+	stats, err := podclient.SyncWorkspaceCrossNode(ctx, srcCli, dstCli, stagedOpts)
 	if err != nil {
 		return stats, err
 	}
@@ -346,8 +351,16 @@ func syncWithSourceConsistencyCheck(ctx context.Context, srcCli, dstCli *podclie
 	if err != nil {
 		return stats, fmt.Errorf("verify source manifest stability after sync: %w", err)
 	}
-	if after.Manifest.ManifestSHA256 != before.Manifest.ManifestSHA256 {
-		return stats, fmt.Errorf("%w: source workspace mutated during cross-node transfer (manifest sha changed)", ErrOwnershipMismatch)
+	if stats.SourceManifestSHA256 != before.Manifest.ManifestSHA256 ||
+		after.Manifest.ManifestSHA256 != before.Manifest.ManifestSHA256 ||
+		stats.SealedSeq != before.SealedSeq ||
+		after.SealedSeq != before.SealedSeq {
+		return stats, fmt.Errorf("%w: source workspace mutated during cross-node transfer (manifest or sealed seq changed)", ErrOwnershipMismatch)
+	}
+	if wantReady {
+		if err := dstCli.SetState(ctx, "ready"); err != nil {
+			return stats, fmt.Errorf("promote destination pod to ready after verified sync: %w", err)
+		}
 	}
 	return stats, nil
 }

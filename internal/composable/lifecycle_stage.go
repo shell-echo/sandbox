@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/shell-echo/sandbox/instance"
 )
@@ -52,9 +53,9 @@ func (m *Manager) AcquireLifecycleOwner(ctx context.Context, tenantID, workspace
 	if m.lifecycleOwners == nil {
 		m.lifecycleOwners = make(map[string]string)
 	}
-	if _, held := m.lifecycleOwners[wsKey]; held {
+	if _, held := m.lifecycleOwners[wsKey]; held || m.lifecycleShared[wsKey] > 0 {
 		m.mu.Unlock()
-		return "", nil, fmt.Errorf("%w: workspace %q has an active lifecycle transition", ErrWorkspaceBusy, workspaceID)
+		return "", nil, fmt.Errorf("%w: workspace %q has an active operation or lifecycle transition", ErrWorkspaceBusy, workspaceID)
 	}
 	m.lifecycleOwners[wsKey] = tok
 	m.mu.Unlock()
@@ -71,18 +72,47 @@ func (m *Manager) AcquireLifecycleOwner(ctx context.Context, tenantID, workspace
 	return tok, release, nil
 }
 
-func (m *Manager) checkLifecycleAdmission(ctx context.Context, tenantID, workspaceID string) error {
-	wsKey := WorkspaceStoreKey(tenantID, workspaceID)
+// enterWorkspaceOperation acquires a shared (re-entrant) operational lease on
+// (tenantID, workspaceID) for the full duration of a workspace mutation so
+// AcquireLifecycleOwner cannot race with an in-flight Create/Attach/Detach/
+// Destroy/Snapshot operation. When tenantID is empty (single-tenant compat
+// callers), it resolves the unique persisted tenant first and returns it so
+// downstream lookups remain pinned to the exact locked tenant key.
+func (m *Manager) enterWorkspaceOperation(ctx context.Context, tenantID, workspaceID string) (string, func(), error) {
+	resolvedTenant := tenantID
+	if resolvedTenant == "" && m.store != nil {
+		if ws, ok := m.store.GetWorkspaceForTenant("", workspaceID); ok && ws.TenantID != "" {
+			resolvedTenant = ws.TenantID
+		}
+	}
+	wsKey := WorkspaceStoreKey(resolvedTenant, workspaceID)
 	m.mu.Lock()
-	owner := m.lifecycleOwners[wsKey]
+	if owner := m.lifecycleOwners[wsKey]; owner != "" {
+		m.mu.Unlock()
+		if lifecycleOpTokenFromContext(ctx) == owner {
+			return resolvedTenant, func() {}, nil
+		}
+		return "", nil, fmt.Errorf("%w: workspace %q is locked by an in-progress lifecycle operation", ErrWorkspaceBusy, workspaceID)
+	}
+	if m.lifecycleShared == nil {
+		m.lifecycleShared = make(map[string]int)
+	}
+	m.lifecycleShared[wsKey]++
 	m.mu.Unlock()
-	if owner == "" {
-		return nil
-	}
-	if lifecycleOpTokenFromContext(ctx) == owner {
-		return nil
-	}
-	return fmt.Errorf("%w: workspace %q is locked by an in-progress lifecycle operation", ErrWorkspaceBusy, workspaceID)
+
+	released := false
+	return resolvedTenant, func() {
+		m.mu.Lock()
+		if !released {
+			released = true
+			if n := m.lifecycleShared[wsKey]; n <= 1 {
+				delete(m.lifecycleShared, wsKey)
+			} else {
+				m.lifecycleShared[wsKey] = n - 1
+			}
+		}
+		m.mu.Unlock()
+	}, nil
 }
 
 // StagedSlotSpec specifies an exact capability and access mode to restore
@@ -100,15 +130,21 @@ func (m *Manager) CreateWorkspaceStaged(ctx context.Context, spec WorkspaceSpec)
 	if err := m.checkRecovered(); err != nil {
 		return 0, err
 	}
-	if err := m.checkLifecycleAdmission(ctx, spec.TenantID, spec.ID); err != nil {
-		return 0, err
-	}
 	if spec.ID == "" {
 		return 0, fmt.Errorf("%w: workspace id is required", ErrInvalidWorkspace)
 	}
 	if err := instance.ValidateID(spec.ID); err != nil {
 		return 0, fmt.Errorf("%w: %v", ErrInvalidWorkspace, err)
 	}
+	if strings.TrimSpace(spec.TenantID) == "" {
+		return 0, fmt.Errorf("%w: tenant_id is required", ErrInvalidWorkspace)
+	}
+	resolvedTenant, releaseOp, err := m.enterWorkspaceOperation(ctx, spec.TenantID, spec.ID)
+	if err != nil {
+		return 0, err
+	}
+	defer releaseOp()
+	spec.TenantID = resolvedTenant
 	if spec.NetworkPolicyRef != "" {
 		if _, ok := m.networkPolicies[spec.NetworkPolicyRef]; !ok {
 			return 0, fmt.Errorf("%w: unknown network_policy_ref %q", ErrInvalidWorkspace, spec.NetworkPolicyRef)
@@ -125,7 +161,7 @@ func (m *Manager) CreateWorkspaceStaged(ctx context.Context, spec WorkspaceSpec)
 	now := m.clock()
 	wsKey := WorkspaceStoreKey(spec.TenantID, spec.ID)
 	var wsGen uint64
-	err := m.store.TransactFullIfHealthy(ctx, func(wss map[string]*PersistedWorkspace, nextGen map[string]uint64, _ map[string]QuarantinedSlotRecord) error {
+	err = m.store.TransactFullIfHealthy(ctx, func(wss map[string]*PersistedWorkspace, nextGen map[string]uint64, _ map[string]QuarantinedSlotRecord) error {
 		if _, exists := wss[wsKey]; exists {
 			return ErrWorkspaceExists
 		}
@@ -188,9 +224,14 @@ func (m *Manager) RestoreSnapshotStaged(ctx context.Context, tenantID, workspace
 	if err := m.checkRecovered(); err != nil {
 		return WorkspaceSnapshot{}, err
 	}
-	if err := m.checkLifecycleAdmission(ctx, tenantID, workspaceID); err != nil {
+	if strings.TrimSpace(tenantID) == "" {
+		return WorkspaceSnapshot{}, fmt.Errorf("%w: tenant_id is required", ErrInvalidWorkspace)
+	}
+	tenantID, releaseOp, err := m.enterWorkspaceOperation(ctx, tenantID, workspaceID)
+	if err != nil {
 		return WorkspaceSnapshot{}, err
 	}
+	defer releaseOp()
 	if !m.SupportsSnapshots() {
 		return WorkspaceSnapshot{}, ErrSnapshotUnsupported
 	}
@@ -205,7 +246,7 @@ func (m *Manager) RestoreSnapshotStaged(ctx context.Context, tenantID, workspace
 	unlockSession := m.lockWorkspaceSession(WorkspaceStoreKey(tenantID, workspaceID))
 	defer unlockSession()
 
-	ws, ok := m.store.GetWorkspaceForTenant(tenantID, workspaceID)
+	ws, ok := m.store.GetWorkspaceExact(tenantID, workspaceID)
 	if !ok {
 		return WorkspaceSnapshot{}, ErrWorkspaceMissing
 	}
@@ -231,9 +272,11 @@ func (m *Manager) PublishHydratedWorkspace(ctx context.Context, tenantID, worksp
 	if err := m.checkRecovered(); err != nil {
 		return WorkspaceState{}, err
 	}
-	if err := m.checkLifecycleAdmission(ctx, tenantID, workspaceID); err != nil {
+	tenantID, releaseOp, err := m.enterWorkspaceOperation(ctx, tenantID, workspaceID)
+	if err != nil {
 		return WorkspaceState{}, err
 	}
+	defer releaseOp()
 	if expectedWSGen == 0 {
 		return WorkspaceState{}, fmt.Errorf("%w: expected_generation is required", ErrInvalidWorkspace)
 	}
@@ -256,7 +299,7 @@ func (m *Manager) PublishHydratedWorkspace(ctx context.Context, tenantID, worksp
 		}
 		mode := s.AccessMode
 		if !mode.IsValid() {
-			mode = compiled.DefaultAccessMode
+			return WorkspaceState{}, fmt.Errorf("%w: capability %q has missing or invalid persisted access_mode %q", ErrInvalidWorkspace, compiled.ID, mode)
 		}
 		if !compiled.SupportsAccessMode(mode) {
 			return WorkspaceState{}, fmt.Errorf("%w: capability %q no longer supports persisted access_mode %q", ErrInvalidWorkspace, compiled.ID, mode)
@@ -287,5 +330,5 @@ func (m *Manager) PublishHydratedWorkspace(ctx context.Context, tenantID, worksp
 		return WorkspaceState{}, err
 	}
 	m.observeWorkspaceActivated()
-	return m.SnapshotForTenant(tenantID, workspaceID)
+	return m.snapshotExactForTenant(tenantID, workspaceID)
 }

@@ -275,13 +275,69 @@ func (m *Manager) observeWorkspaceActivated() {
 	}
 }
 
+// QuotaAdopter is an optional QuotaController extension that unconditionally
+// adopts a surviving physical allocation as Committed when reservation commit
+// failed (e.g. TTL expired) and teardown compensation also failed.
+type QuotaAdopter interface {
+	AdoptCommitted(ctx context.Context, alloc QuotaAllocation) error
+}
+
+const maxPendingQuotaReleases = 1024
+
+func (m *Manager) drainPendingQuotaReleases(ctx context.Context) {
+	if m.quotaCtrl == nil {
+		return
+	}
+	m.mu.Lock()
+	if len(m.pendingQuotaReleases) == 0 {
+		m.mu.Unlock()
+		return
+	}
+	ids := make([]string, 0, len(m.pendingQuotaReleases))
+	for id := range m.pendingQuotaReleases {
+		ids = append(ids, id)
+	}
+	m.mu.Unlock()
+
+	for _, id := range ids {
+		if err := m.quotaCtrl.Release(ctx, id); err == nil {
+			m.mu.Lock()
+			delete(m.pendingQuotaReleases, id)
+			m.mu.Unlock()
+		}
+	}
+}
+
+func (m *Manager) recordPendingQuotaRelease(reservationID string) {
+	if reservationID == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.pendingQuotaReleases == nil {
+		m.pendingQuotaReleases = make(map[string]struct{})
+	}
+	if len(m.pendingQuotaReleases) < maxPendingQuotaReleases {
+		m.pendingQuotaReleases[reservationID] = struct{}{}
+	}
+}
+
 func (m *Manager) releaseWorkspaceQuotaByID(ctx context.Context, tenantID, workspaceID string, wsGen uint64, storedID string, wasActive bool) error {
 	var err error
 	if m.quotaCtrl != nil {
-		err = m.quotaCtrl.Release(ctx, effectiveWorkspaceQuotaID(tenantID, workspaceID, wsGen, storedID))
+		resID := effectiveWorkspaceQuotaID(tenantID, workspaceID, wsGen, storedID)
+		err = m.quotaCtrl.Release(ctx, resID)
 		if err != nil {
-			// M1: Attempt immediate reconciliation on Release error to avoid leaked holds.
-			_ = m.reconcileQuotaOnRecovery(ctx)
+			// Targeted retry only: never run unsynchronized full Reconcile online
+			// as that can evict concurrent in-flight reservations.
+			if retryErr := m.quotaCtrl.Release(ctx, resID); retryErr == nil {
+				err = nil
+			} else {
+				err = retryErr
+				m.recordPendingQuotaRelease(resID)
+			}
+		} else {
+			m.drainPendingQuotaReleases(ctx)
 		}
 	}
 	if wasActive && m.lifecycleMetrics != nil {
@@ -323,6 +379,23 @@ func (m *Manager) commitSlotQuota(ctx context.Context, tenantID, workspaceID str
 	return m.quotaCtrl.Commit(ctx, slotQuotaReservationID(tenantID, workspaceID, wsGen, capID, slotGen))
 }
 
+func (m *Manager) adoptCommittedSlotQuota(ctx context.Context, tenantID, ownerSubject, workspaceID string, wsGen uint64, capSpec CapabilitySpec, slotGen uint64) error {
+	if m.quotaCtrl == nil {
+		return nil
+	}
+	alloc := QuotaAllocation{
+		ReservationID: slotQuotaReservationID(tenantID, workspaceID, wsGen, capSpec.ID, slotGen),
+		TenantID:      effectiveQuotaTenant(tenantID),
+		PrincipalID:   effectiveQuotaPrincipal(ownerSubject, tenantID),
+		WorkspaceID:   workspaceID,
+		Delta:         slotQuotaDeltaForSpec(capSpec),
+	}
+	if adopter, ok := m.quotaCtrl.(QuotaAdopter); ok {
+		return adopter.AdoptCommitted(ctx, alloc)
+	}
+	return m.quotaCtrl.Commit(ctx, alloc.ReservationID)
+}
+
 func (m *Manager) observeSlotActivated(capID string) {
 	if m.lifecycleMetrics != nil {
 		m.lifecycleMetrics.AddActiveSlot(capID, "standard", 1)
@@ -332,10 +405,17 @@ func (m *Manager) observeSlotActivated(capID string) {
 func (m *Manager) releaseSlotQuotaByID(ctx context.Context, tenantID, workspaceID string, wsGen uint64, capID string, slotGen uint64, storedID string, wasActive bool) error {
 	var err error
 	if m.quotaCtrl != nil {
-		err = m.quotaCtrl.Release(ctx, effectiveSlotQuotaID(tenantID, workspaceID, wsGen, capID, slotGen, storedID))
+		resID := effectiveSlotQuotaID(tenantID, workspaceID, wsGen, capID, slotGen, storedID)
+		err = m.quotaCtrl.Release(ctx, resID)
 		if err != nil {
-			// M1: Attempt immediate reconciliation on Release error to prevent capacity leak.
-			_ = m.reconcileQuotaOnRecovery(ctx)
+			if retryErr := m.quotaCtrl.Release(ctx, resID); retryErr == nil {
+				err = nil
+			} else {
+				err = retryErr
+				m.recordPendingQuotaRelease(resID)
+			}
+		} else {
+			m.drainPendingQuotaReleases(ctx)
 		}
 	}
 	if wasActive && m.lifecycleMetrics != nil {
@@ -442,5 +522,11 @@ func (m *Manager) reconcileQuotaOnRecovery(ctx context.Context) error {
 			Delta:         delta,
 		})
 	}
-	return m.quotaCtrl.Reconcile(ctx, active)
+	err := m.quotaCtrl.Reconcile(ctx, active)
+	if err == nil {
+		m.mu.Lock()
+		clear(m.pendingQuotaReleases)
+		m.mu.Unlock()
+	}
+	return err
 }

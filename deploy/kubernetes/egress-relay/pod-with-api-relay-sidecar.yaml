@@ -46,7 +46,37 @@ metadata:
     sandbox.shell-echo.io/egress-mode: api-relay
 spec:
   automountServiceAccountToken: false
+  securityContext:
+    fsGroup: 65532
   initContainers:
+    # Stage a regular mode-0400 file owned by UID 65532 inside a sidecar-only
+    # memory volume (avoiding both ..data symlinks and Kata-forbidden subPath).
+    - name: stage-relay-secrets
+      image: sandbox/coding:local
+      command: ["/bin/sh", "-c", "umask 0377 && cp /var/run/relay-secret-src/upstream-api.token /run/sandbox-relay-secrets/upstream-api.token && chmod 0400 /run/sandbox-relay-secrets/upstream-api.token"]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault
+      resources:
+        limits:
+          cpu: "100m"
+          memory: "32Mi"
+        requests:
+          cpu: "10m"
+          memory: "16Mi"
+      volumeMounts:
+        - name: relay-secrets-src
+          mountPath: /var/run/relay-secret-src
+          readOnly: true
+        - name: relay-secrets-staged
+          mountPath: /run/sandbox-relay-secrets
     - name: egress-relay
       image: sandbox/egress-relay:local
       restartPolicy: Always # Native Kubernetes sidecar (1.29+)
@@ -69,25 +99,17 @@ spec:
           cpu: "50m"
           memory: "16Mi"
       readinessProbe:
-        httpGet:
-          host: 127.0.0.1
-          port: 18090
-          path: /healthz
+        exec:
+          command: ["/usr/local/bin/sandbox-egress-relay", "healthcheck", "--config", "/etc/sandbox-egress-relay/config.json"]
         initialDelaySeconds: 0
         periodSeconds: 1
-        timeoutSeconds: 1
+        timeoutSeconds: 2
       volumeMounts:
         - name: relay-config
           mountPath: /etc/sandbox-egress-relay
           readOnly: true
-        # Use subPath so kubelet mounts a regular 0400 file rather than a
-        # ..data symlink (sandbox-egress-relay enforces O_NOFOLLOW + 0600/0400).
-        # For live in-place rotation, use an atomic-rename secret sync agent
-        # writing regular 0600 files into an emptyDir(Memory) shared only with
-        # this sidecar.
-        - name: relay-secrets
-          mountPath: /run/sandbox-relay-secrets/upstream-api.token
-          subPath: upstream-api.token
+        - name: relay-secrets-staged
+          mountPath: /run/sandbox-relay-secrets
           readOnly: true
   containers:
     - name: workload
@@ -105,13 +127,17 @@ spec:
           drop: ["ALL"]
         seccompProfile:
           type: RuntimeDefault
-      # Notice: relay-secrets is intentionally NOT mounted in the workload container.
+      # Notice: relay-secrets-src and relay-secrets-staged are intentionally NOT mounted here.
   volumes:
     - name: relay-config
       configMap:
         name: sandbox-egress-relay-config
         defaultMode: 0444
-    - name: relay-secrets
+    - name: relay-secrets-src
       secret:
         secretName: sandbox-upstream-api-secret
-        defaultMode: 0400
+        defaultMode: 0440
+    - name: relay-secrets-staged
+      emptyDir:
+        medium: Memory
+        sizeLimit: 1Mi

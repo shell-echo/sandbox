@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -17,9 +18,29 @@ import (
 
 // Client talks to a sandbox Local Composable HTTP API endpoint.
 type Client struct {
-	Endpoint   string
-	APIToken   string
-	HTTPClient *http.Client
+	Endpoint          string
+	APIToken          string
+	AllowInsecureHTTP bool
+	HTTPClient        *http.Client
+}
+
+func isLoopbackEndpoint(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	if u.Scheme != "http" {
+		return false
+	}
+	h := strings.ToLower(u.Hostname())
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }
 
 var defaultNoRedirectHTTPClient = &http.Client{
@@ -218,7 +239,17 @@ func validateHeaderValue(v, name string) error {
 	return nil
 }
 
+func (c *Client) validateRequestTransport() error {
+	if c.APIToken != "" && !c.AllowInsecureHTTP && !isLoopbackEndpoint(c.Endpoint) {
+		return fmt.Errorf("refusing to send bearer token over non-loopback plaintext http endpoint %q", c.Endpoint)
+	}
+	return nil
+}
+
 func (c *Client) doJSON(ctx context.Context, method, path string, body any, headers map[string]string, dst any) error {
+	if err := c.validateRequestTransport(); err != nil {
+		return err
+	}
 	var bodyReader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -255,6 +286,13 @@ func (c *Client) doJSON(ctx context.Context, method, path string, body any, head
 		}
 		_ = json.Unmarshal(raw, &errPayload)
 		return &APIError{Status: resp.StatusCode, Code: errPayload.Code, Body: string(raw)}
+	}
+	var envelope struct {
+		Success *bool  `json:"success"`
+		Code    string `json:"code"`
+	}
+	if json.Unmarshal(raw, &envelope) == nil && envelope.Success != nil && !*envelope.Success {
+		return &APIError{Status: resp.StatusCode, Code: envelope.Code, Body: string(raw)}
 	}
 	if dst == nil {
 		return nil
@@ -363,6 +401,9 @@ func (c *Client) FinalizeRecording(ctx context.Context, recordingID string) (Rec
 // /composable/recordings/{recordingID}/video with optional Range and If-Range.
 // Callers must close the returned VideoStreamResponse.
 func (c *Client) OpenRecordingVideo(ctx context.Context, method, recordingID, byteRange, ifRange string) (*VideoStreamResponse, error) {
+	if err := c.validateRequestTransport(); err != nil {
+		return nil, err
+	}
 	rid, err := validatePathSegment(recordingID, "recordingID")
 	if err != nil {
 		return nil, err

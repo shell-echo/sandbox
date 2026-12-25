@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"flag"
@@ -52,6 +54,7 @@ func runSupervisor(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("supervisor", flag.ContinueOnError)
 	var (
 		listenAddr       = fs.String("listen", "127.0.0.1:8080", "HTTP listen address")
+		probeListenAddr  = fs.String("probe-listen", "", "optional dedicated HTTP listen address serving only /livez and /readyz probes (recommended when mTLS is enabled on --listen)")
 		bootstrapSocket  = fs.String("bootstrap-socket", "/run/sandbox/bootstrap.sock", "one-time UDS path for worker bootstrap")
 		instanceID       = fs.String("instance-id", os.Getenv("SANDBOX_INSTANCE_ID"), "sandbox instance identifier")
 		podUID           = fs.String("pod-uid", os.Getenv("SANDBOX_POD_UID"), "optional Kubernetes Pod UID bound to request auth")
@@ -69,6 +72,9 @@ func runSupervisor(ctx context.Context, args []string) error {
 		extensionsDir    = fs.String("extensions-dir", "", "optional directory for dynamic read-only user extension bundles")
 		initialReady     = fs.Bool("initial-ready", false, "mark /readyz immediately after worker attaches")
 		bootstrapTimeout = fs.Duration("bootstrap-timeout", 30*time.Second, "deadline waiting for worker bootstrap handshake")
+		tlsCertFile      = fs.String("tls-cert-file", os.Getenv("SANDBOX_SUPERVISOR_TLS_CERT_FILE"), "optional TLS server certificate PEM file for HTTPS supervisor transport")
+		tlsKeyFile       = fs.String("tls-key-file", os.Getenv("SANDBOX_SUPERVISOR_TLS_KEY_FILE"), "optional TLS server private key PEM file for HTTPS supervisor transport")
+		tlsClientCAFile  = fs.String("tls-client-ca-file", os.Getenv("SANDBOX_SUPERVISOR_TLS_CLIENT_CA_FILE"), "optional client CA PEM file to require mTLS on supervisor transport")
 	)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -113,18 +119,50 @@ func runSupervisor(ctx context.Context, args []string) error {
 	}
 	defer sup.Close()
 
+	tlsCfg, err := buildSupervisorTLSConfig(*tlsCertFile, *tlsKeyFile, *tlsClientCAFile)
+	if err != nil {
+		return err
+	}
+
 	httpSrv := &http.Server{
 		Addr:              *listenAddr,
 		Handler:           sup.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    32 << 10,
+		TLSConfig:         tlsCfg,
 	}
 	ln, err := net.Listen("tcp", *listenAddr)
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", *listenAddr, err)
 	}
+	serveLn := ln
+	if tlsCfg != nil {
+		serveLn = tls.NewListener(ln, tlsCfg)
+	}
+	var probeSrv *http.Server
+	if addr := strings.TrimSpace(*probeListenAddr); addr != "" {
+		probeLn, pErr := net.Listen("tcp", addr)
+		if pErr != nil {
+			_ = ln.Close()
+			return fmt.Errorf("listen probe %s: %w", addr, pErr)
+		}
+		probeSrv = &http.Server{
+			Addr:              addr,
+			Handler:           sup.Probes().Handler(),
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       10 * time.Second,
+			IdleTimeout:       30 * time.Second,
+			MaxHeaderBytes:    8 << 10,
+		}
+		go func() {
+			_ = probeSrv.Serve(probeLn)
+		}()
+	}
 	srvErrCh := make(chan error, 1)
 	go func() {
-		if err := httpSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := httpSrv.Serve(serveLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			srvErrCh <- err
 		}
 		close(srvErrCh)
@@ -135,6 +173,9 @@ func runSupervisor(ctx context.Context, args []string) error {
 	workerConn, err := podboot.ListenOnce(bootCtx, *bootstrapSocket, *bootGen, token)
 	if err != nil {
 		_ = httpSrv.Close()
+		if probeSrv != nil {
+			_ = probeSrv.Close()
+		}
 		return fmt.Errorf("worker bootstrap failed: %w", err)
 	}
 	workerClient := sup.AttachWorker(workerConn)
@@ -142,15 +183,60 @@ func runSupervisor(ctx context.Context, args []string) error {
 	select {
 	case <-ctx.Done():
 	case err := <-srvErrCh:
+		if probeSrv != nil {
+			_ = probeSrv.Close()
+		}
 		if err != nil {
 			return err
 		}
 	case <-workerClient.Done():
 		sup.Probes().SetState(podboot.StateQuarantined)
+		_ = httpSrv.Close()
+		if probeSrv != nil {
+			_ = probeSrv.Close()
+		}
 		return errors.New("worker bootstrap connection closed unexpectedly")
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return httpSrv.Shutdown(shutdownCtx)
+	var probeErr error
+	if probeSrv != nil {
+		probeErr = probeSrv.Shutdown(shutdownCtx)
+	}
+	return errors.Join(httpSrv.Shutdown(shutdownCtx), probeErr)
+}
+
+func buildSupervisorTLSConfig(certFile, keyFile, clientCAFile string) (*tls.Config, error) {
+	certFile = strings.TrimSpace(certFile)
+	keyFile = strings.TrimSpace(keyFile)
+	clientCAFile = strings.TrimSpace(clientCAFile)
+	if certFile == "" && keyFile == "" && clientCAFile == "" {
+		return nil, nil
+	}
+	if certFile == "" || keyFile == "" {
+		return nil, errors.New("both --tls-cert-file and --tls-key-file are required when enabling supervisor TLS")
+	}
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("load supervisor TLS keypair: %w", err)
+	}
+	cfg := &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		MaxVersion:   tls.VersionTLS13,
+		Certificates: []tls.Certificate{cert},
+	}
+	if clientCAFile != "" {
+		caPEM, err := os.ReadFile(clientCAFile)
+		if err != nil {
+			return nil, fmt.Errorf("read supervisor TLS client CA: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(caPEM) {
+			return nil, errors.New("invalid supervisor TLS client CA PEM")
+		}
+		cfg.ClientCAs = pool
+		cfg.ClientAuth = tls.RequireAndVerifyClientCert
+	}
+	return cfg, nil
 }

@@ -286,24 +286,46 @@ func (s *SnapshotStore) remainingByteBudgetLocked(tenantID string) (tenantRem, g
 
 func (s *SnapshotStore) purgeExpiredLocked(now time.Time) {
 	var expired []WorkspaceSnapshot
-	for id, rec := range s.records {
+	for _, rec := range s.records {
 		// M8: Never expire snapshots pinned by active hibernation lifecycle.
 		if rec.LifecyclePinned {
 			continue
 		}
 		if rec.ExpiresAt != nil && !now.Before(*rec.ExpiresAt) {
 			expired = append(expired, rec)
-			delete(s.records, id)
-			if s.dir == "" {
-				delete(s.memData, id)
-			}
 		}
 	}
-	if len(expired) > 0 && s.dir != "" {
+	if len(expired) == 0 {
+		return
+	}
+	if s.dir == "" {
 		for _, rec := range expired {
-			_ = os.Remove(s.archivePath(rec))
+			delete(s.records, rec.SnapshotID)
+			delete(s.memData, rec.SnapshotID)
 		}
-		_ = s.persistLocked()
+		return
+	}
+	syncedDirs := make(map[string]struct{})
+	var removed []WorkspaceSnapshot
+	for _, rec := range expired {
+		archPath := s.archivePath(rec)
+		if err := os.Remove(archPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			// Keep index entry so failed unlinks remain visible for retry & orphan verification.
+			continue
+		}
+		syncedDirs[filepath.Dir(archPath)] = struct{}{}
+		delete(s.records, rec.SnapshotID)
+		removed = append(removed, rec)
+	}
+	for d := range syncedDirs {
+		_ = syncDirectory(d)
+	}
+	if len(removed) > 0 {
+		if err := s.persistLocked(); err != nil {
+			for _, rec := range removed {
+				s.records[rec.SnapshotID] = rec
+			}
+		}
 	}
 }
 
@@ -386,9 +408,6 @@ func (m *Manager) CreateSnapshotWithOptions(
 	if err := m.checkRecovered(); err != nil {
 		return WorkspaceSnapshot{}, err
 	}
-	if err := m.checkLifecycleAdmission(ctx, tenantID, workspaceID); err != nil {
-		return WorkspaceSnapshot{}, err
-	}
 	if m.snapshotter == nil || m.snapshots == nil {
 		return WorkspaceSnapshot{}, ErrSnapshotUnsupported
 	}
@@ -398,6 +417,11 @@ func (m *Manager) CreateSnapshotWithOptions(
 	if strings.TrimSpace(tenantID) == "" {
 		return WorkspaceSnapshot{}, fmt.Errorf("%w: tenant_id is required", ErrInvalidWorkspace)
 	}
+	tenantID, releaseOp, err := m.enterWorkspaceOperation(ctx, tenantID, workspaceID)
+	if err != nil {
+		return WorkspaceSnapshot{}, err
+	}
+	defer releaseOp()
 	name := strings.TrimSpace(opts.Name)
 	description := strings.TrimSpace(opts.Description)
 	if err := validateSnapshotName(name); err != nil {
@@ -440,7 +464,7 @@ func (m *Manager) CreateSnapshotWithOptions(
 	unlockSession := m.lockWorkspaceSession(WorkspaceStoreKey(tenantID, workspaceID))
 	defer unlockSession()
 
-	ws, ok := m.store.GetWorkspaceForTenant(tenantID, workspaceID)
+	ws, ok := m.store.GetWorkspaceExact(tenantID, workspaceID)
 	if !ok {
 		return WorkspaceSnapshot{}, ErrWorkspaceMissing
 	}
@@ -922,9 +946,6 @@ func (m *Manager) RestoreSnapshotWithOptions(
 	if err := m.checkRecovered(); err != nil {
 		return WorkspaceSnapshot{}, err
 	}
-	if err := m.checkLifecycleAdmission(ctx, tenantID, workspaceID); err != nil {
-		return WorkspaceSnapshot{}, err
-	}
 	if m.snapshotter == nil || m.snapshots == nil {
 		return WorkspaceSnapshot{}, ErrSnapshotUnsupported
 	}
@@ -937,18 +958,23 @@ func (m *Manager) RestoreSnapshotWithOptions(
 	if strings.TrimSpace(tenantID) == "" {
 		return WorkspaceSnapshot{}, fmt.Errorf("%w: tenant_id is required", ErrInvalidWorkspace)
 	}
+	tenantID, releaseOp, err := m.enterWorkspaceOperation(ctx, tenantID, workspaceID)
+	if err != nil {
+		return WorkspaceSnapshot{}, err
+	}
+	defer releaseOp()
 
 	unlockSession := m.lockWorkspaceSession(WorkspaceStoreKey(tenantID, workspaceID))
 	defer unlockSession()
 
-	ws, ok := m.store.GetWorkspaceForTenant(tenantID, workspaceID)
+	ws, ok := m.store.GetWorkspaceExact(tenantID, workspaceID)
 	if !ok {
 		return WorkspaceSnapshot{}, ErrWorkspaceMissing
 	}
 	if expectedWSGen != 0 && ws.Generation != expectedWSGen {
 		return WorkspaceSnapshot{}, ErrStaleGeneration
 	}
-	if ws.State != WorkspaceReady {
+	if ws.State != WorkspaceReady && ws.State != WorkspaceRestoring && ws.State != WorkspaceRestoreFailed {
 		return WorkspaceSnapshot{}, fmt.Errorf("%w: workspace %q is in state %s", ErrWorkspaceBusy, workspaceID, ws.State)
 	}
 	if m.snapshotPolicy.RequireQuiescedSlots && hasActiveSlots(ws) {
@@ -988,7 +1014,42 @@ func (m *Manager) RestoreSnapshotWithOptions(
 	if ws.Generation == math.MaxUint64 {
 		return WorkspaceSnapshot{}, fmt.Errorf("%w: workspace generation overflow", ErrWorkspaceBusy)
 	}
+	oldGen := ws.Generation
+	wsKey := WorkspaceStoreKey(tenantID, workspaceID)
+
+	// Persist WorkspaceRestoring intent BEFORE mutating workspace files on disk
+	// so a crash or post-restore persistence failure never silently serves
+	// restored files under the stale pre-restore Generation/ETag.
+	if err := m.store.TransactIfHealthy(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+		cur, exists := wss[wsKey]
+		if !exists || cur.Generation != oldGen {
+			return ErrStaleGeneration
+		}
+		if cur.State != WorkspaceReady && cur.State != WorkspaceRestoring && cur.State != WorkspaceRestoreFailed {
+			return fmt.Errorf("%w: workspace %q is in state %s", ErrWorkspaceBusy, workspaceID, cur.State)
+		}
+		if m.snapshotPolicy.RequireQuiescedSlots && hasActiveSlots(cur) {
+			return fmt.Errorf("%w: workspace %q must detach active slots before restoring snapshot", ErrWorkspaceBusy, workspaceID)
+		}
+		cur.State = WorkspaceRestoring
+		cur.UpdatedAt = m.clock().UTC()
+		return nil
+	}); err != nil {
+		return WorkspaceSnapshot{}, err
+	}
+
 	if err := m.snapshotter.RestoreSession(ctx, ws.SessionID, bytes.NewReader(restoreBytes)); err != nil {
+		// Transition out of active WorkspaceRestoring into quarantined
+		// WorkspaceRestoreFailed so normal slot/exec paths stay fail-closed
+		// AND process restart recovery preserves the workspace, while retry
+		// restores, explicit DestroyWorkspace, and compliance Erasure work.
+		_ = m.store.Transact(context.WithoutCancel(ctx), func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+			if cur, exists := wss[wsKey]; exists && cur.Generation == oldGen && cur.State == WorkspaceRestoring {
+				cur.State = WorkspaceRestoreFailed
+				cur.UpdatedAt = m.clock().UTC()
+			}
+			return nil
+		})
 		return WorkspaceSnapshot{}, err
 	}
 
@@ -996,14 +1057,16 @@ func (m *Manager) RestoreSnapshotWithOptions(
 	// open FDs never drift from the restored filesystem state.
 	m.closeCodeContextsForWorkspace(tenantID, workspaceID)
 
-	oldGen := ws.Generation
 	newGen := oldGen + 1
-	wsKey := WorkspaceStoreKey(tenantID, workspaceID)
 	if err := m.store.Transact(context.WithoutCancel(ctx), func(wss map[string]*PersistedWorkspace, nextGen map[string]uint64) error {
 		cur, exists := wss[wsKey]
 		if !exists || cur.Generation != oldGen {
 			return ErrStaleGeneration
 		}
+		if cur.State != WorkspaceRestoring {
+			return fmt.Errorf("%w: workspace %q left restoring state (%s)", ErrWorkspaceBusy, workspaceID, cur.State)
+		}
+		cur.State = WorkspaceReady
 		cur.Generation = newGen
 		// Keep same-ID recreation fenced even before the next store reload.
 		nextGen[wsKey] = max(nextGen[wsKey], newGen)
@@ -1122,8 +1185,8 @@ func (m *Manager) PurgeWorkspaceSnapshotsStrict(ctx context.Context, tenantID, w
 }
 
 // CountResidualSnapshots counts remaining indexed snapshots (filtered by
-// maxWSGen when > 0) AND verifies that no residual archive file exists on disk
-// for any matching snapshot record (H1).
+// maxWSGen when > 0) AND inspects the tenant's physical archive directory to
+// catch any unindexed orphan archive files left on disk.
 func (m *Manager) CountResidualSnapshots(tenantID, workspaceID string, maxWSGen uint64) (int, error) {
 	if m.snapshots == nil || tenantID == "" || workspaceID == "" {
 		return 0, nil
@@ -1139,6 +1202,31 @@ func (m *Manager) CountResidualSnapshots(tenantID, workspaceID string, maxWSGen 
 			continue
 		}
 		count++
+	}
+	if m.snapshots.dir != "" {
+		sum := sha256.Sum256([]byte(tenantID))
+		tenantDir := filepath.Join(m.snapshots.dir, hex.EncodeToString(sum[:8]))
+		indexedBasenames := make(map[string]struct{})
+		for _, rec := range m.snapshots.records {
+			if rec.TenantID == tenantID {
+				indexedBasenames[filepath.Base(m.snapshots.archivePath(rec))] = struct{}{}
+			}
+		}
+		entries, err := os.ReadDir(tenantDir)
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				return count, fmt.Errorf("scan tenant snapshot archive dir: %w", err)
+			}
+		} else {
+			for _, entry := range entries {
+				name := entry.Name()
+				if _, indexed := indexedBasenames[name]; !indexed {
+					// Fail closed on any unindexed archive, mismatched extension,
+					// or crash-leftover .snap-*.tmp staging file in the tenant dir.
+					count++
+				}
+			}
+		}
 	}
 	return count, nil
 }

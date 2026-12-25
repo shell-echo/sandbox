@@ -249,9 +249,14 @@ func writeAuditCheckpointAtomic(cpPath string, seq uint64, head string) error {
 		return err
 	}
 	success = true
-	if df, err := os.Open(dir); err == nil {
-		_ = df.Sync()
-		_ = df.Close()
+	df, err := os.Open(dir)
+	if err != nil {
+		return fmt.Errorf("open audit checkpoint dir for sync: %w", err)
+	}
+	syncErr := df.Sync()
+	closeErr := df.Close()
+	if syncErr != nil || closeErr != nil {
+		return fmt.Errorf("sync audit checkpoint dir: %w", errors.Join(syncErr, closeErr))
 	}
 	return nil
 }

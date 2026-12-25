@@ -243,6 +243,36 @@ func (f *fencedComputeFake) StopAndRemoveWorkspaceComputeGeneration(_ context.Co
 	return f.stopErr
 }
 
+func (f *fencedComputeFake) PurgeWorkspaceVolumesGeneration(ctx context.Context, tenantID, workspaceID, prefix string, wsGen uint64) (int, error) {
+	f.mu.Lock()
+	if f.liveGen > 0 && f.liveGen != wsGen {
+		f.mu.Unlock()
+		return 0, ErrStaleGeneration
+	}
+	f.mu.Unlock()
+	return f.PurgeWorkspaceVolumes(ctx, tenantID, workspaceID, prefix)
+}
+
+func (f *fencedComputeFake) PurgeWorkspaceSnapshotsGeneration(ctx context.Context, tenantID, workspaceID, prefix string, wsGen uint64) (int, error) {
+	f.mu.Lock()
+	if f.liveGen > 0 && f.liveGen != wsGen {
+		f.mu.Unlock()
+		return 0, ErrStaleGeneration
+	}
+	f.mu.Unlock()
+	return f.PurgeWorkspaceSnapshots(ctx, tenantID, workspaceID, prefix)
+}
+
+func (f *fencedComputeFake) VerifyZeroOrphansGeneration(ctx context.Context, tenantID, workspaceID, prefix string, wsGen uint64) (OrphanCheckResult, error) {
+	f.mu.Lock()
+	if f.liveGen > 0 && f.liveGen != wsGen {
+		f.mu.Unlock()
+		return OrphanCheckResult{}, ErrStaleGeneration
+	}
+	f.mu.Unlock()
+	return f.VerifyZeroOrphans(ctx, tenantID, workspaceID, prefix)
+}
+
 func TestErasureDurableStoreReceiptLedgerFencingAndSecurity(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

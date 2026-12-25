@@ -144,13 +144,37 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
-    - ports:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: sandbox-data
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgresql
+      ports:
         - protocol: TCP
           port: 5432  # PostgreSQL
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: sandbox-data
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: valkey
+      ports:
         - protocol: TCP
           port: 6379  # Valkey / Redis
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.169.254/32
+              - 100.100.100.200/32
+      ports:
         - protocol: TCP
-          port: 443   # S3 / KMS / K8s API
+          port: 443   # S3 / KMS / OIDC
+        - protocol: TCP
+          port: 6443  # Kubernetes apiserver (post-DNAT endpoint)
 ---
 # 5. Least-privilege NetworkPolicy for live-gateway pods: accepts external WSS
 # on :8446, connects ONLY to verified workload RFB/PTY ports, Valkey/PG, and DNS.
@@ -192,9 +216,24 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
-    - ports:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: sandbox-data
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgresql
+      ports:
         - protocol: TCP
           port: 5432  # PostgreSQL lease/revocation authority
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: sandbox-data
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: valkey
+      ports:
         - protocol: TCP
           port: 6379  # Valkey ticket/revocation store
 ---
