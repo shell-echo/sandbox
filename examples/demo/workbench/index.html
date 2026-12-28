@@ -1010,15 +1010,50 @@ function showToast(msg) {
   el._t = setTimeout(() => el.classList.remove('show'), 2600);
 }
 
+function domEl(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'className') node.className = v;
+      else if (k === 'style' && typeof v === 'string') node.style.cssText = v;
+      else if (k === 'textContent') node.textContent = v;
+      else if (k === 'colSpan') node.colSpan = v;
+      else if (k === 'value') node.value = v;
+      else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, String(v));
+    }
+  }
+  for (const child of children) {
+    if (child === undefined || child === null || child === false) continue;
+    node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+  }
+  return node;
+}
+
+function setThemeIcon(svgEl, isDark) {
+  if (!svgEl) return;
+  const ns = 'http://www.w3.org/2000/svg';
+  svgEl.replaceChildren();
+  if (isDark) {
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z');
+    svgEl.appendChild(p);
+  } else {
+    const c = document.createElementNS(ns, 'circle');
+    c.setAttribute('cx', '12');
+    c.setAttribute('cy', '12');
+    c.setAttribute('r', '4');
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', 'M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41');
+    svgEl.append(c, p);
+  }
+}
+
 function applyTheme(theme) {
   const next = theme === 'dark' ? 'dark' : 'light';
   document.documentElement.setAttribute('data-theme', next);
-  const icon = document.getElementById('theme-icon');
-  if (icon) {
-    icon.innerHTML = next === 'dark'
-      ? '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'
-      : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>';
-  }
+  setThemeIcon(document.getElementById('theme-icon'), next === 'dark');
 }
 
 function toggleTheme() {
@@ -1250,7 +1285,13 @@ function renderNetwork() {
   const tbody = document.getElementById('net-rows');
   tbody.textContent = '';
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted);padding:14px;">暂无捕获请求，在 Chrome 中打开网页或运行任意任务即可实时采集。</td></tr>';
+    tbody.replaceChildren(
+      domEl('tr', null, domEl('td', {
+        colSpan: 5,
+        style: 'color:var(--muted);padding:14px;',
+        textContent: '暂无捕获请求，在 Chrome 中打开网页或运行任意任务即可实时采集。',
+      }))
+    );
     return;
   }
   for (const n of rows) {
@@ -1286,13 +1327,24 @@ function renderNetwork() {
   }
 }
 
-function formatHeadersHtml(obj) {
+function buildHeadersFragment(obj) {
+  const frag = document.createDocumentFragment();
   const entries = Object.entries(obj || {});
-  if (!entries.length) return '<div style="color:var(--muted);">(none)</div>';
-  return entries.map(([k, v]) => {
-    const valHtml = v === '[REDACTED]' ? '<span class="redacted-pill">[REDACTED]</span>' : escapeHtml(v);
-    return `<div style="padding:2px 0;word-break:break-all;"><b>${escapeHtml(k)}:</b> ${valHtml}</div>`;
-  }).join('');
+  if (!entries.length) {
+    frag.appendChild(domEl('div', { style: 'color:var(--muted);', textContent: '(none)' }));
+    return frag;
+  }
+  for (const [k, v] of entries) {
+    const valNode = v === '[REDACTED]'
+      ? domEl('span', { className: 'redacted-pill', textContent: '[REDACTED]' })
+      : document.createTextNode(String(v ?? ''));
+    frag.appendChild(domEl('div', { style: 'padding:2px 0;word-break:break-all;' },
+      domEl('b', { textContent: `${k}:` }),
+      ' ',
+      valNode,
+    ));
+  }
+  return frag;
 }
 
 function selectNet(reqId) {
@@ -1301,31 +1353,32 @@ function selectNet(reqId) {
   const n = (inspectCache.network || []).find(x => x.request_id === reqId);
   if (!n) return;
   document.getElementById('net-detail-hdr').textContent = `${n.method} · HTTP ${n.status || 'pending'}`;
-  document.getElementById('net-detail').innerHTML = `
-    <div style="margin-bottom:10px;word-break:break-all;"><b>URL:</b> ${escapeHtml(n.url)}</div>
-    <div style="margin-bottom:10px;color:var(--muted);">Type: ${escapeHtml(n.type)} · MIME: ${escapeHtml(n.mime || '-')} · Size: ${formatSize(n.size || 0)} · Time: ${n.duration_ms || 0}ms</div>
-    <div style="font-weight:700;margin:10px 0 4px;">Request Headers (Gateway Redacted)</div>
-    ${formatHeadersHtml(n.request_headers)}
-    <div style="font-weight:700;margin:12px 0 4px;">Response Headers (Gateway Redacted)</div>
-    ${formatHeadersHtml(n.response_headers)}
-  `;
+  document.getElementById('net-detail').replaceChildren(
+    domEl('div', { style: 'margin-bottom:10px;word-break:break-all;' }, domEl('b', { textContent: 'URL:' }), ` ${n.url || ''}`),
+    domEl('div', {
+      style: 'margin-bottom:10px;color:var(--muted);',
+      textContent: `Type: ${n.type || ''} · MIME: ${n.mime || '-'} · Size: ${formatSize(n.size || 0)} · Time: ${n.duration_ms || 0}ms`,
+    }),
+    domEl('div', { style: 'font-weight:700;margin:10px 0 4px;', textContent: 'Request Headers (Gateway Redacted)' }),
+    buildHeadersFragment(n.request_headers),
+    domEl('div', { style: 'font-weight:700;margin:12px 0 4px;', textContent: 'Response Headers (Gateway Redacted)' }),
+    buildHeadersFragment(n.response_headers),
+  );
 }
 
 function renderConsole() {
   const rows = (inspectCache.console || []).filter(c => !consoleFilter || c.level === consoleFilter);
   const el = document.getElementById('con-rows');
   if (!rows.length) {
-    el.innerHTML = '<div style="padding:14px;color:var(--muted);">暂无匹配的 Console 日志。</div>';
+    el.replaceChildren(domEl('div', { style: 'padding:14px;color:var(--muted);', textContent: '暂无匹配的 Console 日志。' }));
     return;
   }
-  el.innerHTML = rows.map(c => `
-    <div class="con-row con-${escapeHtml(c.level)}">
-      <span style="opacity:0.65;margin-right:8px;">${c.ts}</span>
-      <span style="font-weight:700;text-transform:uppercase;margin-right:8px;">[${escapeHtml(c.level)}]</span>
-      <span>${escapeHtml(c.text)}</span>
-      ${c.source ? `<div style="font-size:11px;opacity:0.7;margin-top:2px;">${escapeHtml(c.source)}</div>` : ''}
-    </div>
-  `).join('');
+  el.replaceChildren(...rows.map(c => domEl('div', { className: `con-row con-${String(c.level || '')}` },
+    domEl('span', { style: 'opacity:0.65;margin-right:8px;', textContent: String(c.ts || '') }),
+    domEl('span', { style: 'font-weight:700;text-transform:uppercase;margin-right:8px;', textContent: `[${String(c.level || '')}]` }),
+    domEl('span', { textContent: String(c.text || '') }),
+    c.source ? domEl('div', { style: 'font-size:11px;opacity:0.7;margin-top:2px;', textContent: String(c.source) }) : null,
+  )));
 }
 
 async function refreshDom() {
@@ -1335,19 +1388,23 @@ async function refreshDom() {
     domNodesCache = res.nodes || [];
     const list = document.getElementById('dom-list');
     if (res.error) {
-      list.innerHTML = `<div style="padding:12px;color:var(--red-fg);">${escapeHtml(res.error)}</div>`;
+      list.replaceChildren(domEl('div', { style: 'padding:12px;color:var(--red-fg);', textContent: String(res.error) }));
       return;
     }
     if (!domNodesCache.length) {
-      list.innerHTML = '<div style="padding:12px;color:var(--muted);">未匹配到 DOM 节点。</div>';
+      list.replaceChildren(domEl('div', { style: 'padding:12px;color:var(--muted);', textContent: '未匹配到 DOM 节点。' }));
       return;
     }
-    list.innerHTML = domNodesCache.map((n, idx) => `
-      <div class="dom-item" onclick="selectDom(${idx}, this)">
-        <b>&lt;${escapeHtml(n.tag)}&gt;</b>${n.id ? '#' + escapeHtml(n.id) : ''}${n.classes ? '.' + escapeHtml(n.classes.split(' ')[0]) : ''}
-        <span style="opacity:0.72;margin-left:6px;">${escapeHtml(n.text.slice(0, 56))}</span>
-      </div>
-    `).join('');
+    list.replaceChildren(...domNodesCache.map((n, idx) => {
+      const row = domEl('div', { className: 'dom-item' },
+        domEl('b', { textContent: `<${n.tag || ''}>` }),
+        n.id ? `#${n.id}` : '',
+        n.classes ? `.${String(n.classes).split(' ')[0]}` : '',
+        domEl('span', { style: 'opacity:0.72;margin-left:6px;', textContent: String(n.text || '').slice(0, 56) }),
+      );
+      row.addEventListener('click', () => selectDom(idx, row));
+      return row;
+    }));
   } catch (err) {
     showToast(err.message);
   }
@@ -1358,14 +1415,17 @@ function selectDom(idx, rowEl) {
   rowEl?.classList.add('active');
   const n = domNodesCache[idx];
   if (!n) return;
-  document.getElementById('dom-detail').innerHTML = `
-    <div style="font-weight:700;margin-bottom:6px;">Computed Styles</div>
-    ${formatHeadersHtml(n.styles)}
-    <div style="font-weight:700;margin:12px 0 6px;">Attributes</div>
-    ${formatHeadersHtml(n.attrs)}
-    <div style="font-weight:700;margin:12px 0 6px;">outerHTML (Read-Only Snapshot)</div>
-    <pre style="margin:0;padding:10px;background:var(--surface-muted);border:1px solid var(--border);border-radius:6px;white-space:pre-wrap;word-break:break-all;">${escapeHtml(n.outerHTML)}</pre>
-  `;
+  document.getElementById('dom-detail').replaceChildren(
+    domEl('div', { style: 'font-weight:700;margin-bottom:6px;', textContent: 'Computed Styles' }),
+    buildHeadersFragment(n.styles),
+    domEl('div', { style: 'font-weight:700;margin:12px 0 6px;', textContent: 'Attributes' }),
+    buildHeadersFragment(n.attrs),
+    domEl('div', { style: 'font-weight:700;margin:12px 0 6px;', textContent: 'outerHTML (Read-Only Snapshot)' }),
+    domEl('pre', {
+      style: 'margin:0;padding:10px;background:var(--surface-muted);border:1px solid var(--border);border-radius:6px;white-space:pre-wrap;word-break:break-all;',
+      textContent: String(n.outerHTML || ''),
+    }),
+  );
 }
 
 function renderSources() {
@@ -1373,7 +1433,7 @@ function renderSources() {
   const rows = inspectCache.sources || [];
   list.textContent = '';
   if (!rows.length) {
-    list.innerHTML = '<div style="padding:10px;color:var(--muted);font-size:12px;">暂无已解析脚本。</div>';
+    list.replaceChildren(domEl('div', { style: 'padding:10px;color:var(--muted);font-size:12px;', textContent: '暂无已解析脚本。' }));
     return;
   }
   for (const s of rows) {
@@ -1405,12 +1465,15 @@ async function loadSource(scriptId, url) {
   renderSources();
   document.getElementById('src-title').textContent = url;
   const viewer = document.getElementById('src-viewer');
-  viewer.innerHTML = '<div style="padding:12px;color:var(--muted);">正在通过 CDP Debugger.getScriptSource 读取只读源码…</div>';
+  viewer.replaceChildren(domEl('div', { style: 'padding:12px;color:var(--muted);', textContent: '正在通过 CDP Debugger.getScriptSource 读取只读源码…' }));
   try {
     const res = await api('/api/inspect/source?script_id=' + encodeURIComponent(scriptId));
-    viewer.innerHTML = `<pre style="margin:0;padding:12px;font-family:ui-monospace,Menlo,monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;">${escapeHtml(res.source || '(empty)')}</pre>`;
+    viewer.replaceChildren(domEl('pre', {
+      style: 'margin:0;padding:12px;font-family:ui-monospace,Menlo,monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;',
+      textContent: res.source || '(empty)',
+    }));
   } catch (err) {
-    viewer.innerHTML = `<div style="padding:12px;color:var(--red-fg);">${escapeHtml(err.message)}</div>`;
+    viewer.replaceChildren(domEl('div', { style: 'padding:12px;color:var(--red-fg);', textContent: String(err.message || err) }));
   }
 }
 
@@ -1757,7 +1820,7 @@ function renderState(st) {
   badge.className = 'status-badge status-' + st.control_mode;
   const dotClass = st.control_mode === 'AGENT' ? 'dot live' : 'dot';
   const modeText = st.control_mode === 'AGENT' ? 'AGENT AUTO' : (st.control_mode === 'HUMAN' ? 'HUMAN TAKEOVER' : 'REVOKED');
-  badge.innerHTML = `<span class="${dotClass}"></span>${modeText}`;
+  badge.replaceChildren(domEl('span', { className: dotClass }), document.createTextNode(modeText));
 
   const strip = document.getElementById('strip');
   strip.className = 'strip ' + st.control_mode;
@@ -1777,32 +1840,53 @@ function renderState(st) {
   const focusedId = document.activeElement?.id || '';
   const selStart = document.activeElement?.selectionStart;
 
-  document.getElementById('mission-list').innerHTML = st.missions.map(m => {
+  document.getElementById('mission-list').replaceChildren(...st.missions.map(m => {
     const active = st.active_mission_id === m.id;
     const running = active && st.mission_status === 'running';
     const qVal = savedQueries['query-' + m.id] ?? (m.default_query || '');
     const mTitle = uiLang === 'en' ? (m.title_en || m.title) : m.title;
     const mSub = uiLang === 'en' ? (m.subtitle_en || m.subtitle) : m.subtitle;
-    const queryBox = m.has_query ? `
-      <div style="margin-bottom:8px;" onclick="event.stopPropagation()">
-        <input class="input" id="query-${m.id}" style="width:100%;height:28px;font-size:12px;font-family:inherit;"
-          value="${escapeHtml(qVal)}" placeholder="${escapeHtml(t('query_ph'))}"
-          onkeydown="if(event.key==='Enter'){event.stopPropagation();startMission('${m.id}','${m.default_tab}')}" />
-      </div>` : '';
-    return `
-      <div class="mission-card ${active ? 'active' : ''}" onclick="startMission('${m.id}', '${m.default_tab}')">
-        <h4>${mTitle}</h4>
-        <p>${mSub}</p>
-        ${queryBox}
-        <div class="mission-foot">
-          <div class="mtags">${m.profiles.map(p => `<span class="mtag">${p}</span>`).join('')}</div>
-          <button class="btn sm ${running ? 'amber' : 'primary'}" onclick="event.stopPropagation();startMission('${m.id}', '${m.default_tab}')">
-            ${running ? t('running_btn') : t('run_btn')}
-          </button>
-        </div>
-      </div>
-    `;
-  }).join('');
+    let queryBox = null;
+    if (m.has_query) {
+      const inp = domEl('input', {
+        className: 'input',
+        id: 'query-' + m.id,
+        style: 'width:100%;height:28px;font-size:12px;font-family:inherit;',
+        value: qVal,
+        placeholder: t('query_ph'),
+      });
+      inp.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.stopPropagation();
+          startMission(m.id, m.default_tab);
+        }
+      });
+      queryBox = domEl('div', {
+        style: 'margin-bottom:8px;',
+        onclick: (event) => event.stopPropagation(),
+      }, inp);
+    }
+    const runBtn = domEl('button', {
+      className: `btn sm ${running ? 'amber' : 'primary'}`,
+      textContent: running ? t('running_btn') : t('run_btn'),
+      onclick: (event) => {
+        event.stopPropagation();
+        startMission(m.id, m.default_tab);
+      },
+    });
+    return domEl('div', {
+      className: `mission-card ${active ? 'active' : ''}`,
+      onclick: () => startMission(m.id, m.default_tab),
+    },
+      domEl('h4', { textContent: mTitle }),
+      domEl('p', { textContent: mSub }),
+      queryBox,
+      domEl('div', { className: 'mission-foot' },
+        domEl('div', { className: 'mtags' }, ...m.profiles.map(p => domEl('span', { className: 'mtag', textContent: p }))),
+        runBtn,
+      ),
+    );
+  }));
 
   if (focusedId && focusedId.startsWith('query-')) {
     const el = document.getElementById(focusedId);
@@ -1810,23 +1894,25 @@ function renderState(st) {
   }
 
   if (st.mission_steps && st.mission_steps.length) {
-    document.getElementById('step-timeline').innerHTML = st.mission_steps.map(s => {
+    document.getElementById('step-timeline').replaceChildren(...st.mission_steps.map(s => {
       const tr = translateStep(s.name, s.detail);
-      return `
-      <div class="step ${s.status}">
-        <div class="step-row">
-          <span class="step-name">${escapeHtml(tr.name)}</span>
-          <span class="step-ms">${s.duration_ms ? s.duration_ms + 'ms' : s.status}</span>
-        </div>
-        ${tr.detail ? `<div class="step-detail">${escapeHtml(tr.detail)}</div>` : ''}
-      </div>
-    `;
-    }).join('');
+      return domEl('div', { className: `step ${s.status}` },
+        domEl('div', { className: 'step-row' },
+          domEl('span', { className: 'step-name', textContent: tr.name }),
+          domEl('span', { className: 'step-ms', textContent: s.duration_ms ? `${s.duration_ms}ms` : String(s.status || '') }),
+        ),
+        tr.detail ? domEl('div', { className: 'step-detail', textContent: tr.detail }) : null,
+      );
+    }));
   }
 
-  document.getElementById('audit-log').innerHTML = (st.audit_log || []).map(a => `
-    <div class="audit-row"><span class="audit-ts">${a.ts}</span><span class="audit-ev">[${a.event}]</span>${escapeHtml(a.message)}</div>
-  `).join('');
+  document.getElementById('audit-log').replaceChildren(...(st.audit_log || []).map(a =>
+    domEl('div', { className: 'audit-row' },
+      domEl('span', { className: 'audit-ts', textContent: String(a.ts || '') }),
+      domEl('span', { className: 'audit-ev', textContent: `[${String(a.event || '')}]` }),
+      String(a.message || ''),
+    )
+  ));
 
   if (st.control_mode === 'REVOKED' || (lastKnownLeaseId && st.lease_id && st.lease_id !== lastKnownLeaseId)) {
     if (lastIssuedGrant) {

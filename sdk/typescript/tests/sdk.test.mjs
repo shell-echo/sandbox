@@ -1915,3 +1915,87 @@ test("SandboxClient composable slot recording lifecycle & HTTP Range streaming",
   const del = await client.deleteRecording(rec.recording_id);
   assert.equal(del.deleted, true);
 });
+
+test("WorkspaceExecutionEnv.grep executes streaming grep distinguishing no-match, cap truncation, and errors", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { WorkspaceExecutionEnv } = await import("../dist/index.js");
+
+  const dir = mkdtempSync(join(tmpdir(), "sbx-grep-ts-"));
+  try {
+    writeFileSync(join(dir, "a.ts"), "alpha\nneedle one\nneedle two\n", "utf8");
+    // Write 350 matching files (3 lines x ~300 bytes each => >300 KiB even with grep -m 3 per file)
+    // so head -n 3 deterministically closes the pipe and triggers real SIGPIPE (exit 141) in grep.
+    const bulkDir = join(dir, "bulk");
+    mkdirSync(bulkDir);
+    const payload = `needle match ${"x".repeat(280)}\n`.repeat(3);
+    for (let i = 0; i < 350; i++) {
+      writeFileSync(join(bulkDir, `f${String(i).padStart(3, "0")}.ts`), payload, "utf8");
+    }
+
+    // Independently prove the raw grep -rnF -m 3 | head -n 3 pipeline yields exit 141.
+    const probeRc = execFileSync(
+      "/bin/sh",
+      [
+        "-c",
+        `exec 3>&1; rc=$( { { grep -rnF -m 3 -- 'needle' '${bulkDir}' 3>&- || printf '%s\\n' $? >&4; } | head -n 3 >/dev/null; } 4>&1 ); printf '%s' "$rc"`,
+      ],
+      { encoding: "utf8" }
+    );
+    assert.equal(probeRc.trim(), "141");
+
+    const seenCommands = [];
+    const shellClient = {
+      async execInWorkspace(_workspaceId, req) {
+        seenCommands.push(req.command);
+        const mapped = req.command.replaceAll("/mnt/user-data", dir);
+        try {
+          const stdout = execFileSync("/bin/sh", ["-c", mapped], { encoding: "utf8" });
+          return { workspace_generation: 1, result: { stdout, stderr: "", exit_code: 0 } };
+        } catch (err) {
+          return {
+            workspace_generation: 1,
+            result: {
+              stdout: String(err.stdout || ""),
+              stderr: String(err.stderr || ""),
+              exit_code: typeof err.status === "number" ? err.status : 1,
+            },
+          };
+        }
+      },
+    };
+    const env = new WorkspaceExecutionEnv(shellClient, "ws-grep-ts");
+
+    // 1. Exit 0 (matches < cap)
+    const matches = await env.grep("needle", "a.ts", 10);
+    assert.equal(matches.length, 2);
+    assert.equal(seenCommands[0].includes("|| true"), false);
+    assert.equal(seenCommands[0].includes("matched=$("), false);
+
+    // 2. Bounded streaming cap (verified SIGPIPE 141 handled cleanly)
+    const capped = await env.grep("needle", "bulk", 3);
+    assert.equal(capped.length, 3);
+
+    // 3. Exit 1 (no matches) -> empty array
+    const empty = await env.grep("definitely-no-match-xyz", ".");
+    assert.deepEqual(empty, []);
+
+    // 4. Real grep error: missing target AND unreadable file (grep exit 2) -> rejects
+    await assert.rejects(() => env.grep("needle", "does-not-exist"), /grep failed/);
+    if (typeof process.getuid === "function" && process.getuid() !== 0) {
+      const { chmodSync } = await import("node:fs");
+      const unreadable = join(dir, "unreadable.ts");
+      writeFileSync(unreadable, "needle\n", "utf8");
+      chmodSync(unreadable, 0o000);
+      try {
+        await assert.rejects(() => env.grep("needle", "unreadable.ts"), /grep failed \(2\)/);
+      } finally {
+        chmodSync(unreadable, 0o600);
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

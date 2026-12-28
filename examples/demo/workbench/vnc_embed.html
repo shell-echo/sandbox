@@ -136,7 +136,7 @@
         try { rfb.disconnect(); } catch (_) {}
         rfb = null;
       }
-      screen.innerHTML = '';
+      screen.replaceChildren();
       const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
       const url = `${proto}://${window.location.host}/websockify`;
       try {

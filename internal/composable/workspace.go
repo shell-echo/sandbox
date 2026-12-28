@@ -809,6 +809,15 @@ func (m *Manager) Recover(ctx context.Context) error {
 					continue
 				}
 				trackedSlotIDs[slot.SlotID] = struct{}{}
+				proceed, stampErr := m.stampRecoveredSlotTeardownStart(ctx, ws, slot)
+				if stampErr != nil {
+					allCleaned = false
+					recErrs = append(recErrs, fmt.Errorf("recover workspace %s slot %s stamp teardown: %w", ws.ID, slot.SlotID, stampErr))
+					continue
+				}
+				if !proceed {
+					continue
+				}
 				if err := m.allocator.DestroySlot(ctx, slot.SlotID, DestroySlotRequest{
 					WorkspaceID:        ws.ID,
 					SessionID:          ws.SessionID,
@@ -826,17 +835,9 @@ func (m *Manager) Recover(ctx context.Context) error {
 					}
 					continue
 				}
-				// H11: Replay final active-window usage idempotently before removing slot record on recovery!
-				if !slot.ReadyAt.IsZero() {
-					if uErr := m.emitSlotUsage(ws.TenantID, ws.OwnerSubject, ws.ID, ws.Generation, slot, slot.UpdatedAt); uErr != nil {
-						allCleaned = false
-						recErrs = append(recErrs, fmt.Errorf("recover workspace %s slot %s usage emit: %w", ws.ID, slot.SlotID, uErr))
-						continue
-					}
-				}
-				if dErr := m.deleteSlotRecord(ctx, ws.TenantID, ws.ID, ws.Generation, slot.CapabilityID, slot.SlotID, slot.SlotGeneration); dErr != nil {
+				if fErr := m.finalizeRecoveredSlotRemoval(ctx, ws, slot, fmt.Sprintf("recover workspace %s slot %s", ws.ID, slot.SlotID)); fErr != nil {
 					allCleaned = false
-					recErrs = append(recErrs, dErr)
+					recErrs = append(recErrs, fErr)
 				}
 			}
 			if allCleaned {
@@ -892,6 +893,14 @@ func (m *Manager) Recover(ctx context.Context) error {
 				case SlotPending, SlotCreating, SlotDraining, SlotRemoving, SlotOutcomeUnknown, SlotFailed:
 					// P0-C: Include SlotFailed in recovery teardown so disabled or
 					// previously-failed slots never linger with containers/UDS dirs.
+					proceed, stampErr := m.stampRecoveredSlotTeardownStart(ctx, ws, slot)
+					if stampErr != nil {
+						recErrs = append(recErrs, fmt.Errorf("recover slot %s stamp teardown: %w", slot.SlotID, stampErr))
+						continue
+					}
+					if !proceed {
+						continue
+					}
 					if err := m.allocator.DestroySlot(ctx, slot.SlotID, DestroySlotRequest{
 						WorkspaceID:        ws.ID,
 						SessionID:          ws.SessionID,
@@ -908,21 +917,22 @@ func (m *Manager) Recover(ctx context.Context) error {
 						}
 						continue
 					}
-					// H11: Replay final active-window usage idempotently before removing slot record on recovery!
-					if !slot.ReadyAt.IsZero() {
-						if uErr := m.emitSlotUsage(ws.TenantID, ws.OwnerSubject, ws.ID, ws.Generation, slot, slot.UpdatedAt); uErr != nil {
-							recErrs = append(recErrs, fmt.Errorf("recover slot %s usage emit: %w", slot.SlotID, uErr))
-							continue
-						}
-					}
-					if dErr := m.deleteSlotRecord(ctx, ws.TenantID, ws.ID, ws.Generation, slot.CapabilityID, slot.SlotID, slot.SlotGeneration); dErr != nil {
-						recErrs = append(recErrs, dErr)
+					if fErr := m.finalizeRecoveredSlotRemoval(ctx, ws, slot, fmt.Sprintf("recover slot %s", slot.SlotID)); fErr != nil {
+						recErrs = append(recErrs, fErr)
 					}
 
 				case SlotReady:
 					compiledSpec, enabledErr := m.Registry().GetEnabled(slot.CapabilityID)
 					if enabledErr != nil {
 						// Capability disabled or removed across restart: tear down cleanly.
+						proceed, stampErr := m.stampRecoveredSlotTeardownStart(ctx, ws, slot)
+						if stampErr != nil {
+							recErrs = append(recErrs, fmt.Errorf("recover disabled capability slot %s stamp teardown: %w", slot.SlotID, stampErr))
+							continue
+						}
+						if !proceed {
+							continue
+						}
 						if err := m.allocator.DestroySlot(ctx, slot.SlotID, DestroySlotRequest{
 							WorkspaceID:        ws.ID,
 							SessionID:          ws.SessionID,
@@ -939,8 +949,8 @@ func (m *Manager) Recover(ctx context.Context) error {
 							}
 							continue
 						}
-						if dErr := m.deleteSlotRecord(ctx, ws.TenantID, ws.ID, ws.Generation, slot.CapabilityID, slot.SlotID, slot.SlotGeneration); dErr != nil {
-							recErrs = append(recErrs, dErr)
+						if fErr := m.finalizeRecoveredSlotRemoval(ctx, ws, slot, fmt.Sprintf("recover disabled capability slot %s", slot.SlotID)); fErr != nil {
+							recErrs = append(recErrs, fErr)
 						}
 						continue
 					}
@@ -949,6 +959,14 @@ func (m *Manager) Recover(ctx context.Context) error {
 					// compiled spec changed (e.g., rw -> ro, image/user/tmpfs/limits tightened),
 					// tear down the stale container rather than serving with old permissions!
 					if slot.SpecDigest != compiledSpec.SpecDigest {
+						proceed, stampErr := m.stampRecoveredSlotTeardownStart(ctx, ws, slot)
+						if stampErr != nil {
+							recErrs = append(recErrs, fmt.Errorf("recover spec-drift slot %s stamp teardown: %w", slot.SlotID, stampErr))
+							continue
+						}
+						if !proceed {
+							continue
+						}
 						if err := m.allocator.DestroySlot(ctx, slot.SlotID, DestroySlotRequest{
 							WorkspaceID:        ws.ID,
 							SessionID:          ws.SessionID,
@@ -965,8 +983,8 @@ func (m *Manager) Recover(ctx context.Context) error {
 							}
 							continue
 						}
-						if dErr := m.deleteSlotRecord(ctx, ws.TenantID, ws.ID, ws.Generation, slot.CapabilityID, slot.SlotID, slot.SlotGeneration); dErr != nil {
-							recErrs = append(recErrs, dErr)
+						if fErr := m.finalizeRecoveredSlotRemoval(ctx, ws, slot, fmt.Sprintf("recover spec-drift slot %s", slot.SlotID)); fErr != nil {
+							recErrs = append(recErrs, fErr)
 						}
 						continue
 					}
@@ -1043,6 +1061,14 @@ func (m *Manager) Recover(ctx context.Context) error {
 							// Fail-closed teardown: immediately stop/remove any invalid, drifted,
 							// or illegally writable view container, clean its UDS dir, and detach
 							// its session member instead of leaving it running until a second restart.
+							proceed, stampErr := m.stampRecoveredSlotTeardownStart(ctx, ws, slot)
+							if stampErr != nil {
+								recErrs = append(recErrs, fmt.Errorf("recover invalid slot %s stamp teardown: %w", slot.SlotID, stampErr))
+								continue
+							}
+							if !proceed {
+								continue
+							}
 							if err := m.allocator.DestroySlot(ctx, slot.SlotID, DestroySlotRequest{
 								WorkspaceID:        ws.ID,
 								SessionID:          ws.SessionID,
@@ -1059,8 +1085,8 @@ func (m *Manager) Recover(ctx context.Context) error {
 								}
 								continue
 							}
-							if dErr := m.deleteSlotRecord(ctx, ws.TenantID, ws.ID, ws.Generation, slot.CapabilityID, slot.SlotID, slot.SlotGeneration); dErr != nil {
-								recErrs = append(recErrs, dErr)
+							if fErr := m.finalizeRecoveredSlotRemoval(ctx, ws, slot, fmt.Sprintf("recover invalid slot %s", slot.SlotID)); fErr != nil {
+								recErrs = append(recErrs, fErr)
 							}
 						}
 					}
@@ -1136,12 +1162,14 @@ func (m *Manager) Recover(ctx context.Context) error {
 		recErrs = append(recErrs, fmt.Errorf("reconcile persisted quota ledger: %w", qErr))
 	}
 
-	m.mu.Lock()
+	// Clear store recovery flag BEFORE acquiring m.mu so we preserve strict
+	// Store.mu -> Manager.mu lock ordering across the package (H-02).
 	if len(recErrs) == 0 {
 		m.store.ClearNeedsRecovery()
+		m.mu.Lock()
 		m.recovered = true
+		m.mu.Unlock()
 	}
-	m.mu.Unlock()
 	return errors.Join(recErrs...)
 }
 
@@ -1912,9 +1940,13 @@ func (m *Manager) DetachSlotExactForTenant(ctx context.Context, tenantID, worksp
 		wsOwner = ws.OwnerSubject
 		wsGen = ws.Generation
 		sessID = ws.SessionID
+		now := m.clock().UTC()
 		slot.State = SlotRemoving
-		slot.UpdatedAt = m.clock()
-		ws.UpdatedAt = slot.UpdatedAt
+		if slot.TeardownStartedAt.IsZero() {
+			slot.TeardownStartedAt = now
+		}
+		slot.UpdatedAt = now
+		ws.UpdatedAt = now
 		target = cloneSlot(slot)
 		return nil
 	})
@@ -1922,7 +1954,7 @@ func (m *Manager) DetachSlotExactForTenant(ctx context.Context, tenantID, worksp
 		return err
 	}
 
-	teardownAt := m.clock().UTC()
+	teardownAt := target.EffectiveTeardownAt(m.clock().UTC())
 	if m.onSlotRevoke != nil {
 		m.onSlotRevoke(workspaceID, target.SlotID, target.SlotGeneration)
 	}
@@ -2136,8 +2168,14 @@ func (m *Manager) DestroyWorkspaceWithOptions(ctx context.Context, tenantID, wor
 			return fmt.Errorf("%w: workspace %q is currently %s", ErrWorkspaceBusy, workspaceID, ws.State)
 		}
 		wasReadyWS = ws.State == WorkspaceReady
+		now := m.clock().UTC()
 		ws.State = WorkspaceDestroying
-		ws.UpdatedAt = m.clock()
+		ws.UpdatedAt = now
+		for _, s := range ws.Slots {
+			if s.State != SlotRemoved && s.TeardownStartedAt.IsZero() {
+				s.TeardownStartedAt = now
+			}
+		}
 		wsKey = key
 		wsTenantID = ws.TenantID
 		wsOwner = ws.OwnerSubject
@@ -2174,10 +2212,13 @@ func (m *Manager) DestroyWorkspaceWithOptions(ctx context.Context, tenantID, wor
 			return nil
 		}
 		sessID = ws.SessionID
-		now := m.clock()
+		now := m.clock().UTC()
 		for _, s := range ws.Slots {
 			if s.State != SlotRemoved {
 				s.State = SlotRemoving
+				if s.TeardownStartedAt.IsZero() {
+					s.TeardownStartedAt = now
+				}
 				s.UpdatedAt = now
 				slots = append(slots, cloneSlot(s))
 			}
@@ -2220,7 +2261,7 @@ func (m *Manager) DestroyWorkspaceWithOptions(ctx context.Context, tenantID, wor
 			continue
 		}
 		// H2: Persist slot usage BEFORE removing slot record so metering errors fail visibly.
-		if uErr := m.emitSlotUsage(wsTenantID, wsOwner, workspaceID, wsGen, s, teardownAt); uErr != nil {
+		if uErr := m.emitSlotUsage(wsTenantID, wsOwner, workspaceID, wsGen, s, s.EffectiveTeardownAt(teardownAt)); uErr != nil {
 			errs = append(errs, fmt.Errorf("record usage for slot %s (%s): %w", s.SlotID, s.CapabilityID, uErr))
 			_ = m.markSlotOutcomeUnknown(storeCtx, wsTenantID, workspaceID, wsGen, s.CapabilityID, s.SlotID, s.SlotGeneration, "usage_meter_failed")
 			continue
@@ -2287,7 +2328,84 @@ func (m *Manager) DestroyWorkspaceWithOptions(ctx context.Context, tenantID, wor
 	return nil
 }
 
-// 5-tuple fenced slot mutations (P0-5): MUST match tenantID, workspaceID, wsGen, capID, slotID, slotGen.
+// stampRecoveredSlotTeardownStart durably validates the exact 5-tuple
+// generation fence and persists an immutable TeardownStartedAt timestamp BEFORE
+// recovery invokes DestroySlot. Returns matched=false when the persisted slot
+// was concurrently superseded or removed, preventing stale-snapshot destruction
+// and billing. For legacy pre-upgrade non-ready records lacking TeardownStartedAt,
+// preserves their historical UpdatedAt cutoff rather than billing downtime
+// (H-R02-A, H-R02-B, M-01).
+func (m *Manager) stampRecoveredSlotTeardownStart(ctx context.Context, ws *PersistedWorkspace, slot *PersistedSlot) (bool, error) {
+	now := m.clock().UTC()
+	var (
+		matched     bool
+		persistedAt time.Time
+		persistedSt SlotLifecycleState
+	)
+	if err := m.store.Transact(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+		_, curWS, ok := lookupWorkspaceExactLocked(wss, ws.TenantID, ws.ID)
+		if !ok || curWS.Generation != ws.Generation {
+			return nil
+		}
+		cur, exists := curWS.Slots[slot.CapabilityID]
+		if !exists || cur.SlotID != slot.SlotID || cur.SlotGeneration != slot.SlotGeneration {
+			return nil
+		}
+		matched = true
+		changed := false
+		if cur.TeardownStartedAt.IsZero() {
+			// Legacy pre-upgrade non-ready records (e.g. SlotRemoving / SlotDraining /
+			// SlotOutcomeUnknown) carry their teardown timestamp in UpdatedAt; preserve
+			// that historical cutoff instead of billing downtime elapsed before restart.
+			if cur.State != SlotReady && !cur.UpdatedAt.IsZero() && (cur.ReadyAt.IsZero() || !cur.UpdatedAt.Before(cur.ReadyAt)) {
+				cur.TeardownStartedAt = cur.UpdatedAt.UTC()
+			} else {
+				cur.TeardownStartedAt = now
+			}
+			changed = true
+		}
+		if cur.State == SlotReady {
+			cur.State = SlotRemoving
+			changed = true
+		}
+		persistedAt = cur.TeardownStartedAt
+		persistedSt = cur.State
+		if changed {
+			cur.UpdatedAt = now
+			curWS.UpdatedAt = now
+		}
+		return nil
+	}); err != nil {
+		return false, err
+	}
+	if !matched {
+		return false, nil
+	}
+	if !persistedAt.IsZero() {
+		slot.TeardownStartedAt = persistedAt
+	}
+	slot.State = persistedSt
+	return true, nil
+}
+
+// finalizeRecoveredSlotRemoval records idempotent final active-window usage
+// BEFORE deleting the persisted slot record so restarts across config changes,
+// spec drift, runtime identity mismatches, or interrupted teardowns never lose
+// metering evidence (H-01, H-R03, M-01).
+func (m *Manager) finalizeRecoveredSlotRemoval(ctx context.Context, ws *PersistedWorkspace, slot *PersistedSlot, errPrefix string) error {
+	storeCtx := context.WithoutCancel(ctx)
+	if !slot.ReadyAt.IsZero() {
+		endAt := slot.EffectiveTeardownAt(m.clock().UTC())
+		if uErr := m.emitSlotUsage(ws.TenantID, ws.OwnerSubject, ws.ID, ws.Generation, slot, endAt); uErr != nil {
+			mErr := m.markSlotOutcomeUnknown(storeCtx, ws.TenantID, ws.ID, ws.Generation, slot.CapabilityID, slot.SlotID, slot.SlotGeneration, "recover_usage_meter_failed")
+			if mErr != nil {
+				return errors.Join(fmt.Errorf("%s usage emit: %w", errPrefix, uErr), fmt.Errorf("%s mark outcome_unknown: %w", errPrefix, mErr))
+			}
+			return fmt.Errorf("%s usage emit: %w", errPrefix, uErr)
+		}
+	}
+	return m.deleteSlotRecord(storeCtx, ws.TenantID, ws.ID, ws.Generation, slot.CapabilityID, slot.SlotID, slot.SlotGeneration)
+}
 func (m *Manager) markSlotOutcomeUnknown(ctx context.Context, tenantID, workspaceID string, wsGen uint64, capID, slotID string, slotGen uint64, errCode string) error {
 	return m.markSlotOutcomeUnknownWithRuntime(ctx, tenantID, workspaceID, wsGen, capID, slotID, slotGen, "", "", "", "", nil, errCode)
 }

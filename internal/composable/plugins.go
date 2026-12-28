@@ -424,6 +424,9 @@ func (m *Manager) detachSlotIfIdle(
 		wsOwner = ws.OwnerSubject
 		sessID = ws.SessionID
 		slot.State = SlotRemoving
+		if slot.TeardownStartedAt.IsZero() {
+			slot.TeardownStartedAt = now
+		}
 		slot.UpdatedAt = now
 		ws.UpdatedAt = now
 		target = cloneSlot(slot)
@@ -436,7 +439,7 @@ func (m *Manager) detachSlotIfIdle(
 		return false, err
 	}
 
-	teardownAt := m.clock().UTC()
+	teardownAt := target.EffectiveTeardownAt(m.clock().UTC())
 	if m.onSlotRevoke != nil {
 		m.onSlotRevoke(workspaceID, target.SlotID, target.SlotGeneration)
 	}

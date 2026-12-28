@@ -204,8 +204,24 @@ async function approveTicket(id) {
   if (res.ok) await loadTickets();
 }
 
-function escHtml(v) {
-  return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'className') node.className = v;
+      else if (k === 'style' && typeof v === 'string') node.style.cssText = v;
+      else if (k === 'textContent') node.textContent = v;
+      else if (k === 'disabled') node.disabled = Boolean(v);
+      else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, String(v));
+    }
+  }
+  for (const child of children) {
+    if (child === undefined || child === null || child === false) continue;
+    node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+  }
+  return node;
 }
 
 function render() {
@@ -213,39 +229,69 @@ function render() {
   const pendingCount = allTickets.filter(t => t.status === 'PENDING_APPROVAL').length;
   document.getElementById('stats-pill').textContent = `Total ${allTickets.length} · Pending ${pendingCount}`;
   const tbody = document.getElementById('ticket-rows');
-  tbody.innerHTML = rows.map(t => `
-    <tr class="row ${t.id === selectedId ? 'selected' : ''}" data-id="${t.id}" onclick="selectTicket('${t.id}')">
-      <td style="font-family:ui-monospace,monospace;font-weight:600;color:#18181b;">${t.id}</td>
-      <td style="font-weight:500;">${t.title}</td>
-      <td style="color:#52525b;">${t.env}</td>
-      <td><span class="tag risk-${t.risk}">${t.risk}</span></td>
-      <td><span class="tag st-${t.status}">${t.status}</span></td>
-    </tr>
-  `).join('');
+  tbody.replaceChildren(...rows.map(t => el('tr', {
+    className: `row ${t.id === selectedId ? 'selected' : ''}`,
+    'data-id': t.id,
+    onclick: () => selectTicket(t.id),
+  },
+    el('td', { style: 'font-family:ui-monospace,monospace;font-weight:600;color:#18181b;', textContent: t.id }),
+    el('td', { style: 'font-weight:500;', textContent: t.title }),
+    el('td', { style: 'color:#52525b;', textContent: t.env }),
+    el('td', null, el('span', { className: `tag risk-${t.risk}`, textContent: t.risk })),
+    el('td', null, el('span', { className: `tag st-${t.status}`, textContent: t.status })),
+  )));
 
   const cur = allTickets.find(t => t.id === selectedId) || rows[0];
   const panel = document.getElementById('detail-panel');
-  if (!cur) { panel.innerHTML = '<div style="color:#71717a;">No matching tickets.</div>'; return; }
-  panel.innerHTML = `
-    <div style="font-family:ui-monospace,monospace;color:#71717a;font-size:12px;">${escHtml(cur.id)}</div>
-    <div class="detail-title">${escHtml(cur.title)}</div>
-    <div class="kv">
-      <span>Environment</span><span><b>${escHtml(cur.env)}</b></span>
-      <span>Owner</span><span>${escHtml(cur.owner)}</span>
-      <span>Risk Level</span><span><span class="tag risk-${escHtml(cur.risk)}">${escHtml(cur.risk)}</span></span>
-      <span>Status</span><span id="detail-status"><span class="tag st-${escHtml(cur.status)}">${escHtml(cur.status)}</span></span>
-    </div>
-    ${cur.risk === 'HIGH' && cur.status === 'PENDING_APPROVAL' ? `
-      <div class="warn-box">
-        <b>高风险发布门禁：</b>生产变更需要人工复核。你现在可以直接在实时 30fps Chrome 画面里移动鼠标，点击下方绿色按钮完成审批。
-      </div>` : ''}
-    <label style="display:block;font-size:12px;font-weight:500;color:#52525b;margin-bottom:6px;">Audit / Review Note</label>
-    <textarea id="approval-note" rows="3" style="width:100%" placeholder="Enter approval justification...">${escHtml(cur.note || '')}</textarea>
-    <button id="approve-btn" class="btn approve" ${cur.status === 'APPROVED' ? 'disabled' : ''} onclick="approveTicket('${escHtml(cur.id)}')">
-      ${cur.status === 'APPROVED' ? 'Approved (' + escHtml(cur.approved_by) + ')' : 'Approve & Release Change'}
-    </button>
-    ${cur.status === 'APPROVED' ? `<div class="ok-box" id="approval-banner"><b>变更已批准</b> · 工单 ${escHtml(cur.id)} 审计备注："${escHtml(cur.note || '')}"</div>` : ''}
-  `;
+  if (!cur) {
+    panel.replaceChildren(el('div', { style: 'color:#71717a;', textContent: 'No matching tickets.' }));
+    return;
+  }
+  const nodes = [
+    el('div', { style: 'font-family:ui-monospace,monospace;color:#71717a;font-size:12px;', textContent: cur.id }),
+    el('div', { className: 'detail-title', textContent: cur.title }),
+    el('div', { className: 'kv' },
+      el('span', { textContent: 'Environment' }),
+      el('span', null, el('b', { textContent: cur.env })),
+      el('span', { textContent: 'Owner' }),
+      el('span', { textContent: cur.owner }),
+      el('span', { textContent: 'Risk Level' }),
+      el('span', null, el('span', { className: `tag risk-${cur.risk}`, textContent: cur.risk })),
+      el('span', { textContent: 'Status' }),
+      el('span', { id: 'detail-status' }, el('span', { className: `tag st-${cur.status}`, textContent: cur.status })),
+    ),
+  ];
+  if (cur.risk === 'HIGH' && cur.status === 'PENDING_APPROVAL') {
+    nodes.push(el('div', { className: 'warn-box' },
+      el('b', { textContent: '高风险发布门禁：' }),
+      '生产变更需要人工复核。你现在可以直接在实时 30fps Chrome 画面里移动鼠标，点击下方绿色按钮完成审批。',
+    ));
+  }
+  const noteEl = el('textarea', {
+    id: 'approval-note',
+    rows: '3',
+    style: 'width:100%',
+    placeholder: 'Enter approval justification...',
+  });
+  noteEl.value = cur.note || '';
+  nodes.push(
+    el('label', { style: 'display:block;font-size:12px;font-weight:500;color:#52525b;margin-bottom:6px;', textContent: 'Audit / Review Note' }),
+    noteEl,
+    el('button', {
+      id: 'approve-btn',
+      className: 'btn approve',
+      disabled: cur.status === 'APPROVED',
+      onclick: () => approveTicket(cur.id),
+      textContent: cur.status === 'APPROVED' ? `Approved (${cur.approved_by})` : 'Approve & Release Change',
+    }),
+  );
+  if (cur.status === 'APPROVED') {
+    nodes.push(el('div', { className: 'ok-box', id: 'approval-banner' },
+      el('b', { textContent: '变更已批准' }),
+      ` · 工单 ${cur.id} 审计备注："${cur.note || ''}"`,
+    ));
+  }
+  panel.replaceChildren(...nodes);
 }
 
 document.getElementById('search-input').addEventListener('input', render);

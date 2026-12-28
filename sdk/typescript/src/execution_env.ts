@@ -165,8 +165,11 @@ export class WorkspaceExecutionEnv {
     const b64Path = toBase64(clean);
     const cap = Math.max(1, Math.min(200, Math.floor(maxMatches)));
     const out = await this.exec(
-      `set -e; pat=$(printf '%s' '${b64Pat}' | base64 -d); p=$(printf '%s' '${b64Path}' | base64 -d); root=$(realpath /mnt/user-data); target=$(realpath "/mnt/user-data/$p"); case "$target" in "$root"|"$root"/*) ;; *) echo 'symlink escape blocked' >&2; exit 2 ;; esac; grep -rnF -m ${cap} -- "$pat" "$target" | head -n ${cap} || true`
+      `set -e; pat=$(printf '%s' '${b64Pat}' | base64 -d); p=$(printf '%s' '${b64Path}' | base64 -d); root=$(realpath /mnt/user-data); target=$(realpath "/mnt/user-data/$p"); case "$target" in "$root"|"$root"/*) ;; *) echo 'symlink escape blocked' >&2; exit 2 ;; esac; exec 3>&1; rc=$( { { grep -rnF -m ${cap} -- "$pat" "$target" 3>&- || printf '%s\\n' $? >&4; } | head -n ${cap} >&3; } 4>&1 ); if [ -z "$rc" ] || [ "$rc" = "1" ] || [ "$rc" = "141" ]; then exit 0; else exit "$rc"; fi`
     );
+    if (out.exitCode !== 0) {
+      throw new Error(`grep failed (${out.exitCode}): ${out.stderr}`);
+    }
     return out.stdout.split("\n").filter(Boolean);
   }
 }

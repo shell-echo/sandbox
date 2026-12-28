@@ -4,11 +4,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -435,4 +439,558 @@ func TestBatchARegressionSnapshotEmptyTenantAndFailedRestoreRecovery(t *testing.
 	if err := mgr.DestroyWorkspaceForTenant(ctx, "tenant-a", ws.ID, cur.Generation); err != nil {
 		t.Fatalf("H-02: DestroyWorkspaceForTenant must succeed after failed restore, got %v", err)
 	}
+}
+
+type flakeyUsageSink struct {
+	mu      sync.Mutex
+	fail    bool
+	records []UsageRecord
+}
+
+func (s *flakeyUsageSink) RecordUsage(rec UsageRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail {
+		return errors.New("usage WAL full")
+	}
+	s.records = append(s.records, rec)
+	return nil
+}
+
+func TestBatchARegressionRecoveryMeteringTeardownTimestampAndLockOrder(t *testing.T) {
+	ctx := context.Background()
+	var clkMu sync.Mutex
+	now := time.Date(2026, 12, 28, 8, 0, 0, 0, time.UTC)
+	clock := func() time.Time {
+		clkMu.Lock()
+		defer clkMu.Unlock()
+		return now
+	}
+	advance := func(d time.Duration) {
+		clkMu.Lock()
+		now = now.Add(d)
+		clkMu.Unlock()
+	}
+
+	makePresets := func(enableBrowser bool, browserImage string) map[string]CapabilitySpec {
+		presets := DefaultPresets("1000:1000")
+		sp := presets[PresetCoding]
+		sp.Enabled = true
+		sp.WorkspaceMountMode = MountNone
+		presets[PresetCoding] = sp
+
+		bp := presets[PresetBrowser]
+		bp.Enabled = enableBrowser
+		bp.WorkspaceMountMode = MountNone
+		if browserImage != "" {
+			bp.Image = browserImage
+		}
+		presets[PresetBrowser] = bp
+		return presets
+	}
+
+	reg1, err := Compile(CompileInput{Presets: makePresets(true, "")})
+	if err != nil {
+		t.Fatalf("Compile reg1: %v", err)
+	}
+	storePath := filepath.Join(t.TempDir(), "state.json")
+	store, err := OpenStore(storePath)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	drv := newFakeDirectDriver()
+	alloc1, err := NewDualSlotAllocator(DualSlotAllocatorConfig{Registry: reg1, DirectDriver: drv})
+	if err != nil {
+		t.Fatalf("NewDualSlotAllocator: %v", err)
+	}
+	sink := &flakeyUsageSink{}
+	mgr, err := NewManager(nil,
+		WithRegistry(reg1),
+		WithStore(store),
+		WithRichAllocator(alloc1),
+		WithClock(clock),
+		WithUsageSink(sink),
+	)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if err := mgr.Recover(ctx); err != nil {
+		t.Fatalf("initial Recover: %v", err)
+	}
+
+	// Create workspace + attach browser slot.
+	ws, err := mgr.CreateWorkspace(ctx, WorkspaceSpec{
+		ID:           "ws-rec-meter",
+		TenantID:     "tenant-a",
+		OwnerSubject: "alice",
+		Capabilities: []Capability{CapabilityCoding},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	if _, err := mgr.AttachSlotForTenant(ctx, "tenant-a", ws.ID, ws.Generation, CapabilityBrowser); err != nil {
+		t.Fatalf("AttachSlot browser: %v", err)
+	}
+
+	// 1. Simulate SpecDigest drift on browser profile and verify Recover stamps
+	//    immutable TeardownStartedAt BEFORE DestroySlot, emits usage, and fails
+	//    closed (SlotOutcomeUnknown) when usage sink rejects the record (H-01, H-R02).
+	advance(10 * time.Minute)
+	firstDriftRecoverAt := clock()
+	regDrift, err := Compile(CompileInput{Presets: makePresets(true, "ghcr.io/shell-echo/browser:drifted")})
+	if err != nil {
+		t.Fatalf("Compile regDrift: %v", err)
+	}
+	allocDriftBase, err := NewDualSlotAllocator(DualSlotAllocatorConfig{Registry: regDrift, DirectDriver: drv})
+	if err != nil {
+		t.Fatalf("NewDualSlotAllocator drift: %v", err)
+	}
+	var stampedOnDiskBeforeDestroy atomic.Bool
+	allocDrift := &beforeDestroyInspectAllocator{
+		RichSlotAllocator: allocDriftBase,
+		onBeforeDestroy: func(_ string, req DestroySlotRequest) {
+			if req.CapabilityID != string(CapabilityBrowser) {
+				return
+			}
+			// Read the flushed JSON state file directly from disk right BEFORE DestroySlot
+			// executes to prove TeardownStartedAt is already durably persisted before teardown.
+			raw, rErr := os.ReadFile(storePath)
+			if rErr != nil {
+				return
+			}
+			var diskSnap storeSnapshot
+			if uErr := json.Unmarshal(raw, &diskSnap); uErr != nil {
+				return
+			}
+			for _, diskWS := range diskSnap.Workspaces {
+				if diskWS.TenantID == "tenant-a" && diskWS.ID == ws.ID {
+					if diskSlot, ok := diskWS.Slots[string(CapabilityBrowser)]; ok &&
+						diskSlot.TeardownStartedAt.Equal(firstDriftRecoverAt) &&
+						diskSlot.State == SlotRemoving {
+						stampedOnDiskBeforeDestroy.Store(true)
+					}
+				}
+			}
+		},
+	}
+	sink.mu.Lock()
+	sink.fail = true
+	sink.mu.Unlock()
+	mgrDrift, err := NewManager(nil,
+		WithRegistry(regDrift),
+		WithStore(store),
+		WithRichAllocator(allocDrift),
+		WithClock(clock),
+		WithUsageSink(sink),
+	)
+	if err != nil {
+		t.Fatalf("NewManager drift: %v", err)
+	}
+	if err := mgrDrift.Recover(ctx); err == nil {
+		t.Fatal("H-01: expected Recover to surface error when usage sink fails on spec-drift teardown")
+	}
+	if !stampedOnDiskBeforeDestroy.Load() {
+		t.Fatal("H-R02: expected immutable TeardownStartedAt and SlotRemoving durably persisted on disk BEFORE DestroySlot executed")
+	}
+	cur, ok := store.GetWorkspaceExact("tenant-a", ws.ID)
+	if !ok {
+		t.Fatal("workspace missing after drift recover")
+	}
+	var driftedSlot *PersistedSlot
+	for _, s := range cur.Slots {
+		if s.CapabilityID == string(CapabilityBrowser) {
+			driftedSlot = s
+		}
+	}
+	if driftedSlot == nil || driftedSlot.State != SlotOutcomeUnknown {
+		t.Fatalf("H-01: expected drifted browser slot retained as SlotOutcomeUnknown when usage sink failed, got %+v", driftedSlot)
+	}
+	if !driftedSlot.TeardownStartedAt.Equal(firstDriftRecoverAt) {
+		t.Fatalf("H-R02: expected Recover to durably stamp immutable TeardownStartedAt=%v before DestroySlot, got %v", firstDriftRecoverAt, driftedSlot.TeardownStartedAt)
+	}
+
+	// Simulate 2h outage before sink recovers and retry Recover runs:
+	// MUST bill exact 10m window ending at firstDriftRecoverAt (NOT 2h10m!).
+	advance(2 * time.Hour)
+	sink.mu.Lock()
+	sink.fail = false
+	sink.mu.Unlock()
+	if err := mgrDrift.Recover(ctx); err != nil {
+		t.Fatalf("Recover after sink recovery: %v", err)
+	}
+	sink.mu.Lock()
+	gotDriftUsage := len(sink.records)
+	var driftRec UsageRecord
+	if gotDriftUsage > 0 {
+		driftRec = sink.records[0]
+	}
+	sink.mu.Unlock()
+	if gotDriftUsage != 1 {
+		t.Fatalf("H-01: expected 1 usage record emitted for recovered drifted slot, got %d", gotDriftUsage)
+	}
+	if driftRec.TenantID != "tenant-a" || driftRec.WorkspaceID != ws.ID {
+		t.Fatalf("H-01: unexpected usage identity: %+v", driftRec)
+	}
+	if !driftRec.WindowEnd.Equal(firstDriftRecoverAt) || driftRec.WindowEnd.Sub(driftRec.WindowStart) != 10*time.Minute {
+		t.Fatalf("H-R02: expected exact 10m window ending at %v, got start=%v end=%v", firstDriftRecoverAt, driftRec.WindowStart, driftRec.WindowEnd)
+	}
+
+	// 2. H-R03: Even when ctx is already canceled, finalizeRecoveredSlotRemoval must
+	//    still persist SlotOutcomeUnknown via context.WithoutCancel on sink failure.
+	cur, _ = store.GetWorkspaceExact("tenant-a", ws.ID)
+	if _, err := mgr.AttachSlotForTenant(ctx, "tenant-a", ws.ID, cur.Generation, CapabilityBrowser); err != nil {
+		t.Fatalf("attach browser for H-R03 test: %v", err)
+	}
+	advance(4 * time.Minute)
+	cur, _ = store.GetWorkspaceExact("tenant-a", ws.ID)
+	var canceledSlot *PersistedSlot
+	for _, s := range cur.Slots {
+		if s.CapabilityID == string(CapabilityBrowser) {
+			canceledSlot = s
+		}
+	}
+	if matched, err := mgr.stampRecoveredSlotTeardownStart(ctx, cur, canceledSlot); err != nil || !matched {
+		t.Fatalf("stampRecoveredSlotTeardownStart: matched=%v err=%v", matched, err)
+	}
+	// H-R02-A: Stale workspace generation or stale slot generation MUST return matched=false
+	// so Recover never destroys or bills a concurrently superseded slot.
+	staleWS := *cur
+	staleWS.Generation = cur.Generation + 99
+	if matched, err := mgr.stampRecoveredSlotTeardownStart(ctx, &staleWS, canceledSlot); err != nil || matched {
+		t.Fatalf("H-R02-A: expected matched=false for stale workspace generation, got matched=%v err=%v", matched, err)
+	}
+	staleSlot := *canceledSlot
+	staleSlot.SlotGeneration = canceledSlot.SlotGeneration + 99
+	if matched, err := mgr.stampRecoveredSlotTeardownStart(ctx, cur, &staleSlot); err != nil || matched {
+		t.Fatalf("H-R02-A: expected matched=false for stale slot generation, got matched=%v err=%v", matched, err)
+	}
+	canceledCtx, cancelFn := context.WithCancel(ctx)
+	cancelFn()
+	sink.mu.Lock()
+	sink.fail = true
+	sink.mu.Unlock()
+	if err := mgr.finalizeRecoveredSlotRemoval(canceledCtx, cur, canceledSlot, "canceled-recover"); err == nil {
+		t.Fatal("H-R03: expected error when usage sink fails under canceled ctx")
+	}
+	afterCanceled, _ := store.GetWorkspaceExact("tenant-a", ws.ID)
+	var postCanceledSlot *PersistedSlot
+	for _, s := range afterCanceled.Slots {
+		if s.CapabilityID == string(CapabilityBrowser) {
+			postCanceledSlot = s
+		}
+	}
+	if postCanceledSlot == nil || postCanceledSlot.State != SlotOutcomeUnknown {
+		t.Fatalf("H-R03: expected SlotOutcomeUnknown persisted despite canceled ctx, got %+v", postCanceledSlot)
+	}
+	sink.mu.Lock()
+	sink.fail = false
+	sink.mu.Unlock()
+	if err := mgr.Recover(ctx); err != nil {
+		t.Fatalf("Recover after H-R03: %v", err)
+	}
+
+	// 3. Disabled capability on restart: attach browser under reg1, recover under regDisabled.
+	cur, _ = store.GetWorkspaceExact("tenant-a", ws.ID)
+	if _, err := mgr.AttachSlotForTenant(ctx, "tenant-a", ws.ID, cur.Generation, CapabilityBrowser); err != nil {
+		t.Fatalf("re-attach browser: %v", err)
+	}
+	advance(5 * time.Minute)
+	disabledAt := clock()
+	regDisabled, err := Compile(CompileInput{Presets: makePresets(false, "")})
+	if err != nil {
+		t.Fatalf("Compile regDisabled: %v", err)
+	}
+	allocDisabled, err := NewDualSlotAllocator(DualSlotAllocatorConfig{Registry: regDisabled, DirectDriver: drv})
+	if err != nil {
+		t.Fatalf("NewDualSlotAllocator disabled: %v", err)
+	}
+	mgrDisabled, err := NewManager(nil,
+		WithRegistry(regDisabled),
+		WithStore(store),
+		WithRichAllocator(allocDisabled),
+		WithClock(clock),
+		WithUsageSink(sink),
+	)
+	if err != nil {
+		t.Fatalf("NewManager disabled: %v", err)
+	}
+	if err := mgrDisabled.Recover(ctx); err != nil {
+		t.Fatalf("Recover disabled capability: %v", err)
+	}
+	sink.mu.Lock()
+	disabledRec := sink.records[len(sink.records)-1]
+	sink.mu.Unlock()
+	if !disabledRec.WindowEnd.Equal(disabledAt) || disabledRec.WindowEnd.Sub(disabledRec.WindowStart) != 5*time.Minute {
+		t.Fatalf("H-01: expected disabled-capability 5m window ending at %v, got start=%v end=%v", disabledAt, disabledRec.WindowStart, disabledRec.WindowEnd)
+	}
+
+	// 4. M-01: Real production DetachSlotExactForTenant stamps immutable TeardownStartedAt
+	//    and retry Recover after 2h downtime preserves the exact first detach timestamp.
+	cur, _ = store.GetWorkspaceExact("tenant-a", ws.ID)
+	if _, err := mgr.AttachSlotForTenant(ctx, "tenant-a", ws.ID, cur.Generation, CapabilityBrowser); err != nil {
+		t.Fatalf("attach browser for production detach test: %v", err)
+	}
+	cur, _ = store.GetWorkspaceExact("tenant-a", ws.ID)
+	advance(3 * time.Minute)
+	firstDetachAt := clock()
+	sink.mu.Lock()
+	sink.fail = true
+	sink.mu.Unlock()
+	if err := mgr.DetachSlotExactForTenant(ctx, "tenant-a", ws.ID, cur.Generation, CapabilityBrowser, "", 0); err == nil {
+		t.Fatal("M-01: expected DetachSlotExactForTenant to report usage emit failure")
+	}
+	// Simulate 2 hours of downtime before recovery retries metering.
+	advance(2 * time.Hour)
+	sink.mu.Lock()
+	sink.fail = false
+	sink.mu.Unlock()
+	if err := mgr.Recover(ctx); err != nil {
+		t.Fatalf("Recover after failed DetachSlotExactForTenant: %v", err)
+	}
+	sink.mu.Lock()
+	lastRec := sink.records[len(sink.records)-1]
+	sink.mu.Unlock()
+	if !lastRec.WindowEnd.Equal(firstDetachAt) {
+		t.Fatalf("M-01: expected WindowEnd=%v (stamped by DetachSlotExactForTenant), got %v", firstDetachAt, lastRec.WindowEnd)
+	}
+	if lastRec.WindowEnd.Sub(lastRec.WindowStart) != 3*time.Minute {
+		t.Fatalf("M-01: expected billed duration 3m, got %v", lastRec.WindowEnd.Sub(lastRec.WindowStart))
+	}
+
+	// 4b. H-R02-B: Legacy pre-upgrade SlotRemoving record lacking TeardownStartedAt must
+	//     preserve its historical UpdatedAt cutoff (10m) rather than billing 2h of downtime,
+	//     and EffectiveTeardownAt(zero) on SlotReady must never leak mutable UpdatedAt.
+	readySlotNoStamp := PersistedSlot{State: SlotReady, ReadyAt: clock(), UpdatedAt: clock().Add(5 * time.Minute)}
+	if got := readySlotNoStamp.EffectiveTeardownAt(time.Time{}); !got.IsZero() {
+		t.Fatalf("H-R02-B: EffectiveTeardownAt(zero) on SlotReady must return zero, got %v", got)
+	}
+	cur, _ = store.GetWorkspaceExact("tenant-a", ws.ID)
+	if _, err := mgr.AttachSlotForTenant(ctx, "tenant-a", ws.ID, cur.Generation, CapabilityBrowser); err != nil {
+		t.Fatalf("attach browser for legacy upgrade test: %v", err)
+	}
+	advance(10 * time.Minute)
+	legacyCutoff := clock()
+	if err := store.Transact(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+		w := wss[WorkspaceStoreKey("tenant-a", ws.ID)]
+		s := w.Slots[string(CapabilityBrowser)]
+		s.State = SlotRemoving
+		s.TeardownStartedAt = time.Time{}
+		s.UpdatedAt = legacyCutoff
+		return nil
+	}); err != nil {
+		t.Fatalf("simulate legacy SlotRemoving without TeardownStartedAt: %v", err)
+	}
+	advance(2 * time.Hour)
+	if err := mgr.Recover(ctx); err != nil {
+		t.Fatalf("Recover legacy SlotRemoving: %v", err)
+	}
+	sink.mu.Lock()
+	legacyRec := sink.records[len(sink.records)-1]
+	sink.mu.Unlock()
+	if !legacyRec.WindowEnd.Equal(legacyCutoff) || legacyRec.WindowEnd.Sub(legacyRec.WindowStart) != 10*time.Minute {
+		t.Fatalf("H-R02-B: expected legacy 10m window ending at %v, got start=%v end=%v", legacyCutoff, legacyRec.WindowStart, legacyRec.WindowEnd)
+	}
+
+	// 4c. H-R02-B zero-duration legacy SlotRemoving (UpdatedAt == ReadyAt) must preserve
+	//     exact 0s cutoff instead of billing 2h of subsequent downtime.
+	cur, _ = store.GetWorkspaceExact("tenant-a", ws.ID)
+	if _, err := mgr.AttachSlotForTenant(ctx, "tenant-a", ws.ID, cur.Generation, CapabilityBrowser); err != nil {
+		t.Fatalf("attach browser for legacy zero-duration test: %v", err)
+	}
+	zeroCutoff := clock()
+	if err := store.Transact(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+		w := wss[WorkspaceStoreKey("tenant-a", ws.ID)]
+		s := w.Slots[string(CapabilityBrowser)]
+		s.State = SlotRemoving
+		s.ReadyAt = zeroCutoff
+		s.TeardownStartedAt = time.Time{}
+		s.UpdatedAt = zeroCutoff
+		return nil
+	}); err != nil {
+		t.Fatalf("simulate zero-duration legacy SlotRemoving: %v", err)
+	}
+	advance(2 * time.Hour)
+	sink.mu.Lock()
+	beforeZeroLen := len(sink.records)
+	sink.mu.Unlock()
+	if err := mgr.Recover(ctx); err != nil {
+		t.Fatalf("Recover zero-duration legacy SlotRemoving: %v", err)
+	}
+	sink.mu.Lock()
+	afterZeroLen := len(sink.records)
+	var zeroRec UsageRecord
+	if afterZeroLen > beforeZeroLen {
+		zeroRec = sink.records[afterZeroLen-1]
+	}
+	sink.mu.Unlock()
+	if afterZeroLen != beforeZeroLen+1 {
+		t.Fatalf("H-R02-B: expected 1 zero-duration usage record emitted, got delta=%d", afterZeroLen-beforeZeroLen)
+	}
+	if !zeroRec.WindowStart.Equal(zeroCutoff) || !zeroRec.WindowEnd.Equal(zeroCutoff) || zeroRec.CPUCoreSeconds != 0 || zeroRec.GUISlotSeconds != 0 {
+		t.Fatalf("H-R02-B: expected exact 0s window at %v with zero usage (no 2h downtime billing), got %+v", zeroCutoff, zeroRec)
+	}
+
+	// 5. H-02 & H-R04-01: Deterministic two-stage AB-BA lock-overlap test between
+	//    Recover()'s final ClearNeedsRecovery()/m.mu block and detachSlotIfIdle()'s
+	//    Store.mu -> Manager.mu transaction.
+	//    Stage 1: Recover() pauses inside quota.Reconcile() (AFTER ListWorkspaces and
+	//             all prior Store reads, immediately before ClearNeedsRecovery + m.mu.Lock).
+	//    Stage 2: detachSlotIfIdle() acquires Store.mu and pauses in gatedClock right
+	//             before acquiring m.mu.Lock().
+	//    Stage 3: Release Recover() so it immediately enters the final lock section while
+	//             detachSlotIfIdle holds Store.mu; under the old Manager.mu -> Store.mu
+	//             order this deterministically AB-BA deadlocks once detachSlotIfIdle resumes.
+	var (
+		reconcileBarrierArmed atomic.Bool
+		recoverBeforeFinal    = make(chan struct{}, 1)
+		releaseRecover        = make(chan struct{})
+		clockBarrierArmed     atomic.Bool
+		detachInStoreTx       = make(chan struct{}, 1)
+		releaseDetach         = make(chan struct{})
+	)
+	barrierQuota := &reconcileHookQuotaController{
+		spyQuotaController: newSpyQuotaController(10, 10),
+		onReconcile: func() {
+			if reconcileBarrierArmed.CompareAndSwap(true, false) {
+				recoverBeforeFinal <- struct{}{}
+				<-releaseRecover
+			}
+		},
+	}
+	gatedClock := func() time.Time {
+		if clockBarrierArmed.CompareAndSwap(true, false) {
+			detachInStoreTx <- struct{}{}
+			<-releaseDetach
+		}
+		return clock()
+	}
+	mgrBarrier, err := NewManager(nil,
+		WithRegistry(reg1),
+		WithStore(store),
+		WithRichAllocator(alloc1),
+		WithClock(gatedClock),
+		WithQuotaController(barrierQuota),
+		WithUsageSink(sink),
+	)
+	if err != nil {
+		t.Fatalf("NewManager barrier: %v", err)
+	}
+	if err := mgrBarrier.Recover(ctx); err != nil {
+		t.Fatalf("initial Recover on mgrBarrier: %v", err)
+	}
+	cur, _ = store.GetWorkspaceExact("tenant-a", ws.ID)
+	if _, err := mgrBarrier.AttachSlotForTenant(ctx, "tenant-a", ws.ID, cur.Generation, CapabilityBrowser); err != nil {
+		t.Fatalf("attach browser for H-02 deterministic overlap test: %v", err)
+	}
+	cur, _ = store.GetWorkspaceExact("tenant-a", ws.ID)
+	bSlot := cur.Slots[string(CapabilityBrowser)]
+	advance(10 * time.Minute)
+
+	// Stage 1: Launch Recover() and wait until it is past all Store reads, paused
+	// right before ClearNeedsRecovery() + m.mu.Lock().
+	reconcileBarrierArmed.Store(true)
+	recoverErrCh := make(chan error, 1)
+	go func() {
+		recoverErrCh <- mgrBarrier.Recover(ctx)
+	}()
+	<-recoverBeforeFinal
+
+	// Stage 2: Launch detachSlotIfIdle() and wait until it definitively holds Store.mu
+	// inside TransactIfHealthy right before m.mu.Lock().
+	clockBarrierArmed.Store(true)
+	detachRes := make(chan struct {
+		didReap bool
+		err     error
+	}, 1)
+	go func() {
+		didReap, err := mgrBarrier.detachSlotIfIdle(ctx, "tenant-a", ws.ID, cur.Generation, CapabilityBrowser, bSlot.SlotID, bSlot.SlotGeneration, time.Minute)
+		detachRes <- struct {
+			didReap bool
+			err     error
+		}{didReap: didReap, err: err}
+	}()
+	<-detachInStoreTx
+
+	// Stage 3: Unblock Recover() into its final lock section while detachSlotIfIdle
+	// holds Store.mu, wait deterministically (via runtime.Stack, zero fixed sleep)
+	// until Recover() is actually blocked inside Store.ClearNeedsRecovery() waiting
+	// on Store.mu, prove Manager.mu is NOT held (TryLock succeeds — under the old
+	// Manager.mu -> Store.mu lock order Recover holds Manager.mu here and TryLock
+	// fails / AB-BA deadlocks), then release detachSlotIfIdle into Manager.mu.
+	close(releaseRecover)
+	waitDeadline := time.Now().Add(5 * time.Second)
+	reachedClear := false
+	stackBuf := make([]byte, 1<<20)
+	for time.Now().Before(waitDeadline) {
+		n := runtime.Stack(stackBuf, true)
+		for _, g := range strings.Split(string(stackBuf[:n]), "\n\n") {
+			header, _, _ := strings.Cut(g, "\n")
+			blockedOnMutex := strings.Contains(header, "[sync.Mutex.Lock") || strings.Contains(header, "[semacquire")
+			if blockedOnMutex &&
+				strings.Contains(g, "(*Store).ClearNeedsRecovery(") &&
+				strings.Contains(g, "(*Manager).Recover(") {
+				reachedClear = true
+				break
+			}
+		}
+		if reachedClear {
+			break
+		}
+		runtime.Gosched()
+	}
+	if !reachedClear {
+		close(releaseDetach)
+		t.Fatal("H-02: Recover() did not reach Store.ClearNeedsRecovery() while Store.mu was held")
+	}
+	if !mgrBarrier.mu.TryLock() {
+		close(releaseDetach)
+		t.Fatal("H-02: Recover() holds Manager.mu while blocked in Store.ClearNeedsRecovery() (AB-BA lock-order inversion)")
+	}
+	mgrBarrier.mu.Unlock()
+	close(releaseDetach)
+
+	select {
+	case res := <-detachRes:
+		if res.err != nil || !res.didReap {
+			t.Fatalf("H-02: expected detachSlotIfIdle to succeed (didReap=true), got didReap=%v err=%v", res.didReap, res.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("H-02: AB-BA deadlock detected between detachSlotIfIdle and Recover")
+	}
+	select {
+	case err := <-recoverErrCh:
+		if err != nil {
+			t.Fatalf("H-02: concurrent Recover failed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("H-02: Recover deadlocked against detachSlotIfIdle")
+	}
+}
+
+type reconcileHookQuotaController struct {
+	*spyQuotaController
+	onReconcile func()
+}
+
+func (q *reconcileHookQuotaController) Reconcile(ctx context.Context, active []QuotaAllocation) error {
+	if err := q.spyQuotaController.Reconcile(ctx, active); err != nil {
+		return err
+	}
+	if q.onReconcile != nil {
+		q.onReconcile()
+	}
+	return nil
+}
+
+type beforeDestroyInspectAllocator struct {
+	RichSlotAllocator
+	onBeforeDestroy func(slotID string, req DestroySlotRequest)
+}
+
+func (a *beforeDestroyInspectAllocator) DestroySlot(ctx context.Context, slotID string, req DestroySlotRequest) error {
+	if a.onBeforeDestroy != nil {
+		a.onBeforeDestroy(slotID, req)
+	}
+	return a.RichSlotAllocator.DestroySlot(ctx, slotID, req)
 }

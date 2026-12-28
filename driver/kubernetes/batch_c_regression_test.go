@@ -387,3 +387,127 @@ func mustSignedLeaf(t *testing.T, ca *x509.Certificate, caKey *ecdsa.PrivateKey,
 	}
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
+
+func TestBatchCRestClientNamedProbePortAndUpperBoundProbePort(t *testing.T) {
+	// M-03: k8sPodWire must unmarshal string named readinessProbe.httpGet.port
+	// without error, resolving via container ports on fallback while preferring rpc port.
+	rawNamedFallback := `{
+		"metadata": {"name": "sb-named-1", "namespace": "sandbox-prod", "uid": "uid-named-1"},
+		"spec": {
+			"containers": [{
+				"name": "supervisor",
+				"image": "ghcr.io/shell-echo/sandbox-runtime:test",
+				"ports": [{"name": "probe", "containerPort": 8444}],
+				"readinessProbe": {"httpGet": {"path": "/readyz", "port": "probe"}}
+			}]
+		},
+		"status": {"phase": "Running", "podIP": "10.0.0.8"}
+	}`
+	var wire1 k8sPodWire
+	if err := json.Unmarshal([]byte(rawNamedFallback), &wire1); err != nil {
+		t.Fatalf("M-03: unmarshal named readinessProbe port failed: %v", err)
+	}
+	info1 := wire1.toPodStatus()
+	if info1.SupervisorPort != 8444 {
+		t.Fatalf("M-03: expected fallback named port 'probe' -> 8444, got %d", info1.SupervisorPort)
+	}
+
+	rawNamedWithRPC := `{
+		"metadata": {"name": "sb-named-2", "namespace": "sandbox-prod", "uid": "uid-named-2"},
+		"spec": {
+			"containers": [{
+				"name": "supervisor",
+				"image": "ghcr.io/shell-echo/sandbox-runtime:test",
+				"ports": [
+					{"name": "rpc", "containerPort": 8443},
+					{"name": "probe", "containerPort": 8444}
+				],
+				"readinessProbe": {"httpGet": {"path": "/readyz", "port": "probe"}}
+			}]
+		},
+		"status": {"phase": "Running", "podIP": "10.0.0.9"}
+	}`
+	var wire2 k8sPodWire
+	if err := json.Unmarshal([]byte(rawNamedWithRPC), &wire2); err != nil {
+		t.Fatalf("M-03: unmarshal named readinessProbe with rpc port failed: %v", err)
+	}
+	info2 := wire2.toPodStatus()
+	if info2.SupervisorPort != 8443 {
+		t.Fatalf("M-03: expected rpc named port 8443 to take precedence, got %d", info2.SupervisorPort)
+	}
+
+	rawNamedWithListen := `{
+		"metadata": {"name": "sb-named-3", "namespace": "sandbox-prod", "uid": "uid-named-3"},
+		"spec": {
+			"containers": [{
+				"name": "supervisor",
+				"image": "ghcr.io/shell-echo/sandbox-runtime:test",
+				"args": ["--listen=0.0.0.0:9443"],
+				"ports": [{"name": "probe", "containerPort": 8444}],
+				"readinessProbe": {"httpGet": {"path": "/readyz", "port": "probe"}}
+			}]
+		},
+		"status": {"phase": "Running", "podIP": "10.0.0.10"}
+	}`
+	var wire3 k8sPodWire
+	if err := json.Unmarshal([]byte(rawNamedWithListen), &wire3); err != nil {
+		t.Fatalf("M-03: unmarshal named readinessProbe with --listen failed: %v", err)
+	}
+	info3 := wire3.toPodStatus()
+	if info3.SupervisorPort != 9443 {
+		t.Fatalf("M-03: expected --listen port 9443 to take precedence over named probe port, got %d", info3.SupervisorPort)
+	}
+
+	// L-01: Upper-bound SupervisorPort/BrowserCDPPort (65534/65535) must pick
+	// a distinct HTTP probe port cleanly without colliding back into supPort.
+	drv, err := NewDriver(Config{
+		Namespace:    "sandbox-prod",
+		ControllerID: "ctrl-port",
+		Client:       &fakePodClient{},
+	})
+	if err != nil {
+		t.Fatalf("NewDriver: %v", err)
+	}
+	for _, tc := range []struct {
+		name    string
+		supPort int
+		cdpPort int
+		want    int
+	}{
+		{name: "sup65534_cdp65535", supPort: 65534, cdpPort: 65535, want: 65533},
+		{name: "sup65535_cdp65534", supPort: 65535, cdpPort: 65534, want: 65533},
+		{name: "sup65535_cdp9222", supPort: 65535, cdpPort: 9222, want: 65534},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec, err := drv.BuildRuntimePodSpec(RuntimePodPlan{
+				TenantID:                       "tenant-p",
+				WorkspaceID:                    "ws-p",
+				SlotID:                         "slot-p",
+				SlotGeneration:                 1,
+				InstanceID:                     "inst-p",
+				BootGeneration:                 "boot-p",
+				IsolationProfile:               multitenant.IsolationStandard,
+				NetworkPolicyRef:               "dev-web",
+				Image:                          "ghcr.io/shell-echo/sandbox-runtime:test",
+				SupervisorAuthSecretName:       "sup-auth",
+				BootstrapTokenSecretName:       "sup-boot",
+				SupervisorTLSSecretName:        "sup-tls",
+				SupervisorTLSRequireClientAuth: true,
+				SupervisorPort:                 tc.supPort,
+				EnableBrowser:                  true,
+				BrowserImage:                   "ghcr.io/shell-echo/browser:test",
+				BrowserSeccompLocalhost:        "profiles/sandbox-browser.json",
+				BrowserCDPPort:                 tc.cdpPort,
+				WorkerNanoCPUs:                 500_000_000,
+				WorkerMemoryBytes:              256 << 20,
+			})
+			if err != nil {
+				t.Fatalf("L-01: BuildRuntimePodSpec(%s): %v", tc.name, err)
+			}
+			got := spec.Containers[0].ReadinessProbe.Port
+			if got != tc.want || got == tc.supPort || got == tc.cdpPort {
+				t.Fatalf("L-01: probePort=%d, want %d (must differ from sup=%d and cdp=%d)", got, tc.want, tc.supPort, tc.cdpPort)
+			}
+		})
+	}
+}

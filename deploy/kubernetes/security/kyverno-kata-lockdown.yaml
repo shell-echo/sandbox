@@ -78,7 +78,7 @@ spec:
                 matchLabels:
                   sandbox.shell-echo.io/managed: "true"
       preconditions:
-        all:
+        any:
           - key: "{{ request.object.spec.runtimeClassName || '' }}"
             operator: AnyIn
             value:
@@ -86,6 +86,9 @@ spec:
               - "kata-clh-runtime-rs"
               - "kata-dragonball"
               - "kata-qemu-runtime-rs"
+          - key: '{{ request.object.metadata.labels."sandbox.shell-echo.io/isolation-profile" || '''' }}'
+            operator: Equals
+            value: "microvm"
       validate:
         message: "Every container/initContainer in Kata microVM sandbox Pods must declare explicit CPU/memory limits and must not use subPath mounts"
         foreach:

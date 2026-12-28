@@ -141,10 +141,31 @@ func TestBatchBProductWebReauthCSPFormActionAndMultiTabCSRF(t *testing.T) {
 		`window.addEventListener("pagehide"`,
 		`releaseTerminalLeaseEntry(state.terminalLease, "page unloading", { keepalive: true })`,
 		`releaseTerminalLeaseEntry(state.pendingTerminalLease, "page unloading", { keepalive: true })`,
+		// M-06 & H-R01: workspace switch must synchronously clear stale files/recordings
+		// and reset file path to "" (valid guest root path, NOT "/").
+		`$("#file-path").value = "";`,
+		`const fileBody = $("#file-list");`,
+		`fileBody.replaceChildren();`,
+		`const recBody = $("#recording-list");`,
+		`recBody.replaceChildren();`,
 	} {
 		if !strings.Contains(js, needle) {
-			t.Fatalf("M-03: expected app.js to contain %q for terminal lease cleanup", needle)
+			t.Fatalf("M-03/M-06: expected app.js to contain %q", needle)
 		}
+	}
+	if strings.Contains(js, `$("#file-path").value = "/";`) {
+		t.Fatal(`H-R01: app.js must reset #file-path to "" (backend root), not "/"`)
+	}
+	// Verify loadRecordings clears #recording-list on fetch error while honoring workspaceSwitchSeq,
+	// and switching to a workspace without browser/desktop replaces the loading placeholder.
+	if !strings.Contains(js, `if (expectedSeq === state.workspaceSwitchSeq && state.workspace?.workspace_id === targetWorkspaceId)`) {
+		t.Fatal("M-06: expected loadRecordings error handler to guard clearing #recording-list with expectedSeq")
+	}
+	if !strings.Contains(js, `appendEmptyRow(recBody, 6, "当前工作空间未启用浏览器或桌面能力")`) {
+		t.Fatal("M-06: expected selectWorkspace to replace recording loading placeholder when browser/desktop are unavailable")
+	}
+	if !strings.Contains(js, `appendEmptyRow(recBody, 6, "工作空间加载失败")`) {
+		t.Fatal("M-R04-01: expected selectWorkspace to replace recording loading placeholder if getWorkspace fails")
 	}
 
 	// Behavioral end-to-end check over real HTTPS transport: releaseControlLease

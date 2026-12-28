@@ -654,14 +654,38 @@ async function load(){
   const r = await fetch('/api/tasks'); const rows = await r.json();
   const doneCnt = rows.filter(x => x.done).length;
   document.getElementById('count-pill').textContent = `Total ${rows.length} · Done ${doneCnt}`;
-  document.getElementById('task-list').innerHTML = rows.length ? rows.map(t => `
-    <div class="item" data-id="${t.id}">
-      <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
-        <input type="checkbox" class="chk" data-id="${t.id}" ${t.done ? 'checked' : ''} onchange="toggle(${t.id})" />
-        <span class="${t.done ? 'done-txt' : ''}">${t.title}</span>
-      </label>
-      <div><span class="tag">${t.priority}</span></div>
-    </div>`).join('') : '<div style="color:#71717a;font-size:13px;">暂无任务</div>';
+  const list = document.getElementById('task-list');
+  if (!rows.length) {
+    const empty = document.createElement('div');
+    empty.style.cssText = 'color:#71717a;font-size:13px;';
+    empty.textContent = '暂无任务';
+    list.replaceChildren(empty);
+    return;
+  }
+  list.replaceChildren(...rows.map(t => {
+    const item = document.createElement('div');
+    item.className = 'item';
+    item.dataset.id = String(t.id);
+    const label = document.createElement('label');
+    label.style.cssText = 'display:flex;align-items:center;gap:10px;cursor:pointer;';
+    const chk = document.createElement('input');
+    chk.type = 'checkbox';
+    chk.className = 'chk';
+    chk.dataset.id = String(t.id);
+    chk.checked = Boolean(t.done);
+    chk.addEventListener('change', () => toggle(t.id));
+    const titleSpan = document.createElement('span');
+    if (t.done) titleSpan.className = 'done-txt';
+    titleSpan.textContent = String(t.title ?? '');
+    label.append(chk, titleSpan);
+    const right = document.createElement('div');
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = String(t.priority ?? '');
+    right.appendChild(tag);
+    item.append(label, right);
+    return item;
+  }));
 }
 async function addTask(){
   const inp = document.getElementById('task-input');
@@ -1036,15 +1060,38 @@ function selectRegion(region) {
   document.getElementById('kpi-aov').textContent = '¥' + Math.round(rev / Math.max(orders, 1)).toLocaleString();
 
   const maxRev = Math.max(...Object.values(REPORT.regions).map(x => x.revenue), 1);
-  document.getElementById('bars').innerHTML = Object.entries(REPORT.regions).map(([reg, v]) => {
+  const bars = document.getElementById('bars');
+  bars.replaceChildren(...Object.entries(REPORT.regions).map(([reg, v]) => {
     const pct = Math.round(v.revenue / maxRev * 100);
-    const dim = (region !== 'ALL' && region !== reg) ? 'opacity:0.3;' : '';
-    return `<div class="bar-row" style="${dim}"><div class="bar-lbl">${reg}</div><div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div><div class="bar-num">¥${v.revenue.toLocaleString()}</div></div>`;
-  }).join('');
+    const row = document.createElement('div');
+    row.className = 'bar-row';
+    if (region !== 'ALL' && region !== reg) row.style.opacity = '0.3';
+    const lbl = document.createElement('div');
+    lbl.className = 'bar-lbl';
+    lbl.textContent = reg;
+    const track = document.createElement('div');
+    track.className = 'bar-track';
+    const fill = document.createElement('div');
+    fill.className = 'bar-fill';
+    fill.style.width = `${pct}%`;
+    track.appendChild(fill);
+    const num = document.createElement('div');
+    num.className = 'bar-num';
+    num.textContent = `¥${v.revenue.toLocaleString()}`;
+    row.append(lbl, track, num);
+    return row;
+  }));
 
-  document.getElementById('tbody').innerHTML = rows.slice(0, 7).map(r =>
-    `<tr><td>${r.month}</td><td>${r.region}</td><td>${r.product}</td><td style="font-family:ui-monospace,monospace;">¥${r.revenue.toLocaleString()}</td></tr>`
-  ).join('');
+  const tbody = document.getElementById('tbody');
+  tbody.replaceChildren(...rows.slice(0, 7).map(r => {
+    const tr = document.createElement('tr');
+    const tdM = document.createElement('td'); tdM.textContent = String(r.month ?? '');
+    const tdR = document.createElement('td'); tdR.textContent = String(r.region ?? '');
+    const tdP = document.createElement('td'); tdP.textContent = String(r.product ?? '');
+    const tdV = document.createElement('td'); tdV.style.fontFamily = 'ui-monospace,monospace'; tdV.textContent = `¥${r.revenue.toLocaleString()}`;
+    tr.append(tdM, tdR, tdP, tdV);
+    return tr;
+  }));
 }
 selectRegion('ALL');
 </script>

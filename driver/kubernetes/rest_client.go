@@ -607,6 +607,32 @@ func (c *RESTClient) CreateRuntimePodWithUID(ctx context.Context, spec RuntimePo
 	return strings.TrimSpace(created.Metadata.UID), nil
 }
 
+type k8sIntOrStringPort struct {
+	IntVal int
+	StrVal string
+}
+
+func (p *k8sIntOrStringPort) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+	if strings.HasPrefix(trimmed, `"`) {
+		var s string
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		p.StrVal = s
+		return nil
+	}
+	var n int
+	if err := json.Unmarshal(data, &n); err != nil {
+		return err
+	}
+	p.IntVal = n
+	return nil
+}
+
 type k8sPodWire struct {
 	Metadata struct {
 		UID               string            `json:"uid"`
@@ -631,7 +657,7 @@ type k8sPodWire struct {
 			} `json:"resources"`
 			ReadinessProbe *struct {
 				HTTPGet *struct {
-					Port int `json:"port"`
+					Port k8sIntOrStringPort `json:"port"`
 				} `json:"httpGet"`
 			} `json:"readinessProbe"`
 		} `json:"containers"`
@@ -723,8 +749,18 @@ func (p k8sPodWire) toPodStatus() PodStatus {
 			if supPort == 0 {
 				supPort = parseListenArgPort(ctr.Args)
 			}
-			if supPort == 0 && ctr.ReadinessProbe != nil && ctr.ReadinessProbe.HTTPGet != nil && ctr.ReadinessProbe.HTTPGet.Port > 0 {
-				supPort = ctr.ReadinessProbe.HTTPGet.Port
+			if supPort == 0 && ctr.ReadinessProbe != nil && ctr.ReadinessProbe.HTTPGet != nil {
+				rp := ctr.ReadinessProbe.HTTPGet.Port
+				if rp.IntVal > 0 {
+					supPort = rp.IntVal
+				} else if rp.StrVal != "" {
+					for _, cp := range ctr.Ports {
+						if cp.Name == rp.StrVal && cp.ContainerPort > 0 {
+							supPort = cp.ContainerPort
+							break
+						}
+					}
+				}
 			}
 		}
 	}

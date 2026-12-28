@@ -133,10 +133,33 @@ async function selectWorkspace(workspaceId) {
     renderSessionSelect("#session-select", [], "正在切换工作空间…");
     renderSessionSelect("#browser-session-select", [], "正在切换工作空间…");
     renderSessionSelect("#desktop-session-select", [], "正在切换工作空间…");
+    $("#file-path").value = "";
+    const fileBody = $("#file-list");
+    if (fileBody) {
+      fileBody.replaceChildren();
+      appendEmptyRow(fileBody, 4, "已切换工作空间，点击「浏览」加载文件");
+    }
+    const recBody = $("#recording-list");
+    if (recBody) {
+      recBody.replaceChildren();
+      appendEmptyRow(recBody, 6, "正在加载录制…");
+    }
     await Promise.all([disconnectBrowser(true, prevWorkspaceId), disconnectDesktop(true, prevWorkspaceId)]);
     if (switchSeq !== state.workspaceSwitchSeq) return;
   }
-  const workspace = await callProduct("getWorkspace", { path: { workspace_id: workspaceId } });
+  let workspace;
+  try {
+    workspace = await callProduct("getWorkspace", { path: { workspace_id: workspaceId } });
+  } catch (err) {
+    if (switchSeq === state.workspaceSwitchSeq) {
+      const recBody = $("#recording-list");
+      if (recBody) {
+        recBody.replaceChildren();
+        appendEmptyRow(recBody, 6, "工作空间加载失败");
+      }
+    }
+    throw err;
+  }
   if (switchSeq !== state.workspaceSwitchSeq) return;
   state.workspace = workspace;
   $("#workspace-title").textContent = workspace.display_name;
@@ -148,7 +171,18 @@ async function selectWorkspace(workspaceId) {
   $("#refresh-recordings").disabled = !(capabilityReady("product.browser") || capabilityReady("product.desktop"));
   renderBrowserSlot();
   renderDesktopSlot();
-  const recordings = capabilityReady("product.browser") || capabilityReady("product.desktop") ? loadRecordings(switchSeq) : Promise.resolve();
+  const hasMedia = capabilityReady("product.browser") || capabilityReady("product.desktop");
+  let recordings;
+  if (hasMedia) {
+    recordings = loadRecordings(switchSeq);
+  } else {
+    const recBody = $("#recording-list");
+    if (recBody) {
+      recBody.replaceChildren();
+      appendEmptyRow(recBody, 6, "当前工作空间未启用浏览器或桌面能力");
+    }
+    recordings = Promise.resolve();
+  }
   await Promise.all([loadSessions(switchSeq), recordings]);
 }
 
@@ -855,7 +889,17 @@ async function downloadDesktopFile() {
 async function loadRecordings(expectedSeq = state.workspaceSwitchSeq) {
   const targetWorkspaceId = state.workspace?.workspace_id;
   if (!targetWorkspaceId) return;
-  const page = await callProduct("listWorkspaceRecordings", { path: { workspace_id: targetWorkspaceId }, query: { limit: "100" } });
+  let page;
+  try {
+    page = await callProduct("listWorkspaceRecordings", { path: { workspace_id: targetWorkspaceId }, query: { limit: "100" } });
+  } catch (err) {
+    if (expectedSeq === state.workspaceSwitchSeq && state.workspace?.workspace_id === targetWorkspaceId) {
+      const body = $("#recording-list");
+      body.replaceChildren();
+      appendEmptyRow(body, 6, "录制列表加载失败");
+    }
+    throw err;
+  }
   if (expectedSeq !== state.workspaceSwitchSeq || state.workspace?.workspace_id !== targetWorkspaceId) return;
   const body = $("#recording-list");
   body.replaceChildren();

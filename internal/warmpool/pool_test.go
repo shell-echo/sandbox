@@ -363,6 +363,55 @@ func TestWarmPoolCloseWaitsForInFlightClaimAndCapsColdBacklog(t *testing.T) {
 	}
 	close(releaseDestroy)
 	<-repDone
+
+	// 4. M-02 & M-R04: Close must wait for an in-flight manual ReplenishOnce() call via opsWG,
+	//    including when ReplenishOnce is still inside p.clock() before backend destroy.
+	clockEntered := make(chan struct{}, 1)
+	releaseClock := make(chan struct{})
+	var clockOnce sync.Once
+	blockingClock := func() time.Time {
+		clockOnce.Do(func() {
+			clockEntered <- struct{}{}
+			<-releaseClock
+		})
+		return clock()
+	}
+	pool4, err := New(Config{
+		Profiles:   []ProfileConfig{{Profile: "coding", MinReady: 0, MaxIdle: 1, MaxAge: time.Minute}},
+		Clock:      blockingClock,
+		DeferStart: true,
+	}, &blockingDestroyRetryBackend{
+		destroyStarted: make(chan struct{}, 1),
+		releaseDestroy: make(chan struct{}),
+		clock:          clock,
+	})
+	if err != nil {
+		t.Fatalf("New pool4: %v", err)
+	}
+
+	rep4Done := make(chan struct{})
+	go func() {
+		pool4.ReplenishOnce(context.Background())
+		close(rep4Done)
+	}()
+	<-clockEntered
+
+	close4Done := make(chan error, 1)
+	go func() {
+		close4Done <- pool4.Close(context.Background())
+	}()
+	select {
+	case err := <-close4Done:
+		close(releaseClock)
+		<-rep4Done
+		t.Fatalf("M-02/M-R04: Close returned prematurely while manual ReplenishOnce was still in flight: %v", err)
+	case <-time.After(30 * time.Millisecond):
+	}
+	close(releaseClock)
+	<-rep4Done
+	if err := <-close4Done; err != nil {
+		t.Fatalf("M-02/M-R04: expected clean Close after manual ReplenishOnce exited, got %v", err)
+	}
 }
 
 type blockingDestroyRetryBackend struct {

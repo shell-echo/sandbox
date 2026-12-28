@@ -171,6 +171,29 @@ type RuntimePodPlan struct {
 	ExtraContainers                []ExtraContainerPlan
 }
 
+func pickDistinctProbePort(supPort, cdpPort int, hasCDP bool) int {
+	isFree := func(p int) bool {
+		if p < 1 || p > 65535 || p == supPort {
+			return false
+		}
+		if hasCDP && p == cdpPort {
+			return false
+		}
+		return true
+	}
+	for _, cand := range []int{supPort + 1, supPort - 1, supPort + 2, supPort - 2} {
+		if isFree(cand) {
+			return cand
+		}
+	}
+	for p := 1; p <= 65535; p++ {
+		if isFree(p) {
+			return p
+		}
+	}
+	return 0
+}
+
 func isValidLocalhostSeccompProfile(p string) bool {
 	p = strings.TrimSpace(p)
 	if p == "" || len(p) > 256 || strings.HasPrefix(p, "/") || strings.Contains(p, "\\") || strings.ContainsAny(p, " \t\r\n\x00") {
@@ -283,18 +306,7 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 	}
 	probePort := plan.SupervisorProbePort
 	if probePort == 0 && plan.SupervisorTLSRequireClientAuth {
-		if supPort < 65535 {
-			probePort = supPort + 1
-		} else {
-			probePort = supPort - 1
-		}
-		if plan.EnableBrowser && probePort == cdpPort {
-			if probePort < 65535 {
-				probePort++
-			} else {
-				probePort--
-			}
-		}
+		probePort = pickDistinctProbePort(supPort, cdpPort, plan.EnableBrowser)
 	}
 	if probePort != 0 {
 		if probePort < 1 || probePort > 65535 {

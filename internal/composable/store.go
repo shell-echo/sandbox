@@ -102,8 +102,25 @@ type PersistedSlot struct {
 	QuotaReservationID  string                 `json:"quota_reservation_id,omitempty"`
 	CreatedAt           time.Time              `json:"created_at"`
 	ReadyAt             time.Time              `json:"ready_at,omitempty"`
+	TeardownStartedAt   time.Time              `json:"teardown_started_at,omitempty"`
 	UpdatedAt           time.Time              `json:"updated_at"`
 	LastErrorCode       string                 `json:"last_error_code,omitempty"`
+}
+
+// EffectiveTeardownAt returns the immutable teardown timestamp recorded when
+// slot removal began, falling back safely for legacy non-ready records without it.
+// For SlotReady records lacking TeardownStartedAt, it never reads mutable UpdatedAt.
+func (s PersistedSlot) EffectiveTeardownAt(fallback time.Time) time.Time {
+	if !s.TeardownStartedAt.IsZero() {
+		return s.TeardownStartedAt.UTC()
+	}
+	if s.State != SlotReady && !s.UpdatedAt.IsZero() && (s.ReadyAt.IsZero() || !s.UpdatedAt.Before(s.ReadyAt)) {
+		return s.UpdatedAt.UTC()
+	}
+	if !fallback.IsZero() {
+		return fallback.UTC()
+	}
+	return time.Time{}
 }
 
 // EffectiveAccessMode returns the slot's access mode, defaulting to

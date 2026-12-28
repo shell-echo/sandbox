@@ -500,6 +500,79 @@ class TestPythonSDK(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_execution_env_grep_distinguishes_no_match_from_error(self):
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from sandbox.execution_env import WorkspaceExecutionEnv
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "a.txt").write_text("alpha\nhello one\nhello two\n", encoding="utf-8")
+            # Write 350 matching files (3 lines x ~300 bytes each => >300 KiB even with grep -m 3 per file)
+            # so head -n 3 deterministically closes the pipe and triggers real SIGPIPE (exit 141) in grep.
+            bulk = root / "bulk"
+            bulk.mkdir()
+            payload = ("hello match " + "x" * 280 + "\n") * 3
+            for i in range(350):
+                (bulk / f"f{i:03d}.txt").write_text(payload, encoding="utf-8")
+
+            # Independently verify the raw grep -rnF -m 3 | head -n 3 pipeline actually yields exit 141.
+            probe = subprocess.run(
+                [
+                    "/bin/sh",
+                    "-c",
+                    f"exec 3>&1; rc=$( {{ {{ grep -rnF -m 3 -- 'hello' '{bulk}' 3>&- || printf '%s\\n' $? >&4; }} | head -n 3 >/dev/null; }} 4>&1 ); printf '%s' \"$rc\"",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(probe.stdout.strip(), "141")
+
+            class _RealShellExecClient:
+                def __init__(self):
+                    self.commands = []
+
+                def exec_in_workspace(self, workspace_id, command, **kwargs):
+                    self.commands.append(command)
+                    mapped = command.replace("/mnt/user-data", tmpdir)
+                    proc = subprocess.run(["/bin/sh", "-c", mapped], capture_output=True, text=True)
+                    return SimpleNamespace(
+                        workspace_generation=1,
+                        result=ExecResult(stdout=proc.stdout, stderr=proc.stderr, exit_code=proc.returncode),
+                    )
+
+            shell_client = _RealShellExecClient()
+            env = WorkspaceExecutionEnv(shell_client, "ws-grep-1")
+
+            # 1. Exit 0 (matches < cap)
+            matches = env.grep("hello", rel_path="a.txt", max_matches=10)
+            self.assertEqual(len(matches), 2)
+            self.assertNotIn("|| true", shell_client.commands[0])
+            self.assertNotIn("matched=$(", shell_client.commands[0])
+
+            # 2. Streaming bounded truncation (verified SIGPIPE 141 handled cleanly)
+            capped = env.grep("hello", rel_path="bulk", max_matches=3)
+            self.assertEqual(len(capped), 3)
+
+            # 3. Exit 1 (no matches) -> empty list without raising
+            self.assertEqual(env.grep("definitely-no-match-xyz", rel_path="."), [])
+
+            # 4. Real grep error: missing path AND unreadable file (grep exit 2) -> raises RuntimeError
+            with self.assertRaises(RuntimeError):
+                env.grep("hello", rel_path="does-not-exist")
+            if hasattr(os, "geteuid") and os.geteuid() != 0:
+                unreadable = root / "unreadable.txt"
+                unreadable.write_text("hello\n", encoding="utf-8")
+                unreadable.chmod(0o000)
+                try:
+                    with self.assertRaisesRegex(RuntimeError, r"grep failed \(2\)"):
+                        env.grep("hello", rel_path="unreadable.txt")
+                finally:
+                    unreadable.chmod(0o600)
+
 
 if __name__ == "__main__":
     unittest.main()

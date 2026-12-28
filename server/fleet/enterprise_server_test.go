@@ -88,7 +88,7 @@ func makeSelfSignedTLSBundle(t *testing.T, spiffe string) (caPool *x509.CertPool
 
 func TestEnterpriseTLSHttpsServerSecureCookieMTLSBreakGlassAndMetrics(t *testing.T) {
 	dir := t.TempDir()
-	now := time.Date(2026, 12, 25, 14, 45, 0, 0, time.UTC)
+	now := time.Now().UTC().Truncate(time.Second)
 
 	caPool, srvCert, cliCert, cliX509 := makeSelfSignedTLSBundle(t, "spiffe://corp.internal/ns/ops/sa/fleet-sre")
 	cliSum := sha256.Sum256(cliX509.Raw)
@@ -473,7 +473,7 @@ func TestEnterpriseOIDCSessionCappedByJWTExpiration(t *testing.T) {
 
 func TestEnterpriseSecurityReleaseFixes_C01_C02_H04_H05_M08(t *testing.T) {
 	dir := t.TempDir()
-	now := time.Date(2026, 12, 25, 16, 0, 0, 0, time.UTC)
+	now := time.Now().UTC().Truncate(time.Second)
 
 	caPool, srvCert, _, cliX509A := makeSelfSignedTLSBundle(t, "spiffe://corp.internal/ns/ops/sa/sre-a")
 	_, _, _, cliX509B := makeSelfSignedTLSBundle(t, "spiffe://corp.internal/ns/ops/sa/sre-b")

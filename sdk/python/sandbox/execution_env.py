@@ -173,9 +173,12 @@ class WorkspaceExecutionEnv:
             f"p=$(printf '%s' '{b64_p}' | base64 -d); "
             f"root=$(realpath /mnt/user-data); target=$(realpath \"/mnt/user-data/$p\"); "
             f"case \"$target\" in \"$root\"|\"$root\"/*) ;; *) echo 'symlink escape blocked' >&2; exit 2 ;; esac; "
-            f"grep -rnF -m {cap} -- \"$pat\" \"$target\" | head -n {cap} || true"
+            f"exec 3>&1; rc=$( {{ {{ grep -rnF -m {cap} -- \"$pat\" \"$target\" 3>&- || printf '%s\\n' $? >&4; }} | head -n {cap} >&3; }} 4>&1 ); "
+            f"if [ -z \"$rc\" ] || [ \"$rc\" = \"1\" ] || [ \"$rc\" = \"141\" ]; then exit 0; else exit \"$rc\"; fi"
         )
         out = self.exec(cmd)
+        if out.exit_code != 0:
+            raise RuntimeError(f"grep failed ({out.exit_code}): {out.stderr}")
         return [line for line in out.stdout.splitlines() if line]
 
     def changes(self, *, baseline_snapshot_id: Optional[str] = None) -> Dict[str, Any]:

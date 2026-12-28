@@ -178,6 +178,15 @@ func (p *Pool) ReplenishOnce(ctx context.Context) {
 	var toDestroy []string
 	var deficit []string
 
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	p.opsWG.Add(1)
+	defer p.opsWG.Done()
+	p.mu.Unlock()
+
 	now := p.clock()
 	p.mu.Lock()
 	if p.closed {
