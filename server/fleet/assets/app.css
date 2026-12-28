@@ -185,13 +185,18 @@ html, body {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: var(--primary);
-  color: var(--primary-fg);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: var(--shadow-xs);
+  overflow: hidden;
+}
+
+.brand-logo {
+  display: block;
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
 }
 
 .brand-copy {

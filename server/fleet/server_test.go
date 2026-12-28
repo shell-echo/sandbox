@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -194,12 +195,20 @@ func TestFleetServerFailClosedAuthStaticAssetsHostOriginCSRFAndSanitization(t *t
 		}
 	}
 
-	// 2. DNS rebinding / bad Host rejected with 403 even on /login.
+	// 2. DNS rebinding / bad Host rejected with 403 even on /login; /auth/logo.png serves official PNG brand icon.
 	for _, badHost := range []string{"evil.example:8088", "localhost:8088", "127.0.0.1:8088.", "127.0.0.1:9999"} {
 		rec := doReq(srv, http.MethodGet, "/login", badHost, nil, nil, "")
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("bad host %q: got %d want 403", badHost, rec.Code)
 		}
+	}
+	logoRec := doReq(srv, http.MethodGet, "/auth/logo.png", host, map[string]string{"Sec-Fetch-Site": "same-origin"}, nil, "")
+	if logoRec.Code != http.StatusOK || logoRec.Header().Get("Content-Type") != "image/png" || !bytes.HasPrefix(logoRec.Body.Bytes(), []byte{0x89, 'P', 'N', 'G'}) {
+		t.Fatalf("GET /auth/logo.png got status=%d ct=%q len=%d", logoRec.Code, logoRec.Header().Get("Content-Type"), logoRec.Body.Len())
+	}
+	assertSecurityHeaders(t, logoRec.Header())
+	if badLogoQ := doReq(srv, http.MethodGet, "/auth/logo.png?v=1", host, nil, nil, ""); badLogoQ.Code != http.StatusBadRequest {
+		t.Fatalf("GET /auth/logo.png?v=1 got %d want 400", badLogoQ.Code)
 	}
 
 	// 3. Cross-Origin, null Origin, sibling-port Origin, and same-site/cross-site Sec-Fetch-Site rejected with 403.

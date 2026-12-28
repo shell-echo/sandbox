@@ -729,6 +729,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/auth/login.css":
 		s.serveEmbeddedAsset(w, r, "assets/login.css", "text/css; charset=utf-8")
 		return
+	case "/auth/logo.png":
+		s.serveEmbeddedAsset(w, r, "assets/logo.png", "image/png")
+		return
 	case "/auth/session":
 		if r.Method == http.MethodPost {
 			s.handleSessionCreate(w, r)
@@ -786,6 +789,7 @@ const unauthenticatedRootHTML = `<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sandbox Fleet Console — Authentication Required</title>
+  <link rel="icon" type="image/png" href="/auth/logo.png">
   <link rel="stylesheet" href="/auth/login.css">
 </head>
 <body>
@@ -859,7 +863,7 @@ func (s *Server) validOriginAndFetchSite(r *http.Request) bool {
 	if len(fetchSites) == 1 {
 		site := fetchSites[0]
 		path := r.URL.Path
-		isNavigationOrLoginShell := path == "/" || path == "/login" || path == "/auth/mode" || path == "/auth/login.js" || path == "/auth/login.css"
+		isNavigationOrLoginShell := path == "/" || path == "/login" || path == "/auth/mode" || path == "/auth/login.js" || path == "/auth/login.css" || path == "/auth/logo.png"
 		if isNavigationOrLoginShell {
 			if site != "same-origin" && site != "none" {
 				return false
