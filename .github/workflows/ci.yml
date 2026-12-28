@@ -59,6 +59,8 @@ jobs:
       - run: go mod download
       - run: go test -race -shuffle=on -count=1 ./...
       - run: go vet ./...
+      - name: Verify security posture
+        run: go run ./cmd/verify-posture -root .
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.15"

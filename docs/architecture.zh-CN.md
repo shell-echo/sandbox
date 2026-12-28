@@ -12,12 +12,23 @@
    - **不持有**调用方的业务真相、期望状态、终端用户鉴权或全局操作账本。
    - 通信 DTO 绝不复用本地 `/instances` 或 Docker 引擎内部结构。
 2. **Product 业务面（`productapi/`、`productweb/`、`product/`）**
-   - 实现统一的工作区控制面（Workspace、Slot 槽位、会话、授权、文件、传输、开发环境与加密录制）。
+   - 对齐 `product-contract/` 定义并实现多租户工作区控制面（契约覆盖 Workspace、Slot 槽位、会话、授权、文件、传输、开发环境与录制；`cmd/product_storage.go` 对尚未完成生产装配的 `development`、`recording` 或缺少 V3 Guest Hub/对象存储的 `files` 在启动期直接 fail-closed 拒绝）。
    - 状态持久化在 PostgreSQL（`product/adapter/postgres`），大对象存储在 S3 兼容对象存储（`product/adapter/blob/s3`）。
    - 通过清晰适配器边界组合 Provider 与 Gateway 角色。
 3. **本地管理与可组合面（`server/`、`instance/`、`internal/composable/`、`driver/`）**
    - 通过 `sandbox serve` 提供单机 `/instances`（Docker 与内存 `fake` 驱动）以及声明式 `/composable/*` HTTP 接口（真实容器槽位由 Docker 驱动承载，Web IDE UDS 网关限定为原生 Linux 本地 Docker；非 Docker 驱动仅使用内存 Slot 分配器）。
-   - 与锁定的 Provider / Product 线契约彻底解耦；在 `application.mode = "production"` 下，Local Composable 与 Web IDE UDS 网关严格 fail-closed。
+   - 与锁定的 Provider / Product 线契约彻底解耦；在 `application.mode = "production"` 下，Local Composable 与 Web IDE UDS 网关严格 fail-closed（`cmd/composable.go` 还会检测并拒绝存在残留本地 Composable 状态或容器的启动）。
+
+### 当前各控制面装配状态与运行边界
+
+为避免将“接口契约定义”或“独立驱动包”误解为“全链路已完成生产装配”，下表汇总各 CLI 角色当前的真实接线状态：
+
+| 控制面 / CLI 角色 | 当前装配的运行驱动 | 关键装配与 Fail-Closed 边界 |
+| :--- | :--- | :--- |
+| **`sandbox serve`（本地 / 独立服务）** | `driver/docker`（支持显式注册 OCI 运行时：`runsc`、`kata*`、`sysbox-runc`）或 `driver/fake` | 在 `application.mode = "production"` 下，满足 `@sha256:` 镜像与加密 Docker 传输约束的 `/instances` 可正常启动；`fake` 驱动、`/composable/*`、UDS Web Gateway、Local Live、Solo Fleet 及残留本地 Composable 状态/容器均启动即拒绝（`cmd/serve.go`、`cmd/composable.go`）。 |
+| **`sandbox provider serve`** | `provider/lifecycle/driver/docker` | 契约锁定的 `contract/` 执行面（`coding`、`browser`、`desktop`）；强制 `production` 模式启动（`cmd/provider_serve.go`），要求 mTLS + 签名 JWS 准入。 |
+| **`sandbox product serve`** | 组合 Provider、Gateway、PostgreSQL 与 S3 兼容对象存储 | `product-contract/` 属于接口规范而非全能力生产可用声明（`cmd/product_storage.go`）：`development` 与 `recording` 默认 fail-closed 拒绝部分启动，`files` 需 V3 Guest Hub + 对象存储。公共 HTTP/TLS 监听具备进程内连接上限（默认 `256`，与 `/api/`、Web BFF 及 `/livez` / `/readyz` 共享），`PrivateGuestServer` 独立运行在物理隔离的有界 mTLS 监听上。 |
+| **`sandbox fleet serve` / `fleet peer`** | `driver/kubernetes`（`RuntimePod` + 在线 `RuntimeClass` handler 白名单校验）及 Solo 本地观测源 | 可选 Enterprise 多集群运维与应急 Break-Glass 控制面（`ADR 0064` / `ADR 0065`）。注：`driver/kubernetes/` 当前装配于 Enterprise Fleet / Peer 角色，尚未端到端接入通用 `sandbox serve` / Provider / Product 执行调度。 |
 
 ![Sandbox 系统架构总览](assets/architecture.zh-CN.svg)
 
@@ -64,7 +75,7 @@
 - **零敏感信息泄漏**：稳定 API 绝不暴露底层容器 ID、宿主机路径、内部原始地址、守护进程诊断文本或密钥材料。
 - **严格上下文传播**：所有外部 I/O（Docker、PostgreSQL、Valkey、S3、HTTP、Unix Socket）严格遵守 `context.Context` 超时与取消。
 - **聚焦可选能力接口**：驱动与服务通过细粒度可选接口（如 `instance.ExecDriver`）按需扩展，不强迫不支持的后端实现空桩。
-- **生产装配状态**：在 `product serve`、`provider serve` 与 `gateway serve` 中，任何在当前部署配置下未完成全链路依赖接线的能力都会显式 fail-closed，返回 `unavailable` / `503` 响应。
+- **生产装配状态**：明确启用但生产依赖图尚未完成装配的能力（例如 `product serve` 中的 `development`、`recording` 或未配齐 V3 Guest Hub 与对象存储的 `files`）会在**启动期直接 fail-closed 拒绝启动**（`cmd/product_storage.go`）；已启动角色在运行期遇到未启用或退化的下游依赖时，会显式返回 `unavailable` / `503` 而绝不 fail-open。
 
 ---
 

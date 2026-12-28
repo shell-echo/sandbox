@@ -1,4 +1,4 @@
-# Security Model
+# Security Model & Verification Matrix
 
 [简体中文](security.zh-CN.md)
 
@@ -8,47 +8,84 @@ In `sandbox`, zero trust means **never trust by default, verify every boundary, 
 
 - **Untrusted code inside containers**: Non-root execution, read-only rootfs, dropped Linux capabilities, Seccomp syscall filtering, and directory-FD (`O_NOFOLLOW`) file confinement against symlink escapes.
 - **Untrusted network location**: Ambient egress and cloud metadata endpoints are blocked by default; upstream API keys stay outside the container in dedicated egress relays.
-- **No implicit trust in static tokens or IPs**: Internal control RPCs enforce mutual Ed25519 signing / mTLS pinned to Pod identity; live session tickets are single-use and access revokes immediately mid-session.
+- **No implicit trust in static tokens or IPs**: Internal control RPCs enforce mutual Ed25519 signing / mTLS pinned to Pod identity; live session tickets are single-use and active sessions terminate fail-closed when revocation propagates or authority freshness degrades.
 - **Single-use warm containers**: Pre-warmed containers stay network-isolated and tenant-free until claimed, and are always destroyed after one use—never recycled.
 - **Fail-closed on anomalies**: Unsafe production config, missing verification, or broken audit logs deny execution rather than silently degrading.
 
 ---
 
-## Container & Runtime Isolation Baseline
+## Container & Runtime Isolation Tiers
 
 Every hardened runtime container follows least-privilege defaults:
 
-- **Non-root execution**: Runs as UID/GID `1000:1000` (`runAsNonRoot: true`, `allowPrivilegeEscalation: false`).
+- **Non-root execution**: Hardened runtime containers run as non-root (`1000:1000` in default Docker, Composable, Browser, and Desktop profiles; `65532:65532` in `profiles/coding-shell/image/Dockerfile`; `runAsNonRoot: true`, `allowPrivilegeEscalation: false`).
 - **Read-only root filesystem**: Rootfs is mounted read-only; writable scratch space is limited to explicit bounded `tmpfs` / `emptyDir` mounts.
 - **Dropped capabilities**: `--cap-drop ALL` with `seccompProfile: RuntimeDefault` (or workload-specific seccomp profiles for Chromium/roles).
 - **Resource & process bounds**: Explicit CPU, memory, and PID limits (`--pids-limit`).
-- **Network separation**: Restricted sandbox networks deny ambient egress by default; browser egress routes through a dedicated egress gateway with policy enforcement.
+- **Explicit OCI runtime & Kubernetes `RuntimeClass` tiers**:
+  - **Docker Engine (`driver/docker/`)**: Defaults to hardened shared-kernel containers, and supports explicit registered OCI runtimes (`runsc`, `kata`, `kata-runtime`, `kata-clh`, `kata-qemu`, `kata-fc`, `sysbox-runc`) verified against Docker Engine at startup.
+  - **Kubernetes `RuntimePod` (`driver/kubernetes/`)**: Implements multi-container Pod specs plus live `RuntimeClass` discovery and handler allowlist validation (`standard` / `hardened` (`gvisor`) / `microvm` (`kata-clh`)) so misconfigured classes cannot silently downgrade. Currently wired in Enterprise Fleet (`sandbox fleet serve` / `sandbox fleet peer`); meanwhile `sandbox serve` wires Docker/`fake`, `sandbox provider serve` wires Docker lifecycle drivers in production mode, and `sandbox product serve` composes Provider, Gateway, PostgreSQL, and S3.
 
 ---
 
-## Identity, Internal mTLS & Revocation
+## Transparent Egress, Image Pinning & Transport Boundaries
+
+- **Transparent Egress Gateway (`internal/egressgateway/`, ADR 0056)**:
+  - **DNS (`:53`, `dns.go`)**: Enforces compiled domain policy and per-lease DNS QPS (`dnsLimiter`) over UDP/TCP.
+  - **HTTP (`:80`, `server.go`)**: Validates the plaintext `Host` header against compiled policy, enforces plaintext `3xx` redirect checks, bounds accepted HTTP connections (`64` default), and enforces connect QPS (`connLimit`) plus per-slot byte/duration/concurrency tunnel quotas.
+  - **TLS (`:443`, `server.go`)**: Inspects the TLS `ClientHello` SNI against policy, resolves DNS once, normalizes IPv4 representations (`ValidateResolvedIPs` via `To4()`, while helper `ValidateResolvedAddr` also rejects IPv4-mapped IPv6 directly) and rejects private/loopback/link-local/IMDS (`169.254.169.254`)/multicast/non-public addresses before dialing the validated public IP literal, bounds pre-handshake pending TLS connections (`32` default) with immediate socket teardown on shutdown, and forwards raw TLS bytes end-to-end without TLS MITM decryption.
+  - **Explicit L7 Boundary**: Because `:443` is SNI-level passthrough (no TLS MITM), the gateway cannot inspect encrypted HTTP `Host` / HTTP/2 `:authority` headers, paths, or encrypted redirects inside TLS tunnels. Workloads requiring strict L7 host enforcement against shared-IP CDN domain fronting must use an explicit terminating L7 proxy.
+- **Image Digest Pinning Boundary**:
+  - Production `sandbox serve` Docker runtime (`cmd/serve.go`) requires a `@sha256:` pinned `runtime.docker.image`, and production Provider/Product/Browser roles enforce digest verification.
+  - Local Composable (`config/composable.go`) defaults to `require_pinned_images = false` for local development convenience with explicit opt-in (`composable.require_pinned_images = true` and `sandbox capability validate --require-pinned-images`). Enabling digest pinning does **not** permit running Local Composable in `application.mode = "production"`, which remains unconditionally fail-closed (`cmd/composable.go`).
+- **Process Listener Bounds**:
+  - Public Browser Gateway (`gateway/edge/server.go`) enforces TLS 1.3 HTTP/1.1 with explicit `MaxConnections`.
+  - Public Product API listener (`productapi/process/server.go`) enforces an in-process connection cap (`256` default) shared across `/api/`, Web BFF, and `/livez` / `/readyz`; `PrivateGuestServer` (`productapi/process/private_guest.go`) runs on a physically separate bounded mTLS listener.
+
+---
+
+## Identity, Internal mTLS, Secrets & Break-Glass
 
 - **API Admission**: Provider and Product endpoints enforce strict authentication before body authority, bounded request sizes, and `DisallowUnknownFields()`.
 - **Internal mTLS / PKI**: Service-to-service traffic uses short-lived workload certificates issued by the internal PKI / certificate controller and served via local Unix-socket workload TLS agents.
-- **CRL & Witness Guards**: Sensitive roles (including browser action ingress and gateway revocation) verify peer revocation state and fail closed when witness or CRL freshness degrades.
-- **Least-Privilege PostgreSQL Witness**: The action-history witness runtime role (`sandbox_witness`) is restricted to `SELECT` and column-scoped `UPDATE` only — `INSERT`, `CREATE`, `TEMPORARY`, and privilege escalation (`SET ROLE`) are explicitly denied and verified at startup.
+- **CRL, Mid-Session Revocation & Witness Guards**: Browser action ingress, CDP fencing, and gateway revocation enforce active session termination when revocation propagates or when witness/CRL freshness degrades (fail-closed). The PostgreSQL action-history witness runtime role (`sandbox_witness`) is restricted to `SELECT` and column-scoped `UPDATE` only (`INSERT`, `CREATE`, `TEMPORARY`, and `SET ROLE` denied and verified at startup).
+- **Scoped Secret Registries & Break-Glass**: Local secret files loaded via `internal/secretfile` require exact `0600` permissions (rejecting group/world-readable modes), while Kubernetes/container secret mounts use read-only (`0400`/`0440`) volume permissions or scoped KMS references (`internal/secretref`), redacted from errors/logs/metrics/DTOs; emergency access is mediated by `break-glass-controller` / `break-glass-operator` (and ADR 0054 dual approval in Enterprise Fleet).
 
 ---
 
-## Secrets, KMS & Break-Glass
-
-- **Scoped Secret Registries**: Secrets are mounted read-only (`0400`) or resolved via scoped secret/KMS references (`internal/secretref`).
-- **No Secret Leakage**: Error responses, structured logs, metrics, and API projections redact credentials, tokens, host paths, and internal backend identifiers.
-- **Break-Glass Controls**: Emergency access is mediated by `break-glass-controller` and `break-glass-operator` with explicit auditability and bounded lifetimes.
-
----
-
-## Supply Chain & Startup Artifact Verification
+## Supply Chain & CI Posture Verification (By Workflow)
 
 - **Reproducible Multi-Platform Builds**: The root `Dockerfile` builds static Go binaries (`CGO_ENABLED=0 -trimpath -buildvcs=false`) on digest-pinned base images for `linux/amd64` and `linux/arm64/v8`.
-- **SBOM, Provenance & Signing**: Release publication generates CycloneDX SBOMs, SLSA provenance, license compliance reports, and signed supply-chain bundles verified independently before promotion.
-- **Startup Preflight**: Production roles support fail-closed startup artifact verification (`internal/artifactverify`) prior to serving traffic.
-- **Deterministic Security Posture Gate**: `go run ./cmd/verify-posture` structurally validates plugin manifests, Kyverno admission lockdown rules (covering Kata runtime classes and `isolation-profile=microvm` pods), namespace-scoped Tetragon kprobe policies, and default-deny NetworkPolicies with structural IMDS (`169.254.169.254`) CIDR exclusion.
+- **Application Image Supply-Chain Pipeline (`.github/workflows/application-image.yml`, manual trigger)**: Generates CycloneDX SBOMs, SLSA provenance, license compliance reports, signed supply-chain evidence bundles, and tamper-negative verification checks; production roles support fail-closed startup preflight (`internal/artifactverify`).
+- **Profile Image Publication (`.github/workflows/dockerhub.yml`, tag push / manual validation)**: Builds and verifies multi-arch profile images (`full`, `coding-dev`, `egress-gateway`, `vscode`, `jupyter`); manual dispatch validates builds locally while matching tag pushes publish to Docker Hub with digest verification and smoke checks, configured with `provenance: false` (does **not** claim the same SLSA provenance bundle as `application-image.yml`).
+- **Automated CI vs Manual E2E Workflows**:
+  - **Automatic on PR / `main` push**: `.github/workflows/ci.yml` (locked Provider/Product contracts & conformance, `go test -race -shuffle=on`, `go vet`, `go run ./cmd/verify-posture -root .`, SDK/example tests, PostgreSQL & Docker integration tests) and `.github/workflows/composable-e2e.yml` (`scripts/linux-composable-smoke.sh` on Linux).
+  - **Manual-dispatch E2E workflows**: `browser-e2e.yml`, `reference-e2e.yml`, `platform-candidate-e2e.yml`, `shared-capacity-e2e.yml`, `durable-revocation-e2e.yml`, `downstream-fencing-e2e.yml`, `downstream-fencing-v2-e2e.yml`, `postgres-controlled-restore-e2e.yml`, and `application-image.yml`. Having a workflow definition does not imply every PR executed that suite.
+
+---
+
+## Reproducible Security & Fault Verification Matrix (L1–L4)
+
+Evidence levels are strictly separated so unit tests are never conflated with real host/cluster proof:
+
+- **L1 (Unit / Component)**: Pure Go in-process tests with `-race` and deterministic static posture checks (`verify-posture` checks YAML/manifest structure, not live cluster enforcement).
+- **L2 (Single-Host Docker / Postgres Integration)**: Real Docker Engine / PostgreSQL containers (`-tags=integration` or Linux smoke script).
+- **L3 (Multi-Process `e2e/` Module)**: Separate Go module ([`e2e/go.mod`](../e2e/go.mod), see [`e2e/README.md`](../e2e/README.md); **not** run by root `go test ./...`) driving real external processes (Valkey, PostgreSQL, Provider, Gateway, Browser).
+- **L4 (Target Production Cluster / Host)**: Live multi-node Kubernetes CNI, node-level gVisor/Kata runtime, and host firewall / packet-path verification (must be validated in the operator's target environment).
+
+| Threat Area | Control & Assertion | Level | Reproducible Command | Remaining Limitation |
+| :--- | :--- | :---: | :--- | :--- |
+| **E-01 · DNS Rebinding & Private IP / IMDS Egress** | Single DNS resolution + `ValidateResolvedIPs` normalizes IPv4 via `To4()` and blocks private/loopback/link-local/IMDS/multicast/non-public ranges before dialing IP literal (`ValidateResolvedAddr` also rejects IPv4-mapped IPv6 directly) | **L1** | `go test -race -v -count=1 ./internal/egresscore -run '^TestDialContextSingleResolutionAndBlockedIPRanges$'`<br>`go test -race -v -count=1 ./internal/egressrelay -run '^TestRelayEndToEndHeadersSecretsRedirectsAndDNSBlocking$'` | Does not replace host-level `iptables`/`nftables` packet-path checks on Docker bridge (L4) |
+| **E-04 / E-06 · TLS Slowloris, Pending Cap, Shutdown Drain & Byte/QPS Quotas** | Bounded pre-handshake pending TLS (`32`), immediate shutdown close of pending sockets, bounded HTTP listener (`64`), DNS/connect QPS & tunnel byte caps | **L1** | `go test -race -v -count=1 ./internal/egressgateway -run '^TestGateway(DNS_PublicWebDeniedHostsAndQPS\|HTTP_TLS_SNI_ByteQuota_AndGracefulDrain\|TLS_ByteQuotaAuditSanitizationAndMetrics\|TLS_PendingLimitRateLimitedAuditRecoveryAndImmediateShutdown\|TLS_DeterministicDialCancelRaceAndHTTPDrainAudit\|Shutdown_WorkerDrainTimeoutSurfacesErrorAndAudit\|HTTP_BoundedListenerRecoveryAndCancelWhenSaturated)$'` | Pending/HTTP defaults are bounded engineering baselines, not cluster-scale load-tested limits |
+| **E-05 · Egress Credential Rotation & Revocation Drain** | Credential/witness drift or lease revocation latches and drains active tunnels fail-closed | **L1** | `go test -race -v -count=1 ./internal/egress -run '^Test(CredentialGuard\|PostgresOwnGuard\|WitnessRoleGuard)'`<br>`go test -race -v -count=1 ./internal/egresscore -run '^Test(QPSLimiterAndTunnelRegistryRevocation\|DynamicPolicyControllerPhaseTighteningDrainsViolatingTunnels)$'` | L1 in-process guard/controller tests only; cross-process egress credential-rotation & live tunnel-drain L3 verification is not yet automated (`durable-revocation-e2e` covers Browser Gateway revocation, not egress credential rotation) |
+| **T-01 / T-03 / T-04 · Cross-Tenant Isolation, Five-Tuple Fencing & Snapshot Integrity** | Identical workspace IDs across tenants map to distinct physical paths; cross-tenant/stale mutations & tampered snapshots fail closed | **L1** | `go test -race -v -count=1 ./internal/composable -run '^Test(MultiTenantSameWorkspaceIDIsolationAndNoGenerationOracle\|TenantOwnershipAndFiveTupleFencingPreventCrossTenantOrStaleMutation\|PlatformNegativeSecurityAcceptanceMatrix\|WorkspaceSnapshotsRollbackCloneTenantIsolationAndTamperDetection)$'` | Local Composable is dev-only (fail-closed in prod); real Docker volume/mount enforcement needs L2/L4 |
+| **T-02 / S-05 · Provider & Product Auth Order, Replay Guard & Public Listener Cap** | mTLS/JWS & Product Ed25519 auth before body parsing; mutation JTI replay blocked; Product public listener enforces bounded concurrency (plaintext & TLS 1.3) | **L1** | `go test -race -v -count=1 ./provider/admission -run '^TestProtectedOperationGate'`<br>`go test -race -v -count=1 ./productapi/tokenidentity -run '^TestProductionIdentity'`<br>`go test -race -v -count=1 ./productapi/v1 -run '^TestHandler(AuthenticatesBeforeBodyAuthority\|RejectsDuplicateSecurityHeaders\|AcceptsStrictBrowserSessionAuthorityRequest)$'`<br>`go test -race -v -count=1 ./productapi/process -run '^Test(PublicListenerCapacityRecoveryAndCancel\|PublicListenerGracefulShutdownWhileOccupied\|PrivateGuestServerCapacityClosesExcessAndReopensAfterClose)$'` | `/livez` and `/readyz` share the public Product listener cap; production ingress should still enforce edge rate limits |
+| **G-01..G-09 / T-05 · Browser CDP Fencing, Mid-Session Revocation & Edge TLS** | Old upstream closes before higher activation dials; every CDP action re-checks authority; active streams drop on revocation or authority loss | **L1 / L3** | **L1**: `go test -race -v -count=1 ./gateway -run '^TestGateway(Revocation\|DownstreamFence\|AuthenticatedCapacity\|PreRevokedGrantStopsBeforeResolution)'`<br>`go test -race -v -count=1 ./gateway/cdpfence -run '^Test(OpenRejectsDuplicateActiveClaimWithoutSecondDial\|SendAuthorizesEveryCompleteBufferedAction\|HigherActivationDoesNotDialUntilOldUpstreamCloses\|AuthorizeCDPFrameFailClosed\|BrowserV2Network)'`<br>`go test -race -v -count=1 ./gateway/edge -run '^TestNewTLSServer'`<br>**L3 (full run, requires locked checkout + external deps)**: `cd e2e && go run ./cmd/durable-revocation-e2e` (also `downstream-fencing-v2-e2e`, `shared-capacity-e2e`, `browser-e2e`; add `-check` for lock/input preflight only) | Full L3 suites run via manual workflows and require external Docker/Valkey/PostgreSQL + clean locked checkout (`e2e/internal/lock`) |
+| **L-01..L-10 · Fail-Closed Production Gates, Shutdown Ordering & Verifiable Erasure** | Production mode rejects fake runtime, Local Composable, and uncomposed Product capabilities; crash-idempotent verifiable erasure receipts | **L1 / L2 / L3** | **L1**: `go test -race -v -count=1 ./cmd -run '^Test(NewComposableRuntimeFailClosedGuards\|ValidateServeConfigurationProductionBoundaries\|ValidateProductProductionCapabilitiesFailsClosedWhenUncomposed\|ProductionBrowserShutdownRevokesBeforeExactAllocationCleanup)$'`<br>`go test -race -v -count=1 ./internal/erasure -run '^Test(VerifiableErasureLifecycleRetryAndOrphanGuard\|ErasureCrashIdempotentPendingReceiptImmutableKMSAndTruncatedLedger)$'`<br>**L2**: `SANDBOX_DOCKER_INTEGRATION=1 go test -tags=integration -v -count=1 ./cmd ./driver/docker ./provider/lifecycle/driver/docker`<br>**L3 (full run, requires locked checkout + PostgreSQL)**: `cd e2e && go run ./cmd/postgres-controlled-restore-e2e` (add `-check` for lock/input preflight only) | Docker daemon crash/restart recovery and 100+ concurrent cluster fault injection remain L4 |
+| **K-05..K-09 · Kubernetes `RuntimeClass` Handler Allowlist, Pod Security & Static Posture** | Verifies `gvisor`/`kata-clh` handler allowlist, `preconditions.uid` atomic replacement, PVC ownership, plus Kyverno/Tetragon/NetworkPolicy YAML posture | **L1** | `go test -race -v -count=1 ./driver/kubernetes -run '^Test(BatchCK8sHandlerAllowlistAnchorMonotonicityAndQuantityGrammar\|KubernetesPodSchedulingSecurityContextAndLiveRouting\|KubernetesUIDPreconditionedDeleteRestartPolicyAndTerminalReplacement\|KubernetesAnchorEnforcementPruningAndProductionTLS)$'`<br>`go run ./cmd/verify-posture -root .` | Static YAML & fake-client validation only; live CNI `NetworkPolicy`, Kyverno admission, and node microVM runtime execution require an L4 cluster |
+| **E-02 / K-01..K-04 · Live Docker Bridge Egress Bypass & Real Cluster Network Isolation** | Verify workload container cannot bypass Egress Gateway to host ports, Docker API, cloud IMDS, or peer tenant pods/networks | **L4** | Operator environment validation (`docker inspect`, in-container `ip route` / connectivity probes, live Kubernetes CNI & Kyverno tests) | **Not verified by unit tests**; must be verified on target Linux host / cluster before multi-tenant hostile production use |
+
+> **Tip against false-green `go test -run`**: Always confirm the test output lists concrete `--- PASS:` test cases (never `[no tests to run]`) and does not rely on skipped integration tests.
 
 ---
 
@@ -57,4 +94,6 @@ Every hardened runtime container follows least-privilege defaults:
 `sandbox` explicitly **does NOT claim**:
 
 - **`hostile_workload_isolation`**: Linux namespace, cgroup, capability-drop, and seccomp isolation on a shared kernel does not replace hardware-virtualized VM/microVM isolation against hostile kernel-exploit workloads.
+- **L7 HTTPS Host Inspection on Transparent `:443` Egress**: Transparent TLS egress enforces SNI + validated public IP pinning without TLS MITM decryption.
+- **Zero-Latency Global Revocation Across Network Partitions**: Revocation and authority freshness checks fail closed when propagation or witness checks degrade, rather than promising instantaneous 0ms termination across arbitrary partitions.
 - **Automatic Cloud IAM / HSM Bootstrap**: First-operation PKI/KMS bootstrap remains an operator responsibility in each deployment environment.

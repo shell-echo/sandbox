@@ -14,18 +14,189 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/net/netutil"
+
 	"github.com/shell-echo/sandbox/internal/egresscore"
 )
 
 const (
-	DNSPort             = 53
-	HTTPPort            = 80
-	TLSPort             = 443
-	maxClientHelloBytes = 64 << 10
-	proxyHeaderTimeout  = 5 * time.Second
+	DNSPort                   = 53
+	HTTPPort                  = 80
+	TLSPort                   = 443
+	maxClientHelloBytes       = 64 << 10
+	proxyHeaderTimeout        = 5 * time.Second
+	defaultMaxPendingTLSConns = 32
+	defaultMaxHTTPConns       = 64
+	pendingAuditMinInterval   = time.Second
 )
 
-var errClientHelloCaptured = errors.New("TLS ClientHello captured")
+var (
+	errClientHelloCaptured = errors.New("TLS ClientHello captured")
+
+	// ErrWorkerDrainTimeout reports that one or more egress gateway workers did
+	// not exit within the bounded shutdown drain budget, meaning trailing audit
+	// events may be incomplete.
+	ErrWorkerDrainTimeout = errors.New("egress gateway worker drain timed out; final audit may be incomplete")
+)
+
+// pendingTLSRegistry bounds pre-handshake TLS connections, tracks active
+// handleTLS workers without Add/Wait races, and ensures shutdown immediately
+// closes every unhanded-off socket rather than waiting for proxyHeaderTimeout.
+type pendingTLSRegistry struct {
+	mu           sync.Mutex
+	limit        int
+	closed       bool
+	conns        map[net.Conn]struct{}
+	wg           sync.WaitGroup
+	rejected     int64
+	lastAuditLog time.Time
+	now          func() time.Time
+	onRelease    func()
+}
+
+func newPendingTLSRegistry(limit int, now func() time.Time, onRelease func()) *pendingTLSRegistry {
+	if limit < 1 {
+		limit = defaultMaxPendingTLSConns
+	}
+	if now == nil {
+		now = time.Now
+	}
+	return &pendingTLSRegistry{
+		limit:     limit,
+		conns:     make(map[net.Conn]struct{}),
+		now:       now,
+		onRelease: onRelease,
+	}
+}
+
+// TryAdmit atomically admits conn if capacity remains and shutdown has not
+// started, registering worker tracking under the same lock so CloseAll+Wait
+// cannot race with wg.Add.
+func (r *pendingTLSRegistry) TryAdmit(conn net.Conn) (admitted bool, shouldAudit bool, isClosed bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return false, false, true
+	}
+	if len(r.conns) >= r.limit {
+		r.rejected++
+		now := r.now()
+		if r.lastAuditLog.IsZero() || now.Sub(r.lastAuditLog) >= pendingAuditMinInterval {
+			r.lastAuditLog = now
+			return false, true, false
+		}
+		return false, false, false
+	}
+	r.conns[conn] = struct{}{}
+	r.wg.Add(1)
+	return true, false, false
+}
+
+// ReleasePending transfers close ownership of conn (after TunnelRegistry
+// registration succeeds) and frees its pending-handshake slot.
+func (r *pendingTLSRegistry) ReleasePending(conn net.Conn) {
+	r.mu.Lock()
+	_, existed := r.conns[conn]
+	delete(r.conns, conn)
+	onRelease := r.onRelease
+	r.mu.Unlock()
+	if existed && onRelease != nil {
+		onRelease()
+	}
+}
+
+// Done releases any remaining pending ownership for conn and marks its worker
+// goroutine complete.
+func (r *pendingTLSRegistry) Done(conn net.Conn) {
+	r.mu.Lock()
+	_, existed := r.conns[conn]
+	delete(r.conns, conn)
+	onRelease := r.onRelease
+	r.mu.Unlock()
+	if existed && onRelease != nil {
+		onRelease()
+	}
+	r.wg.Done()
+}
+
+// CloseAll permanently blocks new pending admissions and closes all currently
+// pending pre-handshake sockets outside the lock.
+func (r *pendingTLSRegistry) CloseAll() int {
+	r.mu.Lock()
+	r.closed = true
+	pending := make([]net.Conn, 0, len(r.conns))
+	for c := range r.conns {
+		pending = append(pending, c)
+		delete(r.conns, c)
+	}
+	r.mu.Unlock()
+	for _, c := range pending {
+		_ = c.Close()
+	}
+	return len(pending)
+}
+
+// Wait blocks until all admitted handleTLS workers finish. Must only be called
+// after CloseAll() returns.
+func (r *pendingTLSRegistry) Wait() {
+	r.wg.Wait()
+}
+
+// handlerGate tracks active HTTP handler goroutines without WaitGroup Add/Wait
+// races during shutdown.
+type handlerGate struct {
+	mu     sync.Mutex
+	closed bool
+	wg     sync.WaitGroup
+}
+
+func (g *handlerGate) Enter() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return false
+	}
+	g.wg.Add(1)
+	return true
+}
+
+func (g *handlerGate) Leave() {
+	g.wg.Done()
+}
+
+func (g *handlerGate) Close() {
+	g.mu.Lock()
+	g.closed = true
+	g.mu.Unlock()
+}
+
+func (g *handlerGate) Wait() {
+	g.wg.Wait()
+}
+
+func waitBounded(timeout time.Duration, fn func()) bool {
+	done := make(chan struct{})
+	go func() {
+		fn()
+		close(done)
+	}()
+	if timeout <= 0 {
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
 
 // Options injects optional dependencies (resolver, dialer, audit sink, metrics).
 type Options struct {
@@ -39,16 +210,23 @@ type Options struct {
 // transparent TLS SNI (:443) strictly on Config.GatewayAddress, backed by
 // internal/egresscore policy, quotas, tunnel registry, and bounded audit queue.
 type Server struct {
-	cfg        Config
-	policy     egresscore.CompiledPolicy
-	resolver   egresscore.Resolver
-	dialer     egresscore.Dialer
-	tunnels    *egresscore.TunnelRegistry
-	dnsLimiter *egresscore.QPSLimiter
-	connLimit  *egresscore.QPSLimiter
-	auditQueue *egresscore.BoundedAuditQueue
-	metrics    egresscore.MetricsRecorder
-	target     egresscore.Target
+	cfg                  Config
+	policy               egresscore.CompiledPolicy
+	resolver             egresscore.Resolver
+	dialer               egresscore.Dialer
+	tunnels              *egresscore.TunnelRegistry
+	dnsLimiter           *egresscore.QPSLimiter
+	connLimit            *egresscore.QPSLimiter
+	auditQueue           *egresscore.BoundedAuditQueue
+	metrics              egresscore.MetricsRecorder
+	target               egresscore.Target
+	maxPendingTLS        int
+	maxHTTPConns         int
+	onTLSAdmit           func()
+	onPendingRelease     func()
+	onTLSTeardown        func()
+	drainTimeoutOverride time.Duration
+	now                  func() time.Time
 }
 
 // New constructs a validated transparent egress gateway Server.
@@ -71,15 +249,17 @@ func New(cfg Config, opts Options) (*Server, error) {
 		auditQ = egresscore.NewBoundedAuditQueue(opts.Audit, 256, 1024)
 	}
 	return &Server{
-		cfg:        norm,
-		policy:     norm.Compiled,
-		resolver:   res,
-		dialer:     dialer,
-		tunnels:    egresscore.NewTunnelRegistry(limits.MaxTunnelsGlobal),
-		dnsLimiter: egresscore.NewQPSLimiter(limits.MaxDNSQPS),
-		connLimit:  egresscore.NewQPSLimiter(limits.MaxConnectQPS),
-		auditQueue: auditQ,
-		metrics:    opts.Metrics,
+		cfg:           norm,
+		policy:        norm.Compiled,
+		resolver:      res,
+		dialer:        dialer,
+		tunnels:       egresscore.NewTunnelRegistry(limits.MaxTunnelsGlobal),
+		dnsLimiter:    egresscore.NewQPSLimiter(limits.MaxDNSQPS),
+		connLimit:     egresscore.NewQPSLimiter(limits.MaxConnectQPS),
+		auditQueue:    auditQ,
+		metrics:       opts.Metrics,
+		maxPendingTLS: defaultMaxPendingTLSConns,
+		maxHTTPConns:  defaultMaxHTTPConns,
 		target: egresscore.Target{
 			LeaseID:      norm.LeaseID,
 			TenantID:     norm.TenantID,
@@ -157,11 +337,31 @@ func (s *Server) ServeListeners(ctx context.Context, udp net.PacketConn, dnsTCP,
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	maxHTTP := s.maxHTTPConns
+	if maxHTTP < 1 {
+		maxHTTP = defaultMaxHTTPConns
+	}
+	if httpLn != nil {
+		httpLn = netutil.LimitListener(httpLn, maxHTTP)
+	}
+
+	pendingTLS := newPendingTLSRegistry(s.maxPendingTLS, s.now, s.onPendingRelease)
+	var httpGate handlerGate
+	var dnsTCPWG sync.WaitGroup
+
 	httpSrv := &http.Server{
-		Handler:           http.HandlerFunc(s.serveHTTP),
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !httpGate.Enter() {
+				http.Error(w, "gateway shutting down", http.StatusServiceUnavailable)
+				return
+			}
+			defer httpGate.Leave()
+			s.serveHTTP(w, r)
+		}),
 		ReadHeaderTimeout: proxyHeaderTimeout,
 		IdleTimeout:       proxyHeaderTimeout,
 		MaxHeaderBytes:    32 << 10,
+		BaseContext:       func(net.Listener) context.Context { return runCtx },
 	}
 
 	closers := []io.Closer{udp, dnsTCP, httpLn, tlsLn}
@@ -173,11 +373,13 @@ func (s *Server) ServeListeners(ctx context.Context, udp net.PacketConn, dnsTCP,
 		}
 	}
 
+	var loopWG sync.WaitGroup
 	errCh := make(chan error, 4)
-	go func() { errCh <- s.serveDNSUDP(runCtx, udp) }()
-	go func() { errCh <- s.serveDNSTCP(runCtx, dnsTCP) }()
-	go func() { errCh <- httpSrv.Serve(httpLn) }()
-	go func() { errCh <- s.serveTLS(runCtx, tlsLn) }()
+	loopWG.Add(4)
+	go func() { defer loopWG.Done(); errCh <- s.serveDNSUDP(runCtx, udp) }()
+	go func() { defer loopWG.Done(); errCh <- s.serveDNSTCP(runCtx, dnsTCP, &dnsTCPWG) }()
+	go func() { defer loopWG.Done(); errCh <- httpSrv.Serve(httpLn) }()
+	go func() { defer loopWG.Done(); errCh <- s.serveTLS(runCtx, tlsLn, pendingTLS) }()
 
 	var retErr error
 	select {
@@ -189,12 +391,47 @@ func (s *Server) ServeListeners(ctx context.Context, udp net.PacketConn, dnsTCP,
 		}
 	}
 
-	// Bounded drain: stop accepting new connections, close all active tunnels,
-	// emit revoke/shutdown audit record, and flush the audit queue.
+	// Bounded drain within a single EffectiveDrainTimeout budget: reserve a
+	// slice for audit flush so total shutdown never exceeds drainBudget.
+	drainBudget := s.cfg.EffectiveDrainTimeout()
+	if s.drainTimeoutOverride > 0 {
+		drainBudget = s.drainTimeoutOverride
+	}
+	drainDeadline := time.Now().Add(drainBudget)
+	auditReserve := drainBudget / 4
+	if auditReserve < 100*time.Millisecond {
+		auditReserve = 100 * time.Millisecond
+	}
+	if auditReserve > 500*time.Millisecond {
+		auditReserve = 500 * time.Millisecond
+	}
+	if auditReserve > drainBudget/2 {
+		auditReserve = drainBudget / 2
+	}
+	workerDeadline := drainDeadline.Add(-auditReserve)
+
 	cancel()
+	pendingTLS.CloseAll()
+	httpGate.Close()
 	closeAllListeners()
 	_ = httpSrv.Close()
 	closed := s.tunnels.CloseAll()
+
+	workersDrained := waitBounded(time.Until(workerDeadline), func() {
+		loopWG.Wait()
+		dnsTCPWG.Wait()
+		httpGate.Wait()
+		pendingTLS.Wait()
+	})
+	var drainErrs []error
+	if !workersDrained {
+		s.emitAudit(egresscore.AuditEvent{
+			Proto:    "gateway",
+			Decision: egresscore.DecisionError,
+			Reason:   "worker_drain_timeout",
+		})
+		drainErrs = append(drainErrs, ErrWorkerDrainTimeout)
+	}
 	s.emitAudit(egresscore.AuditEvent{
 		Proto:    "gateway",
 		Decision: egresscore.DecisionRevoke,
@@ -202,9 +439,22 @@ func (s *Server) ServeListeners(ctx context.Context, udp net.PacketConn, dnsTCP,
 		BytesTx:  int64(closed),
 	})
 	if s.auditQueue != nil {
-		drainCtx, drainCancel := context.WithTimeout(context.Background(), s.cfg.EffectiveDrainTimeout())
-		_ = s.auditQueue.FlushAndClose(drainCtx)
+		drainCtx, drainCancel := context.WithDeadline(context.Background(), drainDeadline)
+		flushErr := s.auditQueue.FlushAndClose(drainCtx)
 		drainCancel()
+		if flushErr != nil {
+			drainErrs = append(drainErrs, fmt.Errorf("flush egress audit queue: %w", flushErr))
+		}
+	}
+	if len(drainErrs) > 0 {
+		// Normalize clean context.Canceled away when drain/flush failed so CLI
+		// callers checking errors.Is(err, context.Canceled) never swallow
+		// incomplete drain or audit-flush errors; preserve real listener or
+		// deadline errors alongside drain errors.
+		if retErr == nil || errors.Is(retErr, context.Canceled) {
+			return errors.Join(drainErrs...)
+		}
+		return errors.Join(append([]error{retErr}, drainErrs...)...)
 	}
 	return retErr
 }
@@ -437,18 +687,45 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) serveTLS(ctx context.Context, ln net.Listener) error {
+func (s *Server) serveTLS(ctx context.Context, ln net.Listener, pending *pendingTLSRegistry) error {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
 			return err
 		}
-		go s.handleTLS(ctx, conn)
+		admitted, shouldAudit, isClosed := pending.TryAdmit(conn)
+		if !admitted {
+			_ = conn.Close()
+			if !isClosed {
+				s.recordMetric(egresscore.MetricEvent{
+					Kind:   egresscore.MetricQuotaExhaustion,
+					Mode:   s.policy.Mode(),
+					Proto:  "tls",
+					Scope:  "slot",
+					Reason: "pending_tls_limit",
+					Value:  1,
+				})
+				if shouldAudit {
+					s.emitAudit(egresscore.AuditEvent{
+						Proto:    "tls",
+						Port:     TLSPort,
+						Decision: egresscore.DecisionQuotaExceeded,
+						Reason:   "pending_tls_limit",
+					})
+				}
+			}
+			continue
+		}
+		if s.onTLSAdmit != nil {
+			s.onTLSAdmit()
+		}
+		go s.handleTLS(ctx, conn, pending)
 	}
 }
 
-func (s *Server) handleTLS(parent context.Context, client net.Conn) {
+func (s *Server) handleTLS(parent context.Context, client net.Conn, pending *pendingTLSRegistry) {
 	started := time.Now()
+	defer pending.Done(client)
 	defer client.Close()
 
 	if !s.connLimit.Allow() {
@@ -502,6 +779,7 @@ func (s *Server) handleTLS(parent context.Context, client net.Conn) {
 	var (
 		closeOnce sync.Once
 		upConn    net.Conn
+		upClosed  bool
 		upMu      sync.Mutex
 	)
 	teardown := func() {
@@ -509,10 +787,14 @@ func (s *Server) handleTLS(parent context.Context, client net.Conn) {
 			cancel()
 			_ = client.Close()
 			upMu.Lock()
+			upClosed = true
 			c := upConn
 			upMu.Unlock()
 			if c != nil {
 				_ = c.Close()
+			}
+			if s.onTLSTeardown != nil {
+				s.onTLSTeardown()
 			}
 		})
 	}
@@ -544,6 +826,8 @@ func (s *Server) handleTLS(parent context.Context, client net.Conn) {
 		})
 		return
 	}
+	// Ownership transferred to TunnelRegistry; free the pending-handshake slot.
+	pending.ReleasePending(client)
 	s.recordMetric(egresscore.MetricEvent{Kind: egresscore.MetricActiveTunnel, Mode: s.policy.Mode(), Proto: "tls", Value: 1})
 	defer func() {
 		s.tunnels.Unregister(s.target.LeaseID, tunID)
@@ -588,6 +872,11 @@ func (s *Server) handleTLS(parent context.Context, client net.Conn) {
 		},
 	})
 	upMu.Lock()
+	if upClosed {
+		upMu.Unlock()
+		_ = metered.Close()
+		return
+	}
 	upConn = metered
 	upMu.Unlock()
 	defer teardown()
@@ -597,12 +886,16 @@ func (s *Server) handleTLS(parent context.Context, client net.Conn) {
 		return
 	}
 
+	var copyWG sync.WaitGroup
 	done := make(chan struct{}, 2)
+	copyWG.Add(2)
 	go func() {
+		defer copyWG.Done()
 		_, _ = io.Copy(metered, client)
 		done <- struct{}{}
 	}()
 	go func() {
+		defer copyWG.Done()
 		_, _ = io.Copy(client, metered)
 		done <- struct{}{}
 	}()
@@ -612,7 +905,7 @@ func (s *Server) handleTLS(parent context.Context, client net.Conn) {
 	case <-tunCtx.Done():
 	}
 	teardown()
-	<-done
+	copyWG.Wait()
 
 	tx, rx := metered.Stats()
 	if tx > 0 {

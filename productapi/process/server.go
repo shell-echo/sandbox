@@ -13,15 +13,18 @@ import (
 	"reflect"
 	"time"
 
+	"golang.org/x/net/netutil"
+
 	"github.com/shell-echo/sandbox/option"
 )
 
 const (
-	readHeaderTimeout = 5 * time.Second
-	readTimeout       = 30 * time.Second
-	writeTimeout      = 30 * time.Second
-	idleTimeout       = 60 * time.Second
-	maxHeaderBytes    = 32 << 10
+	readHeaderTimeout           = 5 * time.Second
+	readTimeout                 = 30 * time.Second
+	writeTimeout                = 30 * time.Second
+	idleTimeout                 = 60 * time.Second
+	maxHeaderBytes              = 32 << 10
+	defaultMaxPublicConnections = 256
 )
 
 // Readiness checks only process-level dependencies. A successful result does
@@ -34,9 +37,13 @@ type ReadinessFunc func(context.Context) error
 
 func (f ReadinessFunc) Ready(ctx context.Context) error { return f(ctx) }
 
+// Server serves the public Product HTTP/TLS listener (/api/, optional Web BFF,
+// and /livez / /readyz probes) with a bounded in-process connection cap.
+// Note: /livez and /readyz share this listener capacity with public traffic.
 type Server struct {
-	http      *http.Server
-	tlsConfig *tls.Config
+	http           *http.Server
+	tlsConfig      *tls.Config
+	maxConnections int
 }
 
 func NewServer(address option.HTTP, api http.Handler, readiness Readiness) (*Server, error) {
@@ -108,7 +115,7 @@ func newServer(address option.HTTP, api, web http.Handler, readiness Readiness, 
 		Addr: address.Addr(), Handler: handler, ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout: readTimeout, WriteTimeout: writeTimeout, IdleTimeout: idleTimeout,
 		MaxHeaderBytes: maxHeaderBytes, TLSConfig: tlsConfig,
-	}, tlsConfig: tlsConfig}, nil
+	}, tlsConfig: tlsConfig, maxConnections: defaultMaxPublicConnections}, nil
 }
 
 func (s *Server) Startup(ctx context.Context) error {
@@ -122,11 +129,23 @@ func (s *Server) Startup(ctx context.Context) error {
 		}
 		return fmt.Errorf("bind Product API: %w", err)
 	}
-	stopClosing := context.AfterFunc(ctx, func() { _ = listener.Close() })
+	return s.serve(ctx, listener)
+}
+
+func (s *Server) serve(ctx context.Context, rawListener net.Listener) error {
+	maxConns := s.maxConnections
+	if maxConns < 1 {
+		maxConns = defaultMaxPublicConnections
+	}
+	// Apply connection cap before TLS wrapping so net/http still sees concrete
+	// *tls.Conn instances, and close the wrapper on cancellation so Accept
+	// wakes cleanly even when saturated.
+	limited := netutil.LimitListener(rawListener, maxConns)
+	stopClosing := context.AfterFunc(ctx, func() { _ = limited.Close() })
 	defer stopClosing()
-	serveListener := listener
+	serveListener := limited
 	if s.tlsConfig != nil {
-		serveListener = tls.NewListener(listener, s.tlsConfig.Clone())
+		serveListener = tls.NewListener(limited, s.tlsConfig.Clone())
 	}
 	if err := s.http.Serve(serveListener); err != nil && !errors.Is(err, http.ErrServerClosed) && !(ctx.Err() != nil && errors.Is(err, net.ErrClosed)) {
 		return fmt.Errorf("serve Product API: %w", err)

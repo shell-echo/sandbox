@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
+	"errors"
 	"io"
 	"math/big"
 	"net"
@@ -18,6 +19,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -543,5 +545,658 @@ func TestGatewayTLS_ByteQuotaAuditSanitizationAndMetrics(t *testing.T) {
 	}
 	if !sawQuotaMetric {
 		t.Fatalf("expected quota_exhaustion metric recorded, got %+v", metrics.events)
+	}
+}
+
+func startTestGatewayListeners(t *testing.T) (net.PacketConn, net.Listener, net.Listener, net.Listener) {
+	t.Helper()
+	udpPC, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dnsTCP, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		_ = udpPC.Close()
+		t.Fatal(err)
+	}
+	httpLn, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		_ = udpPC.Close()
+		_ = dnsTCP.Close()
+		t.Fatal(err)
+	}
+	tlsLn, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		_ = udpPC.Close()
+		_ = dnsTCP.Close()
+		_ = httpLn.Close()
+		t.Fatal(err)
+	}
+	return udpPC, dnsTCP, httpLn, tlsLn
+}
+
+func waitChan(t *testing.T, ch <-chan struct{}, label string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for %s", label)
+	}
+}
+
+func assertConnClosedNotTimeout(t *testing.T, conn net.Conn, label string) {
+	t.Helper()
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	_, err := conn.Read(make([]byte, 1))
+	if err == nil {
+		t.Fatalf("%s unexpectedly remained open", label)
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		t.Fatalf("%s timed out instead of being closed promptly: %v", label, err)
+	}
+}
+
+type acceptNotifyListener struct {
+	net.Listener
+	accepted chan struct{}
+}
+
+func (l *acceptNotifyListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err == nil && l.accepted != nil {
+		select {
+		case l.accepted <- struct{}{}:
+		default:
+		}
+	}
+	return c, err
+}
+
+type closeTrackingConn struct {
+	net.Conn
+	closed atomic.Bool
+}
+
+func (c *closeTrackingConn) Close() error {
+	c.closed.Store(true)
+	return c.Conn.Close()
+}
+
+func TestGatewayTLS_PendingLimitRateLimitedAuditRecoveryAndImmediateShutdown(t *testing.T) {
+	tlsCfg, pool := makeSelfSignedTLSConfig(t, "allowed.example.com")
+	upLn, err := tls.Listen("tcp", "127.0.0.1:0", tlsCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upLn.Close()
+	go func() {
+		for {
+			c, err := upLn.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				buf := make([]byte, 16)
+				n, err := conn.Read(buf)
+				if err != nil {
+					return
+				}
+				_, _ = conn.Write([]byte("OK:" + string(buf[:n])))
+			}(c)
+		}
+	}()
+
+	var clockMu sync.Mutex
+	curTime := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	getNow := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curTime
+	}
+	advanceClock := func(d time.Duration) {
+		clockMu.Lock()
+		curTime = curTime.Add(d)
+		clockMu.Unlock()
+	}
+
+	sink := &recordingAuditSink{}
+	metrics := &testMetricsRecorder{}
+	srv, err := New(Config{
+		GatewayAddress:      "127.0.0.1",
+		LeaseID:             "lease-pending-1",
+		DrainTimeoutSeconds: 2,
+		Policy: egresscore.PolicySpec{
+			Ref:          "pending-test",
+			Mode:         egresscore.ModeAllowlist,
+			AllowedHosts: []string{"allowed.example.com"},
+			AllowedPorts: []uint16{80, 443},
+			Limits:       egresscore.Limits{MaxConnectQPS: 100},
+		},
+	}, Options{
+		Resolver: testResolver{answers: map[string][]net.IPAddr{
+			"allowed.example.com": {{IP: net.ParseIP("93.184.216.34")}},
+		}},
+		Dialer:  redirectDialer{targetAddr: upLn.Addr().String()},
+		Audit:   sink,
+		Metrics: metrics,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	srv.maxPendingTLS = 2
+	srv.now = getNow
+	admittedCh := make(chan struct{}, 16)
+	releasedCh := make(chan struct{}, 16)
+	srv.onTLSAdmit = func() { admittedCh <- struct{}{} }
+	srv.onPendingRelease = func() { releasedCh <- struct{}{} }
+
+	udpPC, dnsTCP, httpLn, gwTLSLn := startTestGatewayListeners(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srvDone := make(chan error, 1)
+	go func() { srvDone <- srv.ServeListeners(ctx, udpPC, dnsTCP, httpLn, gwTLSLn) }()
+
+	// Occupy both pending TLS slots with raw TCP connections that send no ClientHello.
+	slow1, err := net.DialTimeout("tcp", gwTLSLn.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatalf("dial slow1: %v", err)
+	}
+	defer slow1.Close()
+	waitChan(t, admittedCh, "slow1 TLS admit")
+
+	slow2, err := net.DialTimeout("tcp", gwTLSLn.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatalf("dial slow2: %v", err)
+	}
+	defer slow2.Close()
+	waitChan(t, admittedCh, "slow2 TLS admit")
+
+	// Excess connections beyond maxPendingTLS must be rejected/closed promptly (never timeout).
+	const burstCount = 5
+	rejectedObserved := 0
+	for i := 0; i < burstCount; i++ {
+		extra, err := net.DialTimeout("tcp", gwTLSLn.Addr().String(), time.Second)
+		if err != nil {
+			t.Fatalf("dial excess %d failed: %v", i, err)
+		}
+		assertConnClosedNotTimeout(t, extra, "excess pending TLS conn")
+		_ = extra.Close()
+		rejectedObserved++
+	}
+	if rejectedObserved != burstCount {
+		t.Fatalf("rejectedObserved = %d, want %d", rejectedObserved, burstCount)
+	}
+
+	// Advance fake clock past the 1s audit rate-limit window and trigger 1 more rejection.
+	advanceClock(pendingAuditMinInterval + 100*time.Millisecond)
+	extraAfterWindow, err := net.DialTimeout("tcp", gwTLSLn.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatalf("dial excess after window failed: %v", err)
+	}
+	assertConnClosedNotTimeout(t, extraAfterWindow, "excess pending TLS conn after window")
+	_ = extraAfterWindow.Close()
+
+	// Closing one slow pending connection frees capacity; wait deterministically
+	// for server-side pending slot release before executing a single recovery handshake.
+	_ = slow1.Close()
+	waitChan(t, releasedCh, "slow1 pending TLS slot release")
+
+	tlsClient, err := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", gwTLSLn.Addr().String(), &tls.Config{
+		ServerName: "allowed.example.com",
+		RootCAs:    pool,
+	})
+	if err != nil {
+		t.Fatalf("valid TLS connection failed after pending slot release: %v", err)
+	}
+	_ = tlsClient.SetDeadline(time.Now().Add(2 * time.Second))
+	_, _ = tlsClient.Write([]byte("HI"))
+	reply := make([]byte, 16)
+	n, err := tlsClient.Read(reply)
+	_ = tlsClient.Close()
+	if err != nil || string(reply[:n]) != "OK:HI" {
+		t.Fatalf("valid TLS echo after recovery = %q err=%v", string(reply[:n]), err)
+	}
+
+	// Cancel gateway while slow2 is still stuck pre-ClientHello; shutdown must
+	// close slow2 immediately (not wait for proxyHeaderTimeout) and exit promptly.
+	shutdownStart := time.Now()
+	cancel()
+	select {
+	case srvErr := <-srvDone:
+		if !errors.Is(srvErr, context.Canceled) {
+			t.Fatalf("ServeListeners returned unexpected error on cancel: %v", srvErr)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ServeListeners did not exit promptly with pending TLS connection open")
+	}
+	if elapsed := time.Since(shutdownStart); elapsed >= proxyHeaderTimeout/2 {
+		t.Fatalf("shutdown waited too long (%v) for pending pre-ClientHello socket", elapsed)
+	}
+
+	assertConnClosedNotTimeout(t, slow2, "pending pre-ClientHello socket after shutdown")
+
+	// Rate limiting: 5 rejections in window 1 + 1 rejection in window 2 => exactly 2 audit events,
+	// with BytesTx=0 (never overloaded with rejection count), while metrics count all 6 rejections.
+	var pendingAudits int
+	for _, ev := range sink.snapshot() {
+		if ev.Decision == egresscore.DecisionQuotaExceeded && ev.Reason == "pending_tls_limit" {
+			pendingAudits++
+			if ev.BytesTx != 0 {
+				t.Fatalf("pending_tls_limit audit must not overload BytesTx, got %d", ev.BytesTx)
+			}
+		}
+	}
+	if pendingAudits != 2 {
+		t.Fatalf("expected exactly 2 rate-limited pending_tls_limit audits across 2 windows, got %d", pendingAudits)
+	}
+	metrics.mu.Lock()
+	var pendingMetrics int64
+	for _, ev := range metrics.events {
+		if ev.Kind == egresscore.MetricQuotaExhaustion && ev.Reason == "pending_tls_limit" {
+			pendingMetrics += ev.Value
+		}
+	}
+	metrics.mu.Unlock()
+	if pendingMetrics != burstCount+1 {
+		t.Fatalf("expected %d pending_tls_limit metric increments, got %d", burstCount+1, pendingMetrics)
+	}
+}
+
+func TestGatewayTLS_DeterministicDialCancelRaceAndHTTPDrainAudit(t *testing.T) {
+	dialEntered := make(chan struct{}, 1)
+	releaseDial := make(chan struct{})
+	var releaseDialOnce sync.Once
+	releaseDialFn := func() { releaseDialOnce.Do(func() { close(releaseDial) }) }
+	t.Cleanup(releaseDialFn)
+
+	testDone := make(chan struct{})
+	t.Cleanup(func() { close(testDone) })
+
+	var trackedUp *closeTrackingConn
+	var trackedPeer net.Conn
+	var upMu sync.Mutex
+
+	httpBlocked := make(chan struct{}, 1)
+	httpUp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case httpBlocked <- struct{}{}:
+		default:
+		}
+		select {
+		case <-r.Context().Done():
+		case <-testDone:
+		case <-time.After(3 * time.Second):
+		}
+	}))
+	defer httpUp.Close()
+	httpUpURL, _ := url.Parse(httpUp.URL)
+
+	sink := &recordingAuditSink{}
+	srv, err := New(Config{
+		GatewayAddress:      "127.0.0.1",
+		LeaseID:             "lease-handoff-1",
+		DrainTimeoutSeconds: 2,
+		Policy: egresscore.PolicySpec{
+			Ref:          "handoff-test",
+			Mode:         egresscore.ModeAllowlist,
+			AllowedHosts: []string{"race.example.com"},
+			AllowedPorts: []uint16{80, 443},
+			Limits:       egresscore.Limits{MaxConnectQPS: 100, MaxTunnelsPerSlot: 8},
+		},
+	}, Options{
+		Resolver: testResolver{answers: map[string][]net.IPAddr{
+			"race.example.com": {{IP: net.ParseIP("93.184.216.34")}},
+		}},
+		Dialer: dialerFunc(func(ctx context.Context, network, address string) (net.Conn, error) {
+			if strings.HasSuffix(address, ":80") {
+				var nd net.Dialer
+				return nd.DialContext(ctx, network, httpUpURL.Host)
+			}
+			dialEntered <- struct{}{}
+			// Wait until shutdown teardown() has explicitly completed (upClosed=true),
+			// then return a live upstream conn to prove late DialContext results are closed.
+			select {
+			case <-releaseDial:
+			case <-time.After(3 * time.Second):
+				return nil, errors.New("test releaseDial timeout")
+			}
+			c1, c2 := net.Pipe()
+			tc := &closeTrackingConn{Conn: c1}
+			upMu.Lock()
+			trackedUp = tc
+			trackedPeer = c2
+			upMu.Unlock()
+			return tc, nil
+		}),
+		Audit: sink,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	teardownDone := make(chan struct{}, 4)
+	srv.onTLSTeardown = func() {
+		select {
+		case teardownDone <- struct{}{}:
+		default:
+		}
+	}
+	defer func() {
+		upMu.Lock()
+		p := trackedPeer
+		upMu.Unlock()
+		if p != nil {
+			_ = p.Close()
+		}
+	}()
+
+	udpPC, dnsTCP, httpLn, gwTLSLn := startTestGatewayListeners(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srvDone := make(chan error, 1)
+	go func() { srvDone <- srv.ServeListeners(ctx, udpPC, dnsTCP, httpLn, gwTLSLn) }()
+
+	// 1. Start a TLS handshake whose DialContext will pause AFTER TunnelRegistry.Register.
+	var clientWG sync.WaitGroup
+	clientWG.Add(1)
+	go func() {
+		defer clientWG.Done()
+		c, err := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", gwTLSLn.Addr().String(), &tls.Config{
+			ServerName:         "race.example.com",
+			InsecureSkipVerify: true,
+		})
+		if err == nil {
+			_ = c.Close()
+		}
+	}()
+	waitChan(t, dialEntered, "TLS DialContext entered after tunnel registration")
+	if got := srv.tunnels.ActiveCount(); got != 1 {
+		t.Fatalf("ActiveCount during in-flight TLS dial = %d, want 1", got)
+	}
+
+	// 2. Also start an in-flight HTTP request blocked at upstream to verify H-01
+	// (ServeListeners waits for HTTP error handling + audit before FlushAndClose).
+	httpClient := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	clientWG.Add(1)
+	go func() {
+		defer clientWG.Done()
+		req, _ := http.NewRequest(http.MethodGet, "http://"+httpLn.Addr().String()+"/slow", nil)
+		req.Host = "race.example.com"
+		resp, err := httpClient.Do(req)
+		if err == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+		}
+	}()
+	waitChan(t, httpBlocked, "in-flight HTTP request reaching upstream")
+
+	// 3. Cancel gateway while BOTH TLS DialContext and HTTP handler are mid-flight,
+	// wait deterministically for teardown() to finish (upClosed=true), then release DialContext.
+	cancel()
+	waitChan(t, teardownDone, "TLS teardown callback completed")
+	releaseDialFn()
+
+	var srvErr error
+	select {
+	case srvErr = <-srvDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("ServeListeners hung waiting for TLS dial + HTTP handler drain")
+	}
+	if !errors.Is(srvErr, context.Canceled) {
+		t.Fatalf("ServeListeners returned %v, want context.Canceled", srvErr)
+	}
+	clientWG.Wait()
+
+	upMu.Lock()
+	up := trackedUp
+	upMu.Unlock()
+	if up == nil || !up.closed.Load() {
+		t.Fatalf("late DialContext upstream connection was not closed after teardown (up=%v)", up)
+	}
+	if got := srv.tunnels.ActiveCount(); got != 0 {
+		t.Fatalf("ActiveCount after shutdown = %d, want 0", got)
+	}
+
+	// Verify the in-flight HTTP handler's error audit was flushed strictly BEFORE gateway_shutdown.
+	events := sink.snapshot()
+	httpIdx, shutdownIdx := -1, -1
+	for idx, ev := range events {
+		if ev.Proto == "http" && ev.Host == "race.example.com" &&
+			ev.Decision == egresscore.DecisionError && ev.Reason == "upstream_unavailable" && httpIdx == -1 {
+			httpIdx = idx
+		}
+		if ev.Proto == "gateway" && ev.Decision == egresscore.DecisionRevoke &&
+			ev.Reason == string(egresscore.ReasonGatewayShutdown) && shutdownIdx == -1 {
+			shutdownIdx = idx
+		}
+	}
+	if httpIdx == -1 || shutdownIdx == -1 || httpIdx >= shutdownIdx {
+		t.Fatalf("expected HTTP upstream_unavailable audit before gateway_shutdown (httpIdx=%d, shutdownIdx=%d), got %+v", httpIdx, shutdownIdx, events)
+	}
+}
+
+func TestGatewayShutdown_WorkerDrainTimeoutSurfacesErrorAndAudit(t *testing.T) {
+	dialEntered := make(chan struct{}, 1)
+	unblockDial := make(chan struct{})
+	var unblockOnce sync.Once
+	unblockFn := func() { unblockOnce.Do(func() { close(unblockDial) }) }
+	t.Cleanup(unblockFn)
+
+	sink := &recordingAuditSink{}
+	srv, err := New(Config{
+		GatewayAddress:      "127.0.0.1",
+		LeaseID:             "lease-drain-timeout-1",
+		DrainTimeoutSeconds: 1,
+		Policy: egresscore.PolicySpec{
+			Ref:          "drain-timeout",
+			Mode:         egresscore.ModeAllowlist,
+			AllowedHosts: []string{"slow.example.com"},
+			AllowedPorts: []uint16{80, 443},
+			Limits:       egresscore.Limits{MaxConnectQPS: 100, MaxTunnelsPerSlot: 8},
+		},
+	}, Options{
+		Resolver: testResolver{answers: map[string][]net.IPAddr{
+			"slow.example.com": {{IP: net.ParseIP("93.184.216.34")}},
+		}},
+		Dialer: dialerFunc(func(_ context.Context, _, _ string) (net.Conn, error) {
+			dialEntered <- struct{}{}
+			select {
+			case <-unblockDial:
+			case <-time.After(3 * time.Second):
+			}
+			return nil, errors.New("stuck dial aborted")
+		}),
+		Audit: sink,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	srv.drainTimeoutOverride = 220 * time.Millisecond
+
+	udpPC, dnsTCP, httpLn, gwTLSLn := startTestGatewayListeners(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srvDone := make(chan error, 1)
+	go func() { srvDone <- srv.ServeListeners(ctx, udpPC, dnsTCP, httpLn, gwTLSLn) }()
+
+	go func() {
+		c, err := tls.DialWithDialer(&net.Dialer{Timeout: time.Second}, "tcp", gwTLSLn.Addr().String(), &tls.Config{
+			ServerName:         "slow.example.com",
+			InsecureSkipVerify: true,
+		})
+		if err == nil {
+			_ = c.Close()
+		}
+	}()
+	waitChan(t, dialEntered, "stuck TLS DialContext")
+
+	shutStart := time.Now()
+	cancel()
+	var srvErr error
+	select {
+	case srvErr = <-srvDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("ServeListeners did not respect bounded drainTimeoutOverride")
+	}
+	unblockFn()
+
+	if elapsed := time.Since(shutStart); elapsed > time.Second {
+		t.Fatalf("bounded drain took %v, expected <= 1s", elapsed)
+	}
+	if !errors.Is(srvErr, ErrWorkerDrainTimeout) {
+		t.Fatalf("ServeListeners error = %v, want ErrWorkerDrainTimeout", srvErr)
+	}
+	if errors.Is(srvErr, context.Canceled) {
+		t.Fatalf("drain timeout error must not wrap context.Canceled (CLI would swallow it): %v", srvErr)
+	}
+
+	var sawDrainTimeout, sawShutdown bool
+	for _, ev := range sink.snapshot() {
+		if ev.Proto == "gateway" && ev.Decision == egresscore.DecisionError && ev.Reason == "worker_drain_timeout" {
+			sawDrainTimeout = true
+		}
+		if ev.Proto == "gateway" && ev.Decision == egresscore.DecisionRevoke && ev.Reason == string(egresscore.ReasonGatewayShutdown) {
+			sawShutdown = true
+		}
+	}
+	if !sawDrainTimeout || !sawShutdown {
+		t.Fatalf("expected worker_drain_timeout and gateway_shutdown audits, got %+v", sink.snapshot())
+	}
+}
+
+func TestGatewayHTTP_BoundedListenerRecoveryAndCancelWhenSaturated(t *testing.T) {
+	entered := make(chan struct{}, 8)
+	release := make(chan struct{})
+	httpUp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/hold" {
+			entered <- struct{}{}
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		_, _ = w.Write([]byte("OK"))
+	}))
+	defer httpUp.Close()
+	httpUpURL, _ := url.Parse(httpUp.URL)
+
+	srv, err := New(Config{
+		GatewayAddress:      "127.0.0.1",
+		LeaseID:             "lease-http-limit-1",
+		DrainTimeoutSeconds: 2,
+		Policy: egresscore.PolicySpec{
+			Ref:          "http-limit",
+			Mode:         egresscore.ModeAllowlist,
+			AllowedHosts: []string{"allowed.example.com"},
+			AllowedPorts: []uint16{80, 443},
+			Limits:       egresscore.Limits{MaxConnectQPS: 100, MaxTunnelsPerSlot: 16},
+		},
+	}, Options{
+		Resolver: testResolver{answers: map[string][]net.IPAddr{
+			"allowed.example.com": {{IP: net.ParseIP("93.184.216.34")}},
+		}},
+		Dialer: redirectDialer{targetAddr: httpUpURL.Host},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	srv.maxHTTPConns = 2
+
+	udpPC, dnsTCP, rawHTTPLn, gwTLSLn := startTestGatewayListeners(t)
+	httpAccepted := make(chan struct{}, 16)
+	httpLn := &acceptNotifyListener{Listener: rawHTTPLn, accepted: httpAccepted}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srvDone := make(chan error, 1)
+	go func() { srvDone <- srv.ServeListeners(ctx, udpPC, dnsTCP, httpLn, gwTLSLn) }()
+
+	makeClient := func() *http.Client {
+		return &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	}
+
+	// Fill both HTTP listener slots with in-flight requests.
+	var holdWG sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		holdWG.Add(1)
+		go func() {
+			defer holdWG.Done()
+			req, _ := http.NewRequest(http.MethodGet, "http://"+httpLn.Addr().String()+"/hold", nil)
+			req.Host = "allowed.example.com"
+			resp, err := makeClient().Do(req)
+			if err == nil {
+				_, _ = io.Copy(io.Discard, resp.Body)
+				_ = resp.Body.Close()
+			}
+		}()
+		waitChan(t, entered, "held HTTP request")
+		waitChan(t, httpAccepted, "held HTTP Accept")
+	}
+
+	// A 3rd HTTP request MUST wait while maxHTTPConns=2 slots are occupied.
+	thirdRespCh := make(chan *http.Response, 1)
+	thirdErrCh := make(chan error, 1)
+	go func() {
+		req, _ := http.NewRequest(http.MethodGet, "http://"+httpLn.Addr().String()+"/fast", nil)
+		req.Host = "allowed.example.com"
+		resp, err := makeClient().Do(req)
+		if err != nil {
+			thirdErrCh <- err
+			return
+		}
+		thirdRespCh <- resp
+	}()
+	select {
+	case resp := <-thirdRespCh:
+		_ = resp.Body.Close()
+		t.Fatal("third concurrent HTTP request bypassed maxHTTPConns=2 LimitListener")
+	case err := <-thirdErrCh:
+		t.Fatalf("third HTTP request failed before slot release: %v", err)
+	case <-time.After(80 * time.Millisecond):
+	}
+
+	// Releasing the saturated slots unblocks the 3rd HTTP request cleanly.
+	close(release)
+	holdWG.Wait()
+	select {
+	case respOK := <-thirdRespCh:
+		body, _ := io.ReadAll(respOK.Body)
+		_ = respOK.Body.Close()
+		if respOK.StatusCode != http.StatusOK || string(body) != "OK" {
+			t.Fatalf("HTTP recovery got %d %q", respOK.StatusCode, string(body))
+		}
+	case err := <-thirdErrCh:
+		t.Fatalf("HTTP recovery request failed: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("third HTTP request did not recover after slot release")
+	}
+	waitChan(t, httpAccepted, "3rd HTTP Accept")
+
+	// Saturate both HTTP listener slots again and confirm server-side Accept on both
+	// BEFORE canceling ctx, proving LimitListener.Close wakes a truly saturated Accept.
+	raw1, err := net.DialTimeout("tcp", httpLn.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatalf("dial raw1: %v", err)
+	}
+	defer raw1.Close()
+	waitChan(t, httpAccepted, "raw1 HTTP Accept")
+
+	raw2, err := net.DialTimeout("tcp", httpLn.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatalf("dial raw2: %v", err)
+	}
+	defer raw2.Close()
+	waitChan(t, httpAccepted, "raw2 HTTP Accept")
+
+	cancel()
+	select {
+	case srvErr := <-srvDone:
+		if !errors.Is(srvErr, context.Canceled) {
+			t.Fatalf("ServeListeners returned unexpected error on saturated HTTP cancel: %v", srvErr)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ServeListeners hung on saturated HTTP LimitListener during cancel")
 	}
 }

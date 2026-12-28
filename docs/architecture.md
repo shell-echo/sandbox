@@ -12,12 +12,23 @@
    - Does **not** own caller business truth, desired state, end-user authentication, or aggregate caller ledgers.
    - Wire DTOs never reuse local `/instances` or Docker engine structs.
 2. **Product Surface (`productapi/`, `productweb/`, `product/`)**
-   - Implements the integrated workspace control plane (workspaces, sandboxes, sessions, grants, files, transfers, development, recordings).
+   - Defines and implements the multi-tenant workspace control plane against `product-contract/` (contract domains cover workspaces, sandboxes, sessions, grants, files, transfers, development, and recordings; `cmd/product_storage.go` refuses startup fail-closed if uncomposed capabilities such as `development` or `recording` are requested, and `files` requires V3 Guest Hub + object storage).
    - Persists state in PostgreSQL (`product/adapter/postgres`) and object payloads in S3-compatible storage (`product/adapter/blob/s3`).
    - Composes Provider and Gateway roles through clean adapter boundaries.
 3. **Local Management & Composable Surface (`server/`, `instance/`, `internal/composable/`, `driver/`)**
    - Exposes the standalone `/instances` HTTP API (Docker and in-memory fake drivers) and the declarative `/composable/*` capability surface (`sandbox serve`, real container slots backed by Docker, and UDS Web Gateway restricted to native Linux local Docker; non-Docker local drivers use the in-memory slot allocator).
-   - Remains completely decoupled from the locked Provider and Product wire contracts; Local Composable / UDS Web Gateway stays fail-closed in `application.mode = "production"`.
+   - Remains completely decoupled from the locked Provider and Product wire contracts; Local Composable / UDS Web Gateway stays fail-closed in `application.mode = "production"` (`cmd/composable.go` also rejects startup if leftover persisted local composable state or containers are detected).
+
+### Current Surface Wiring & Runtime Boundaries
+
+To avoid confusing interface contracts or standalone driver packages with end-to-end production assembly, the table below summarizes what is wired in each binary role today:
+
+| Surface / Role | Wired Runtime Driver(s) | Key Composition & Fail-Closed Boundaries |
+| :--- | :--- | :--- |
+| **`sandbox serve` (Local / Standalone)** | `driver/docker` (optional explicit OCI runtime override: `runsc`, `kata*`, `sysbox-runc`) or `driver/fake` | In `application.mode = "production"`, compliant `@sha256:`-pinned Docker `/instances` setups are permitted, while `fake` driver, `/composable/*`, UDS Web Gateway, Local Live, Solo Fleet, and leftover local composable state/containers are rejected fail-closed (`cmd/serve.go`, `cmd/composable.go`). |
+| **`sandbox provider serve`** | `provider/lifecycle/driver/docker` | Contract-locked `contract/` execution (`coding`, `browser`, `desktop`); requires `production` mode (`cmd/provider_serve.go`) and mTLS + signed JWS admission. |
+| **`sandbox product serve`** | Composes Provider, Gateway, PostgreSQL, and S3-compatible blob store | `product-contract/` is an interface spec, not a blanket availability claim (`cmd/product_storage.go`): `development` and `recording` fail closed as uncomposed; `files` requires V3 Guest Hub + object storage. Public HTTP/TLS listener applies an in-process connection cap (`256` default) shared across `/api/`, Web BFF, and `/livez` / `/readyz`, while `PrivateGuestServer` stays on a physically separate bounded mTLS listener. |
+| **`sandbox fleet serve` / `fleet peer`** | `driver/kubernetes` (`RuntimePod` + live `RuntimeClass` handler allowlist verification) and Solo local source | Optional Enterprise observability & break-glass operations (`ADR 0064` / `ADR 0065`). Note: `driver/kubernetes/` is wired into Enterprise Fleet / Peer roles today, not yet into generic `sandbox serve` / Provider / Product scheduling. |
 
 ![Sandbox System Architecture](assets/architecture.svg)
 
@@ -38,7 +49,7 @@ Capabilities compose around a shared Workspace using a lightweight `coding` base
 - **`desktop` (`profiles/desktop/`, `provider/desktop/`, `internal/desktopbroker/`)**
   - Isolated desktop sandbox with brokered session handoff and optional encrypted session recording.
 - **`vscode`, `jupyter`, and Custom Capabilities (`profiles/vscode/`, `profiles/jupyter/`, `internal/composable/`)**
-  - Disabled by default (`0` idle footprint) and attached on demand through the Local `sandbox serve` registry, served behind an origin-isolated Linux UDS Web Gateway with instant WebSocket/HTTP revocation ([Composable Capabilities Guide](composable-capabilities.md)).
+  - Disabled by default (`0` idle footprint) and attached on demand through the Local `sandbox serve` registry, served behind an origin-isolated Linux UDS Web Gateway with mid-session WebSocket/HTTP revocation ([Composable Capabilities Guide](composable-capabilities.md)).
 - **Optional `full` Composite Image (`profiles/full/`)**
   - Bundles Python 3, Node.js, Chromium, and Xvfb/Openbox (deliberately omitting heavy VS Code Server and Jupyter) while keeping non-root execution and custom seccomp for lightweight single-host deployment.
 
@@ -69,7 +80,7 @@ Capabilities compose around a shared Workspace using a lightweight `coding` base
 - **No Sensitive Leakage**: Stable APIs never expose backend container IDs, host paths, raw internal endpoints, daemon diagnostics, or secret material.
 - **Context Discipline**: Every external I/O operation (Docker, PostgreSQL, Valkey, S3, HTTP, gRPC/Unix sockets) honors `context.Context` cancellation and deadlines.
 - **Optional Capabilities**: Drivers implement focused optional interfaces instead of stubbing unsupported features.
-- **Production Composition Status**: In `product serve`, `provider serve`, and `gateway serve`, capabilities that are not fully wired for a given deployment profile fail closed with explicit `unavailable` / `503` responses until their full production dependency graph is configured.
+- **Production Composition Status**: Requested capabilities whose production dependency graph is not yet composed (for example `development`, `recording`, or `files` without V3 Guest Hub + object storage in `product serve`) are rejected fail-closed **at startup** (`cmd/product_storage.go`) rather than starting partially; once running, optional or degraded backing dependencies report explicit `unavailable` / `503` responses instead of failing open.
 
 ---
 

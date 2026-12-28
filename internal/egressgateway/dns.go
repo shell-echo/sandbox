@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync"
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -43,7 +44,7 @@ func (s *Server) serveDNSUDP(ctx context.Context, conn net.PacketConn) error {
 	}
 }
 
-func (s *Server) serveDNSTCP(ctx context.Context, ln net.Listener) error {
+func (s *Server) serveDNSTCP(ctx context.Context, ln net.Listener, childWG *sync.WaitGroup) error {
 	sem := make(chan struct{}, maxDNSTCPConns)
 	for {
 		conn, err := ln.Accept()
@@ -52,7 +53,9 @@ func (s *Server) serveDNSTCP(ctx context.Context, ln net.Listener) error {
 		}
 		select {
 		case sem <- struct{}{}:
+			childWG.Add(1)
 			go func(c net.Conn) {
+				defer childWG.Done()
 				defer func() { <-sem }()
 				s.handleDNSTCP(ctx, c)
 			}(conn)
@@ -64,6 +67,8 @@ func (s *Server) serveDNSTCP(ctx context.Context, ln net.Listener) error {
 
 func (s *Server) handleDNSTCP(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
+	stopCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopCancel()
 	deadline := time.Now().Add(dnsIOTimeout)
 	if parentDeadline, ok := ctx.Deadline(); ok && parentDeadline.Before(deadline) {
 		deadline = parentDeadline
