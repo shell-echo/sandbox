@@ -92,8 +92,9 @@ func (r *pendingTLSRegistry) TryAdmit(conn net.Conn) (admitted bool, shouldAudit
 	return true, false, false
 }
 
-// ReleasePending transfers close ownership of conn (after TunnelRegistry
-// registration succeeds) and frees its pending-handshake slot.
+// ReleasePending frees conn's pending-handshake slot once ClientHello
+// inspection concludes (either on early rejection or after TunnelRegistry
+// handoff), while leaving worker goroutine tracking to Done.
 func (r *pendingTLSRegistry) ReleasePending(conn net.Conn) {
 	r.mu.Lock()
 	_, existed := r.conns[conn]
@@ -729,6 +730,7 @@ func (s *Server) handleTLS(parent context.Context, client net.Conn, pending *pen
 	defer client.Close()
 
 	if !s.connLimit.Allow() {
+		pending.ReleasePending(client)
 		s.emitAudit(egresscore.AuditEvent{
 			Proto:    "tls",
 			Port:     TLSPort,
@@ -742,6 +744,7 @@ func (s *Server) handleTLS(parent context.Context, client net.Conn, pending *pen
 	clientHello, sni, err := peekClientHelloSNI(client)
 	_ = client.SetReadDeadline(time.Time{})
 	if err != nil || sni == "" {
+		pending.ReleasePending(client)
 		s.emitAudit(egresscore.AuditEvent{
 			Proto:    "tls",
 			Port:     TLSPort,
@@ -753,6 +756,7 @@ func (s *Server) handleTLS(parent context.Context, client net.Conn, pending *pen
 
 	host, normErr := egresscore.NormalizeHost(sni)
 	if normErr != nil || !s.policy.AllowsHostPort(host, TLSPort) {
+		pending.ReleasePending(client)
 		s.emitAudit(egresscore.AuditEvent{
 			Proto:    "tls",
 			Host:     host,
@@ -801,6 +805,7 @@ func (s *Server) handleTLS(parent context.Context, client net.Conn, pending *pen
 
 	tunID, regErr := s.tunnels.Register(s.target, limits.MaxTunnelsPerSlot, teardown)
 	if regErr != nil {
+		pending.ReleasePending(client)
 		decision := egresscore.DecisionQuotaExceeded
 		reason := "tunnel_concurrency_limit"
 		if errors.Is(regErr, egresscore.ErrRevoked) {

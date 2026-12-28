@@ -59,6 +59,11 @@ jobs:
       - run: go mod download
       - run: go test -race -shuffle=on -count=1 ./...
       - run: go vet ./...
+      - name: Verify nofleet build and architecture boundaries
+        run: |
+          go vet -tags nofleet ./...
+          go test -tags nofleet -count=1 ./internal/archguard ./cmd/...
+          go build -tags nofleet -o /dev/null .
       - name: Verify security posture
         run: go run ./cmd/verify-posture -root .
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -192,4 +197,4 @@ jobs:
       - name: Run Docker integration test
         env:
           SANDBOX_DOCKER_INTEGRATION: "1"
-        run: go test -tags=integration -count=1 ./cmd ./driver/docker ./provider/lifecycle/driver/docker
+        run: go test -tags=integration -count=1 ./cmd ./cmd/sandbox-egress-gateway ./driver/docker ./provider/lifecycle/driver/docker

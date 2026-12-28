@@ -183,7 +183,7 @@ func sanitizeEgressReason(v string) string {
 		"invalid_http_request", "invalid_request", "invalid_path", "invalid_query",
 		"method_denied", "path_denied", "upgrade_denied", "expect_denied",
 		"redirect_denied", "redirect_blocked", "dns_qps_limit", "connect_qps_limit",
-		"qps_exceeded", "concurrency_exceeded", "tunnel_concurrency_limit",
+		"qps_exceeded", "concurrency_exceeded", "tunnel_concurrency_limit", "pending_tls_limit",
 		"byte_quota_exceeded", "request_limit_exceeded", "response_limit_exceeded",
 		"secret_unavailable", "upstream_denied", "upstream_timeout", "idle_timeout",
 		"client_canceled", "stream_error", "upstream_error",

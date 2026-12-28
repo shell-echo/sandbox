@@ -73,17 +73,104 @@ Evidence levels are strictly separated so unit tests are never conflated with re
 - **L3 (Multi-Process `e2e/` Module)**: Separate Go module ([`e2e/go.mod`](../e2e/go.mod), see [`e2e/README.md`](../e2e/README.md); **not** run by root `go test ./...`) driving real external processes (Valkey, PostgreSQL, Provider, Gateway, Browser).
 - **L4 (Target Production Cluster / Host)**: Live multi-node Kubernetes CNI, node-level gVisor/Kata runtime, and host firewall / packet-path verification (must be validated in the operator's target environment).
 
-| Threat Area | Control & Assertion | Level | Reproducible Command | Remaining Limitation |
-| :--- | :--- | :---: | :--- | :--- |
-| **E-01 · DNS Rebinding & Private IP / IMDS Egress** | Single DNS resolution + `ValidateResolvedIPs` normalizes IPv4 via `To4()` and blocks private/loopback/link-local/IMDS/multicast/non-public ranges before dialing IP literal (`ValidateResolvedAddr` also rejects IPv4-mapped IPv6 directly) | **L1** | `go test -race -v -count=1 ./internal/egresscore -run '^TestDialContextSingleResolutionAndBlockedIPRanges$'`<br>`go test -race -v -count=1 ./internal/egressrelay -run '^TestRelayEndToEndHeadersSecretsRedirectsAndDNSBlocking$'` | Does not replace host-level `iptables`/`nftables` packet-path checks on Docker bridge (L4) |
-| **E-04 / E-06 · TLS Slowloris, Pending Cap, Shutdown Drain & Byte/QPS Quotas** | Bounded pre-handshake pending TLS (`32`), immediate shutdown close of pending sockets, bounded HTTP listener (`64`), DNS/connect QPS & tunnel byte caps | **L1** | `go test -race -v -count=1 ./internal/egressgateway -run '^TestGateway(DNS_PublicWebDeniedHostsAndQPS\|HTTP_TLS_SNI_ByteQuota_AndGracefulDrain\|TLS_ByteQuotaAuditSanitizationAndMetrics\|TLS_PendingLimitRateLimitedAuditRecoveryAndImmediateShutdown\|TLS_DeterministicDialCancelRaceAndHTTPDrainAudit\|Shutdown_WorkerDrainTimeoutSurfacesErrorAndAudit\|HTTP_BoundedListenerRecoveryAndCancelWhenSaturated)$'` | Pending/HTTP defaults are bounded engineering baselines, not cluster-scale load-tested limits |
-| **E-05 · Egress Credential Rotation & Revocation Drain** | Credential/witness drift or lease revocation latches and drains active tunnels fail-closed | **L1** | `go test -race -v -count=1 ./internal/egress -run '^Test(CredentialGuard\|PostgresOwnGuard\|WitnessRoleGuard)'`<br>`go test -race -v -count=1 ./internal/egresscore -run '^Test(QPSLimiterAndTunnelRegistryRevocation\|DynamicPolicyControllerPhaseTighteningDrainsViolatingTunnels)$'` | L1 in-process guard/controller tests only; cross-process egress credential-rotation & live tunnel-drain L3 verification is not yet automated (`durable-revocation-e2e` covers Browser Gateway revocation, not egress credential rotation) |
-| **T-01 / T-03 / T-04 · Cross-Tenant Isolation, Five-Tuple Fencing & Snapshot Integrity** | Identical workspace IDs across tenants map to distinct physical paths; cross-tenant/stale mutations & tampered snapshots fail closed | **L1** | `go test -race -v -count=1 ./internal/composable -run '^Test(MultiTenantSameWorkspaceIDIsolationAndNoGenerationOracle\|TenantOwnershipAndFiveTupleFencingPreventCrossTenantOrStaleMutation\|PlatformNegativeSecurityAcceptanceMatrix\|WorkspaceSnapshotsRollbackCloneTenantIsolationAndTamperDetection)$'` | Local Composable is dev-only (fail-closed in prod); real Docker volume/mount enforcement needs L2/L4 |
-| **T-02 / S-05 · Provider & Product Auth Order, Replay Guard & Public Listener Cap** | mTLS/JWS & Product Ed25519 auth before body parsing; mutation JTI replay blocked; Product public listener enforces bounded concurrency (plaintext & TLS 1.3) | **L1** | `go test -race -v -count=1 ./provider/admission -run '^TestProtectedOperationGate'`<br>`go test -race -v -count=1 ./productapi/tokenidentity -run '^TestProductionIdentity'`<br>`go test -race -v -count=1 ./productapi/v1 -run '^TestHandler(AuthenticatesBeforeBodyAuthority\|RejectsDuplicateSecurityHeaders\|AcceptsStrictBrowserSessionAuthorityRequest)$'`<br>`go test -race -v -count=1 ./productapi/process -run '^Test(PublicListenerCapacityRecoveryAndCancel\|PublicListenerGracefulShutdownWhileOccupied\|PrivateGuestServerCapacityClosesExcessAndReopensAfterClose)$'` | `/livez` and `/readyz` share the public Product listener cap; production ingress should still enforce edge rate limits |
-| **G-01..G-09 / T-05 · Browser CDP Fencing, Mid-Session Revocation & Edge TLS** | Old upstream closes before higher activation dials; every CDP action re-checks authority; active streams drop on revocation or authority loss | **L1 / L3** | **L1**: `go test -race -v -count=1 ./gateway -run '^TestGateway(Revocation\|DownstreamFence\|AuthenticatedCapacity\|PreRevokedGrantStopsBeforeResolution)'`<br>`go test -race -v -count=1 ./gateway/cdpfence -run '^Test(OpenRejectsDuplicateActiveClaimWithoutSecondDial\|SendAuthorizesEveryCompleteBufferedAction\|HigherActivationDoesNotDialUntilOldUpstreamCloses\|AuthorizeCDPFrameFailClosed\|BrowserV2Network)'`<br>`go test -race -v -count=1 ./gateway/edge -run '^TestNewTLSServer'`<br>**L3 (full run, requires locked checkout + external deps)**: `cd e2e && go run ./cmd/durable-revocation-e2e` (also `downstream-fencing-v2-e2e`, `shared-capacity-e2e`, `browser-e2e`; add `-check` for lock/input preflight only) | Full L3 suites run via manual workflows and require external Docker/Valkey/PostgreSQL + clean locked checkout (`e2e/internal/lock`) |
-| **L-01..L-10 · Fail-Closed Production Gates, Shutdown Ordering & Verifiable Erasure** | Production mode rejects fake runtime, Local Composable, and uncomposed Product capabilities; crash-idempotent verifiable erasure receipts | **L1 / L2 / L3** | **L1**: `go test -race -v -count=1 ./cmd -run '^Test(NewComposableRuntimeFailClosedGuards\|ValidateServeConfigurationProductionBoundaries\|ValidateProductProductionCapabilitiesFailsClosedWhenUncomposed\|ProductionBrowserShutdownRevokesBeforeExactAllocationCleanup)$'`<br>`go test -race -v -count=1 ./internal/erasure -run '^Test(VerifiableErasureLifecycleRetryAndOrphanGuard\|ErasureCrashIdempotentPendingReceiptImmutableKMSAndTruncatedLedger)$'`<br>**L2**: `SANDBOX_DOCKER_INTEGRATION=1 go test -tags=integration -v -count=1 ./cmd ./driver/docker ./provider/lifecycle/driver/docker`<br>**L3 (full run, requires locked checkout + PostgreSQL)**: `cd e2e && go run ./cmd/postgres-controlled-restore-e2e` (add `-check` for lock/input preflight only) | Docker daemon crash/restart recovery and 100+ concurrent cluster fault injection remain L4 |
-| **K-05..K-09 · Kubernetes `RuntimeClass` Handler Allowlist, Pod Security & Static Posture** | Verifies `gvisor`/`kata-clh` handler allowlist, `preconditions.uid` atomic replacement, PVC ownership, plus Kyverno/Tetragon/NetworkPolicy YAML posture | **L1** | `go test -race -v -count=1 ./driver/kubernetes -run '^Test(BatchCK8sHandlerAllowlistAnchorMonotonicityAndQuantityGrammar\|KubernetesPodSchedulingSecurityContextAndLiveRouting\|KubernetesUIDPreconditionedDeleteRestartPolicyAndTerminalReplacement\|KubernetesAnchorEnforcementPruningAndProductionTLS)$'`<br>`go run ./cmd/verify-posture -root .` | Static YAML & fake-client validation only; live CNI `NetworkPolicy`, Kyverno admission, and node microVM runtime execution require an L4 cluster |
-| **E-02 / K-01..K-04 · Live Docker Bridge Egress Bypass & Real Cluster Network Isolation** | Verify workload container cannot bypass Egress Gateway to host ports, Docker API, cloud IMDS, or peer tenant pods/networks | **L4** | Operator environment validation (`docker inspect`, in-container `ip route` / connectivity probes, live Kubernetes CNI & Kyverno tests) | **Not verified by unit tests**; must be verified on target Linux host / cluster before multi-tenant hostile production use |
+| Threat Area | Control & Assertion | Level | Commands | Remaining Limitation |
+| :--- | :--- | :---: | :---: | :--- |
+| **E-01 · DNS Rebinding & Private IP / IMDS Egress** | Single DNS resolution + `ValidateResolvedIPs` normalizes IPv4 via `To4()` and blocks private/loopback/link-local/IMDS/multicast/non-public ranges before dialing IP literal (`ValidateResolvedAddr` also rejects IPv4-mapped IPv6 directly) | **L1** | [E-01](#verify-e01) | Does not replace host-level `iptables`/`nftables` packet-path checks on Docker bridge (L4) |
+| **E-04 / E-06 · TLS Slowloris, Pending Cap, Shutdown Drain & Real Gateway Process** | Bounded pre-handshake pending TLS (`32`), immediate shutdown close of pending sockets, bounded HTTP listener (`64`), DNS/connect QPS, tunnel byte caps, and real unprivileged `sandbox-egress-gateway` binary/container enforcement (`:53`/`:80`/`:443`, `healthcheck`, `SIGTERM` drain & stderr JSON audit flush) | **L1 / L2** | [E-04 / E-06](#verify-e04-e06) | Pending/HTTP defaults are bounded engineering baselines, not cluster-scale load-tested limits; L2 container test validates policy denials, pending saturation/recovery, and `SIGTERM` drain without an external internet/L4 bridge bypass check |
+| **E-05 · Egress Credential Rotation & Revocation Drain** | Credential/witness drift or lease revocation latches and drains active tunnels fail-closed | **L1** | [E-05](#verify-e05) | L1 in-process guard/controller tests only; cross-process egress credential-rotation & live tunnel-drain L3 verification is not yet automated (`durable-revocation-e2e` covers Browser Gateway revocation, not egress credential rotation) |
+| **T-01 / T-03 / T-04 · Cross-Tenant Isolation, Five-Tuple Fencing & Snapshot Integrity** | Identical workspace IDs across tenants map to distinct physical paths; cross-tenant/stale mutations & tampered snapshots fail closed | **L1** | [T-01 / T-03 / T-04](#verify-t01-t04) | Local Composable is dev-only (fail-closed in prod); real Docker volume/mount enforcement needs L2/L4 |
+| **T-02 / S-05 · Provider & Product Auth Order, Replay Guard & Public Listener Cap** | mTLS/JWS & Product Ed25519 auth before body parsing; mutation JTI replay blocked; Product public listener enforces bounded concurrency (plaintext & TLS 1.3) | **L1** | [T-02 / S-05](#verify-t02-s05) | `/livez` and `/readyz` share the public Product listener cap; production ingress should still enforce edge rate limits |
+| **G-01..G-09 / T-05 · Browser CDP Fencing, Mid-Session Revocation & Edge TLS** | Old upstream closes before higher activation dials; every CDP action re-checks authority; active streams drop on revocation or authority loss | **L1 / L3** | [G-01..G-09 / T-05](#verify-g01-g09) | Full L3 suites run via manual workflows and require external Docker/Valkey/PostgreSQL + clean locked checkout (`e2e/internal/lock`) |
+| **L-01..L-10 · Fail-Closed Production Gates, Shutdown Ordering & Verifiable Erasure** | Production mode rejects fake runtime, Local Composable, and uncomposed Product capabilities; crash-idempotent verifiable erasure receipts | **L1 / L2 / L3** | [L-01..L-10](#verify-l01-l10) | Docker daemon crash/restart recovery and 100+ concurrent cluster fault injection remain L4 |
+| **K-05..K-09 · Kubernetes `RuntimeClass` Handler Allowlist, Pod Security & Static Posture** | Verifies `gvisor`/`kata-clh` handler allowlist, `preconditions.uid` atomic replacement, PVC ownership, plus Kyverno/Tetragon/NetworkPolicy YAML posture | **L1** | [K-05..K-09](#verify-k05-k09) | Static YAML & fake-client validation only; live CNI `NetworkPolicy`, Kyverno admission, and node microVM runtime execution require an L4 cluster |
+| **E-02 / K-01..K-04 · Live Docker Bridge Egress Bypass & Real Cluster Network Isolation** | Verify workload container cannot bypass Egress Gateway to host ports, Docker API, cloud IMDS, or peer tenant pods/networks | **L4** | Operator environment checks | **Not verified by unit tests**; must be verified on target Linux host / cluster before multi-tenant hostile production use |
+
+### Copy-Safe Verification Commands
+
+All commands below use plain unescaped regex syntax in fenced blocks so they copy identically from both rendered pages and raw Markdown files:
+
+<a id="verify-e01"></a>
+#### E-01 · DNS Rebinding & Private IP / IMDS Egress
+
+```bash
+go test -race -v -count=1 ./internal/egresscore -run '^TestDialContextSingleResolutionAndBlockedIPRanges$'
+go test -race -v -count=1 ./internal/egressrelay -run '^TestRelayEndToEndHeadersSecretsRedirectsAndDNSBlocking$'
+```
+
+<a id="verify-e04-e06"></a>
+#### E-04 / E-06 · TLS Slowloris, Pending Cap, Shutdown Drain & Gateway Process
+
+```bash
+# L1: In-process gateway concurrency, pending TLS saturation, drain budget & telemetry classification
+go test -race -v -count=1 ./internal/egressgateway -run '^TestGateway'
+go test -race -v -count=1 ./internal/telemetry -run '^TestEgressMetricsRecorderLowCardinalityAndExposition$'
+go test -race -v -count=1 ./cmd/sandbox-egress-gateway
+
+# L2: Real compiled sandbox-egress-gateway in unprivileged scratch container (:53/:80/:443, healthcheck, Slowloris 32-conn cap, SIGTERM drain & JSON audit flush)
+SANDBOX_DOCKER_INTEGRATION=1 go test -tags=integration -v -count=1 ./cmd/sandbox-egress-gateway
+```
+
+<a id="verify-e05"></a>
+#### E-05 · Egress Credential Rotation & Revocation Drain
+
+```bash
+go test -race -v -count=1 ./internal/egress -run '^Test(CredentialGuard|PostgresOwnGuard|WitnessRoleGuard)'
+go test -race -v -count=1 ./internal/egresscore -run '^Test(QPSLimiterAndTunnelRegistryRevocation|DynamicPolicyControllerPhaseTighteningDrainsViolatingTunnels)$'
+```
+
+<a id="verify-t01-t04"></a>
+#### T-01 / T-03 / T-04 · Cross-Tenant Isolation & Snapshot Integrity
+
+```bash
+go test -race -v -count=1 ./internal/composable -run '^Test(MultiTenantSameWorkspaceIDIsolationAndNoGenerationOracle|TenantOwnershipAndFiveTupleFencingPreventCrossTenantOrStaleMutation|PlatformNegativeSecurityAcceptanceMatrix|WorkspaceSnapshotsRollbackCloneTenantIsolationAndTamperDetection)$'
+```
+
+<a id="verify-t02-s05"></a>
+#### T-02 / S-05 · Provider & Product Auth, Replay Guard & Public Listener Cap
+
+```bash
+go test -race -v -count=1 ./provider/admission -run '^TestProtectedOperationGate'
+go test -race -v -count=1 ./productapi/tokenidentity -run '^TestProductionIdentity'
+go test -race -v -count=1 ./productapi/v1 -run '^TestHandler(AuthenticatesBeforeBodyAuthority|RejectsDuplicateSecurityHeaders|AcceptsStrictBrowserSessionAuthorityRequest)$'
+go test -race -v -count=1 ./productapi/process -run '^Test(PublicListenerCapacityRecoveryAndCancel|PublicListenerGracefulShutdownWhileOccupied|PrivateGuestServerCapacityClosesExcessAndReopensAfterClose)$'
+```
+
+<a id="verify-g01-g09"></a>
+#### G-01..G-09 / T-05 · Browser CDP Fencing, Revocation & Edge TLS
+
+```bash
+# L1
+go test -race -v -count=1 ./gateway -run '^TestGateway(Revocation|DownstreamFence|AuthenticatedCapacity|PreRevokedGrantStopsBeforeResolution)'
+go test -race -v -count=1 ./gateway/cdpfence -run '^Test(OpenRejectsDuplicateActiveClaimWithoutSecondDial|SendAuthorizesEveryCompleteBufferedAction|HigherActivationDoesNotDialUntilOldUpstreamCloses|AuthorizeCDPFrameFailClosed|BrowserV2Network)'
+go test -race -v -count=1 ./gateway/edge -run '^TestNewTLSServer'
+
+# L3 (full run requires locked checkout + external Valkey/PostgreSQL/Docker; add -check for lock/input preflight only)
+(cd e2e && go run ./cmd/durable-revocation-e2e)
+# Related L3 suites: downstream-fencing-v2-e2e, shared-capacity-e2e, browser-e2e
+```
+
+<a id="verify-l01-l10"></a>
+#### L-01..L-10 · Fail-Closed Production Gates, Shutdown & Erasure
+
+```bash
+# L1
+go test -race -v -count=1 ./cmd -run '^Test(NewComposableRuntimeFailClosedGuards|ValidateServeConfigurationProductionBoundaries|ValidateProductProductionCapabilitiesFailsClosedWhenUncomposed|ProductionBrowserShutdownRevokesBeforeExactAllocationCleanup)$'
+go test -race -v -count=1 ./internal/erasure -run '^Test(VerifiableErasureLifecycleRetryAndOrphanGuard|ErasureCrashIdempotentPendingReceiptImmutableKMSAndTruncatedLedger)$'
+
+# L2 (Docker integration)
+SANDBOX_DOCKER_INTEGRATION=1 go test -tags=integration -v -count=1 ./cmd ./cmd/sandbox-egress-gateway ./driver/docker ./provider/lifecycle/driver/docker
+
+# L3 (full run requires locked checkout + PostgreSQL; add -check for lock/input preflight only)
+(cd e2e && go run ./cmd/postgres-controlled-restore-e2e)
+```
+
+<a id="verify-k05-k09"></a>
+#### K-05..K-09 · Kubernetes `RuntimeClass`, Pod Security & Static Posture
+
+```bash
+go test -race -v -count=1 ./driver/kubernetes -run '^Test(BatchCK8sHandlerAllowlistAnchorMonotonicityAndQuantityGrammar|KubernetesPodSchedulingSecurityContextAndLiveRouting|KubernetesUIDPreconditionedDeleteRestartPolicyAndTerminalReplacement|KubernetesAnchorEnforcementPruningAndProductionTLS)$'
+go run ./cmd/verify-posture -root .
+```
 
 > **Tip against false-green `go test -run`**: Always confirm the test output lists concrete `--- PASS:` test cases (never `[no tests to run]`) and does not rely on skipped integration tests.
 

@@ -27,6 +27,8 @@ func TestEgressMetricsRecorderLowCardinalityAndExposition(t *testing.T) {
 	rec.Record(egresscore.MetricEvent{Kind: egresscore.MetricDenial, Mode: egresscore.ModeAllowlist, Reason: "policy_denied", Value: 1})
 	rec.Record(egresscore.MetricEvent{Kind: egresscore.MetricDNSQuery, Decision: egresscore.DecisionDeny, Reason: "policy_denied", Value: 1})
 	rec.Record(egresscore.MetricEvent{Kind: egresscore.MetricQuotaExhaustion, Scope: "tunnel", Reason: "byte_quota_exceeded", Value: 1})
+	rec.Record(egresscore.MetricEvent{Kind: egresscore.MetricQuotaExhaustion, Scope: "slot", Reason: "pending_tls_limit", Value: 2})
+	rec.Record(egresscore.MetricEvent{Kind: egresscore.MetricQuotaExhaustion, Scope: "slot", Reason: "untrusted-secret-reason", Value: 1})
 	rec.Record(egresscore.MetricEvent{Kind: egresscore.MetricCleanupFailure, Resource: "network", Value: 1})
 
 	// High-cardinality / untrusted label values MUST collapse to "other".
@@ -52,6 +54,8 @@ func TestEgressMetricsRecorderLowCardinalityAndExposition(t *testing.T) {
 		`sandbox_egress_denials_total{mode="other",reason="other"} 1`,
 		`sandbox_egress_dns_queries_total{decision="deny",reason="policy_denied"} 1`,
 		`sandbox_egress_quota_exhaustions_total{scope="tunnel",kind="byte_quota_exceeded"} 1`,
+		`sandbox_egress_quota_exhaustions_total{scope="slot",kind="pending_tls_limit"} 2`,
+		`sandbox_egress_quota_exhaustions_total{scope="slot",kind="other"} 1`,
 		`sandbox_egress_cleanup_failures_total{resource="network"} 1`,
 	} {
 		if !strings.Contains(out, want) {

@@ -1200,3 +1200,111 @@ func TestGatewayHTTP_BoundedListenerRecoveryAndCancelWhenSaturated(t *testing.T)
 		t.Fatal("ServeListeners hung on saturated HTTP LimitListener during cancel")
 	}
 }
+
+type hookAuditSink struct {
+	onEmit func(egresscore.AuditEvent)
+}
+
+func (h hookAuditSink) Emit(_ context.Context, ev egresscore.AuditEvent) error {
+	if h.onEmit != nil {
+		h.onEmit(ev)
+	}
+	return nil
+}
+
+func TestGatewayTLS_ReleasesPendingSlotBeforeEmittingAudit(t *testing.T) {
+	var released atomic.Int64
+	auditSawRelease := make(chan bool, 4)
+	auditDenied := make(chan egresscore.AuditEvent, 4)
+
+	sink := hookAuditSink{
+		onEmit: func(ev egresscore.AuditEvent) {
+			switch ev.Reason {
+			case "missing_or_invalid_sni":
+				auditSawRelease <- (released.Load() >= 1)
+			case "policy_denied":
+				auditDenied <- ev
+			case "pending_tls_limit":
+				auditDenied <- ev
+			}
+		},
+	}
+
+	srv, err := New(Config{
+		GatewayAddress: "127.0.0.1",
+		LeaseID:        "lease-release-order",
+		Policy: egresscore.PolicySpec{
+			Ref:          "allowlist-release-order",
+			Mode:         egresscore.ModeAllowlist,
+			AllowedHosts: []string{"allowed.example.test"},
+			AllowedPorts: []uint16{443},
+			Limits: egresscore.Limits{
+				MaxConnectQPS: 100,
+			},
+		},
+	}, Options{
+		Audit: sink,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	srv.maxPendingTLS = 1
+	admittedCh := make(chan struct{}, 4)
+	srv.onTLSAdmit = func() { admittedCh <- struct{}{} }
+	srv.onPendingRelease = func() { released.Add(1) }
+
+	udpPC, dnsTCP, httpLn, gwTLSLn := startTestGatewayListeners(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srvDone := make(chan error, 1)
+	go func() { srvDone <- srv.ServeListeners(ctx, udpPC, dnsTCP, httpLn, gwTLSLn) }()
+
+	// Occupy the single pending TLS slot, close it, and verify ReleasePending
+	// strictly happened-before missing_or_invalid_sni reached AuditSink.Emit.
+	slow, err := net.DialTimeout("tcp", gwTLSLn.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatalf("dial slow: %v", err)
+	}
+	waitChan(t, admittedCh, "slow TLS admit")
+	_ = slow.Close()
+
+	select {
+	case alreadyReleased := <-auditSawRelease:
+		if !alreadyReleased {
+			t.Fatal("missing_or_invalid_sni audit was emitted before pending TLS slot release completed")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for missing_or_invalid_sni audit")
+	}
+
+	// Immediately send a single TLS ClientHello on the 1-slot gateway; because
+	// slot release happened-before the audit event, it must be admitted and reach
+	// policy_denied rather than pending_tls_limit.
+	tlsConn, err := tls.DialWithDialer(&net.Dialer{Timeout: time.Second}, "tcp", gwTLSLn.Addr().String(), &tls.Config{
+		ServerName:         "blocked.example.test",
+		InsecureSkipVerify: true,
+	})
+	if err == nil {
+		_ = tlsConn.Close()
+		t.Fatal("expected blocked.example.test TLS handshake to fail")
+	}
+
+	select {
+	case ev := <-auditDenied:
+		if ev.Reason != "policy_denied" || ev.Host != "blocked.example.test" {
+			t.Fatalf("expected policy_denied after slot release audit barrier, got %+v", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for policy_denied audit")
+	}
+
+	cancel()
+	select {
+	case srvErr := <-srvDone:
+		if !errors.Is(srvErr, context.Canceled) {
+			t.Fatalf("ServeListeners returned unexpected error: %v", srvErr)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ServeListeners did not exit promptly")
+	}
+}

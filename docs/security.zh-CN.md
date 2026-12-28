@@ -73,17 +73,104 @@
 - **L3（独立多进程 `e2e/` 模块）**：独立 Go 模块（[`e2e/go.mod`](../e2e/go.mod)，详见 [`e2e/README.zh-CN.md`](../e2e/README.zh-CN.md)；**不被**根目录 `go test ./...` 自动覆盖），拉起真实 Valkey、PostgreSQL、Provider、Gateway 与 Browser 进程协同验证。
 - **L4（目标生产主机 / 多节点集群）**：真实宿主机网络路由/抓包验证与多节点 Kubernetes CNI / 节点级 gVisor/Kata / 准入控制器验证，必须在目标部署环境完成验收。
 
-| 风险域 | 防护机制与断言 | 级别 | 可复现命令 | 剩余边界与限制 |
-| :--- | :--- | :---: | :--- | :--- |
-| **E-01 · DNS Rebinding 与私网/元数据出网** | 单次解析后 `ValidateResolvedIPs` 通过 `To4()` 规范化 IPv4 表示并阻断私网/回环/链路本地/IMDS/组播/非公网地址后直连校验后 IP（`ValidateResolvedAddr` 亦直接拒绝 IPv4 映射 IPv6） | **L1** | `go test -race -v -count=1 ./internal/egresscore -run '^TestDialContextSingleResolutionAndBlockedIPRanges$'`<br>`go test -race -v -count=1 ./internal/egressrelay -run '^TestRelayEndToEndHeadersSecretsRedirectsAndDNSBlocking$'` | 不能替代真实宿主机 Docker Bridge 路由与 `iptables`/`nftables` 抓包验证（L4） |
-| **E-04 / E-06 · TLS 慢连接、Pending 上限、停机排空与配额** | 握手前 pending TLS 有界上限（`32`）、停机即时关闭未完成握手连接、HTTP 监听有界上限（`64`）、QPS 与隧道字节配额 | **L1** | `go test -race -v -count=1 ./internal/egressgateway -run '^TestGateway(DNS_PublicWebDeniedHostsAndQPS\|HTTP_TLS_SNI_ByteQuota_AndGracefulDrain\|TLS_ByteQuotaAuditSanitizationAndMetrics\|TLS_PendingLimitRateLimitedAuditRecoveryAndImmediateShutdown\|TLS_DeterministicDialCancelRaceAndHTTPDrainAudit\|Shutdown_WorkerDrainTimeoutSurfacesErrorAndAudit\|HTTP_BoundedListenerRecoveryAndCancelWhenSaturated)$'` | 默认上限为保守工程初值，尚未经过集群级大规模流量压测 |
-| **E-05 · 出站凭据轮换与吊销排空** | 检测到凭据/见证漂移或租约吊销后锁存并 fail-closed 排空活跃隧道 | **L1** | `go test -race -v -count=1 ./internal/egress -run '^Test(CredentialGuard\|PostgresOwnGuard\|WitnessRoleGuard)'`<br>`go test -race -v -count=1 ./internal/egresscore -run '^Test(QPSLimiterAndTunnelRegistryRevocation\|DynamicPolicyControllerPhaseTighteningDrainsViolatingTunnels)$'` | 当前仅覆盖 L1 进程内守卫与策略控制器测试；跨进程出站凭据轮换与真实隧道排空的 L3 自动化尚未纳入（`durable-revocation-e2e` 仅覆盖 Browser Gateway 持久化吊销，而非出站凭据轮换） |
-| **T-01 / T-03 / T-04 · 跨租户隔离、五元组围栏与快照完整性** | 跨租户同名 Workspace 映射不同物理目录；跨租户/过期代际变更与篡改快照均被拒绝 | **L1** | `go test -race -v -count=1 ./internal/composable -run '^Test(MultiTenantSameWorkspaceIDIsolationAndNoGenerationOracle\|TenantOwnershipAndFiveTupleFencingPreventCrossTenantOrStaleMutation\|PlatformNegativeSecurityAcceptanceMatrix\|WorkspaceSnapshotsRollbackCloneTenantIsolationAndTamperDetection)$'` | Local Composable 仅限本地开发（生产 fail-closed）；真实宿主机挂载隔离需 L2/L4 验证 |
-| **T-02 / S-05 · Provider/Product 鉴权顺序、重放拦截与公共监听限流** | 解析 Body 前完成 mTLS/JWS 与 Ed25519 鉴权、阻断变更 JTI 重放；Product 公共监听在明文与 TLS 1.3 下均强制并发上限 | **L1** | `go test -race -v -count=1 ./provider/admission -run '^TestProtectedOperationGate'`<br>`go test -race -v -count=1 ./productapi/tokenidentity -run '^TestProductionIdentity'`<br>`go test -race -v -count=1 ./productapi/v1 -run '^TestHandler(AuthenticatesBeforeBodyAuthority\|RejectsDuplicateSecurityHeaders\|AcceptsStrictBrowserSessionAuthorityRequest)$'`<br>`go test -race -v -count=1 ./productapi/process -run '^Test(PublicListenerCapacityRecoveryAndCancel\|PublicListenerGracefulShutdownWhileOccupied\|PrivateGuestServerCapacityClosesExcessAndReopensAfterClose)$'` | `/livez` 与 `/readyz` 与业务流量共享公共监听配额；生产部署仍应配合 Ingress/LB 限流 |
-| **G-01..G-09 / T-05 · Browser CDP 围栏、会话期吊销与边缘 TLS** | 旧上游关闭前禁止新激活建连；每条 CDP 动作复验授权；吊销传播到达或权威新鲜度检查失败后断开双端流 | **L1 / L3** | **L1**：`go test -race -v -count=1 ./gateway -run '^TestGateway(Revocation\|DownstreamFence\|AuthenticatedCapacity\|PreRevokedGrantStopsBeforeResolution)'`<br>`go test -race -v -count=1 ./gateway/cdpfence -run '^Test(OpenRejectsDuplicateActiveClaimWithoutSecondDial\|SendAuthorizesEveryCompleteBufferedAction\|HigherActivationDoesNotDialUntilOldUpstreamCloses\|AuthorizeCDPFrameFailClosed\|BrowserV2Network)'`<br>`go test -race -v -count=1 ./gateway/edge -run '^TestNewTLSServer'`<br>**L3（完整多进程运行，需锁定基线 checkout 与外部依赖）**：`cd e2e && go run ./cmd/durable-revocation-e2e`（另含 `downstream-fencing-v2-e2e`、`shared-capacity-e2e`、`browser-e2e`；加 `-check` 仅执行锁与输入预检） | 完整 L3 套件需手动触发工作流，依赖外部 Docker/Valkey/PostgreSQL 及符合 `e2e/internal/lock` 规则的锁定 checkout |
-| **L-01..L-10 · 生产 Fail-Closed 门禁、停机顺序与物理擦除** | 生产模式拒绝 fake 驱动、Local Composable 与未装配 Product 能力；崩溃幂等物理擦除回执与防孤儿守卫 | **L1 / L2 / L3** | **L1**：`go test -race -v -count=1 ./cmd -run '^Test(NewComposableRuntimeFailClosedGuards\|ValidateServeConfigurationProductionBoundaries\|ValidateProductProductionCapabilitiesFailsClosedWhenUncomposed\|ProductionBrowserShutdownRevokesBeforeExactAllocationCleanup)$'`<br>`go test -race -v -count=1 ./internal/erasure -run '^Test(VerifiableErasureLifecycleRetryAndOrphanGuard\|ErasureCrashIdempotentPendingReceiptImmutableKMSAndTruncatedLedger)$'`<br>**L2**：`SANDBOX_DOCKER_INTEGRATION=1 go test -tags=integration -v -count=1 ./cmd ./driver/docker ./provider/lifecycle/driver/docker`<br>**L3（完整多进程运行，需锁定基线 checkout 与 PostgreSQL）**：`cd e2e && go run ./cmd/postgres-controlled-restore-e2e`（加 `-check` 仅执行锁与输入预检） | Docker 守护进程异常重启与 100+ 并发集群故障注入仍属 L4 |
-| **K-05..K-09 · K8s `RuntimeClass` Handler 白名单、Pod 安全与静态姿态** | 校验 `gvisor`/`kata-clh` handler 白名单、`preconditions.uid` 原子替换、PVC 归属及 Kyverno/Tetragon/NetworkPolicy YAML 结构 | **L1** | `go test -race -v -count=1 ./driver/kubernetes -run '^Test(BatchCK8sHandlerAllowlistAnchorMonotonicityAndQuantityGrammar\|KubernetesPodSchedulingSecurityContextAndLiveRouting\|KubernetesUIDPreconditionedDeleteRestartPolicyAndTerminalReplacement\|KubernetesAnchorEnforcementPruningAndProductionTLS)$'`<br>`go run ./cmd/verify-posture -root .` | 仅覆盖静态 YAML 与模拟客户端校验；真实 CNI NetworkPolicy、Kyverno 拦截与节点 microVM 执行需在 L4 集群验证 |
-| **E-02 / K-01..K-04 · 真实 Docker Bridge 绕过与集群网络隔离** | 验证工作负载容器无法绕过 Egress Gateway 直连宿主机端口、Docker API、云元数据或其他租户网络 | **L4** | 在目标隔离测试主机/集群执行 `docker inspect`、容器内 `ip route` 与连通性探测、以及在线 CNI / Kyverno 测试 | **单元测试无法替代**；用于多租户敌对负载前必须在目标环境中动态验证 |
+| 风险域 | 防护机制与断言 | 级别 | 复现命令 | 剩余边界与限制 |
+| :--- | :--- | :---: | :---: | :--- |
+| **E-01 · DNS Rebinding 与私网/元数据出网** | 单次解析后 `ValidateResolvedIPs` 通过 `To4()` 规范化 IPv4 表示并阻断私网/回环/链路本地/IMDS/组播/非公网地址后直连校验后 IP（`ValidateResolvedAddr` 亦直接拒绝 IPv4 映射 IPv6） | **L1** | [E-01](#verify-e01) | 不能替代真实宿主机 Docker Bridge 路由与 `iptables`/`nftables` 抓包验证（L4） |
+| **E-04 / E-06 · TLS 慢连接、Pending 上限、停机排空与真实网关进程** | 握手前 pending TLS 有界上限（`32`）、停机即时关闭未完成握手连接、HTTP 监听有界上限（`64`）、DNS/连接 QPS、隧道字节配额，以及真实无特权 `sandbox-egress-gateway` 二进制/容器实测（`:53`/`:80`/`:443`、`healthcheck`、`SIGTERM` 排空与 stderr JSON 审计刷盘） | **L1 / L2** | [E-04 / E-06](#verify-e04-e06) | 默认上限为保守工程初值，尚未经过集群级大规模流量压测；L2 容器实测验证策略拒绝、pending 饱和恢复与 `SIGTERM` 排空，不等同于真实宿主机桥接绕过验证（L4） |
+| **E-05 · 出站凭据轮换与吊销排空** | 检测到凭据/见证漂移或租约吊销后锁存并 fail-closed 排空活跃隧道 | **L1** | [E-05](#verify-e05) | 当前仅覆盖 L1 进程内守卫与策略控制器测试；跨进程出站凭据轮换与真实隧道排空的 L3 自动化尚未纳入（`durable-revocation-e2e` 仅覆盖 Browser Gateway 持久化吊销，而非出站凭据轮换） |
+| **T-01 / T-03 / T-04 · 跨租户隔离、五元组围栏与快照完整性** | 跨租户同名 Workspace 映射不同物理目录；跨租户/过期代际变更与篡改快照均被拒绝 | **L1** | [T-01 / T-03 / T-04](#verify-t01-t04) | Local Composable 仅限本地开发（生产 fail-closed）；真实宿主机挂载隔离需 L2/L4 验证 |
+| **T-02 / S-05 · Provider/Product 鉴权顺序、重放拦截与公共监听限流** | 解析 Body 前完成 mTLS/JWS 与 Ed25519 鉴权、阻断变更 JTI 重放；Product 公共监听在明文与 TLS 1.3 下均强制并发上限 | **L1** | [T-02 / S-05](#verify-t02-s05) | `/livez` 与 `/readyz` 与业务流量共享公共监听配额；生产部署仍应配合 Ingress/LB 限流 |
+| **G-01..G-09 / T-05 · Browser CDP 围栏、会话期吊销与边缘 TLS** | 旧上游关闭前禁止新激活建连；每条 CDP 动作复验授权；吊销传播到达或权威新鲜度检查失败后断开双端流 | **L1 / L3** | [G-01..G-09 / T-05](#verify-g01-g09) | 完整 L3 套件需手动触发工作流，依赖外部 Docker/Valkey/PostgreSQL 及符合 `e2e/internal/lock` 规则的锁定 checkout |
+| **L-01..L-10 · 生产 Fail-Closed 门禁、停机顺序与物理擦除** | 生产模式拒绝 fake 驱动、Local Composable 与未装配 Product 能力；崩溃幂等物理擦除回执与防孤儿守卫 | **L1 / L2 / L3** | [L-01..L-10](#verify-l01-l10) | Docker 守护进程异常重启与 100+ 并发集群故障注入仍属 L4 |
+| **K-05..K-09 · K8s `RuntimeClass` Handler 白名单、Pod 安全与静态姿态** | 校验 `gvisor`/`kata-clh` handler 白名单、`preconditions.uid` 原子替换、PVC 归属及 Kyverno/Tetragon/NetworkPolicy YAML 结构 | **L1** | [K-05..K-09](#verify-k05-k09) | 仅覆盖静态 YAML 与模拟客户端校验；真实 CNI NetworkPolicy、Kyverno 拦截与节点 microVM 执行需在 L4 集群验证 |
+| **E-02 / K-01..K-04 · 真实 Docker Bridge 绕过与集群网络隔离** | 验证工作负载容器无法绕过 Egress Gateway 直连宿主机端口、Docker API、云元数据或其他租户网络 | **L4** | 目标环境实测验收 | **单元测试无法替代**；用于多租户敌对负载前必须在目标环境中动态验证 |
+
+### 可直接复制的验证命令
+
+以下所有命令均放在表格外的代码块中，使用原生未转义正则语法，无论在渲染网页还是直接阅读原始 Markdown 文件均可一键复制执行：
+
+<a id="verify-e01"></a>
+#### E-01 · DNS Rebinding 与私网/元数据出网
+
+```bash
+go test -race -v -count=1 ./internal/egresscore -run '^TestDialContextSingleResolutionAndBlockedIPRanges$'
+go test -race -v -count=1 ./internal/egressrelay -run '^TestRelayEndToEndHeadersSecretsRedirectsAndDNSBlocking$'
+```
+
+<a id="verify-e04-e06"></a>
+#### E-04 / E-06 · TLS 慢连接、Pending 上限、停机排空与真实网关进程
+
+```bash
+# L1：进程内网关并发、pending TLS 饱和恢复、排空预算与低基数指标归类
+go test -race -v -count=1 ./internal/egressgateway -run '^TestGateway'
+go test -race -v -count=1 ./internal/telemetry -run '^TestEgressMetricsRecorderLowCardinalityAndExposition$'
+go test -race -v -count=1 ./cmd/sandbox-egress-gateway
+
+# L2：真实编译的 sandbox-egress-gateway 无特权 scratch 容器实测（:53/:80/:443、healthcheck、32 连接 Slowloris 上限与恢复、SIGTERM 排空与 stderr JSON 审计刷盘）
+SANDBOX_DOCKER_INTEGRATION=1 go test -tags=integration -v -count=1 ./cmd/sandbox-egress-gateway
+```
+
+<a id="verify-e05"></a>
+#### E-05 · 出站凭据轮换与吊销排空
+
+```bash
+go test -race -v -count=1 ./internal/egress -run '^Test(CredentialGuard|PostgresOwnGuard|WitnessRoleGuard)'
+go test -race -v -count=1 ./internal/egresscore -run '^Test(QPSLimiterAndTunnelRegistryRevocation|DynamicPolicyControllerPhaseTighteningDrainsViolatingTunnels)$'
+```
+
+<a id="verify-t01-t04"></a>
+#### T-01 / T-03 / T-04 · 跨租户隔离与快照完整性
+
+```bash
+go test -race -v -count=1 ./internal/composable -run '^Test(MultiTenantSameWorkspaceIDIsolationAndNoGenerationOracle|TenantOwnershipAndFiveTupleFencingPreventCrossTenantOrStaleMutation|PlatformNegativeSecurityAcceptanceMatrix|WorkspaceSnapshotsRollbackCloneTenantIsolationAndTamperDetection)$'
+```
+
+<a id="verify-t02-s05"></a>
+#### T-02 / S-05 · Provider/Product 鉴权、重放拦截与公共监听限流
+
+```bash
+go test -race -v -count=1 ./provider/admission -run '^TestProtectedOperationGate'
+go test -race -v -count=1 ./productapi/tokenidentity -run '^TestProductionIdentity'
+go test -race -v -count=1 ./productapi/v1 -run '^TestHandler(AuthenticatesBeforeBodyAuthority|RejectsDuplicateSecurityHeaders|AcceptsStrictBrowserSessionAuthorityRequest)$'
+go test -race -v -count=1 ./productapi/process -run '^Test(PublicListenerCapacityRecoveryAndCancel|PublicListenerGracefulShutdownWhileOccupied|PrivateGuestServerCapacityClosesExcessAndReopensAfterClose)$'
+```
+
+<a id="verify-g01-g09"></a>
+#### G-01..G-09 / T-05 · Browser CDP 围栏、会话期吊销与边缘 TLS
+
+```bash
+# L1
+go test -race -v -count=1 ./gateway -run '^TestGateway(Revocation|DownstreamFence|AuthenticatedCapacity|PreRevokedGrantStopsBeforeResolution)'
+go test -race -v -count=1 ./gateway/cdpfence -run '^Test(OpenRejectsDuplicateActiveClaimWithoutSecondDial|SendAuthorizesEveryCompleteBufferedAction|HigherActivationDoesNotDialUntilOldUpstreamCloses|AuthorizeCDPFrameFailClosed|BrowserV2Network)'
+go test -race -v -count=1 ./gateway/edge -run '^TestNewTLSServer'
+
+# L3（完整多进程运行需锁定基线 checkout 与外部 Valkey/PostgreSQL/Docker；加 -check 仅执行锁与输入预检）
+(cd e2e && go run ./cmd/durable-revocation-e2e)
+# 其余 L3 套件：downstream-fencing-v2-e2e、shared-capacity-e2e、browser-e2e
+```
+
+<a id="verify-l01-l10"></a>
+#### L-01..L-10 · 生产 Fail-Closed 门禁、停机顺序与物理擦除
+
+```bash
+# L1
+go test -race -v -count=1 ./cmd -run '^Test(NewComposableRuntimeFailClosedGuards|ValidateServeConfigurationProductionBoundaries|ValidateProductProductionCapabilitiesFailsClosedWhenUncomposed|ProductionBrowserShutdownRevokesBeforeExactAllocationCleanup)$'
+go test -race -v -count=1 ./internal/erasure -run '^Test(VerifiableErasureLifecycleRetryAndOrphanGuard|ErasureCrashIdempotentPendingReceiptImmutableKMSAndTruncatedLedger)$'
+
+# L2（单机 Docker 集成）
+SANDBOX_DOCKER_INTEGRATION=1 go test -tags=integration -v -count=1 ./cmd ./cmd/sandbox-egress-gateway ./driver/docker ./provider/lifecycle/driver/docker
+
+# L3（完整多进程运行需锁定基线 checkout 与 PostgreSQL；加 -check 仅执行锁与输入预检）
+(cd e2e && go run ./cmd/postgres-controlled-restore-e2e)
+```
+
+<a id="verify-k05-k09"></a>
+#### K-05..K-09 · K8s `RuntimeClass`、Pod 安全与静态姿态
+
+```bash
+go test -race -v -count=1 ./driver/kubernetes -run '^Test(BatchCK8sHandlerAllowlistAnchorMonotonicityAndQuantityGrammar|KubernetesPodSchedulingSecurityContextAndLiveRouting|KubernetesUIDPreconditionedDeleteRestartPolicyAndTerminalReplacement|KubernetesAnchorEnforcementPruningAndProductionTLS)$'
+go run ./cmd/verify-posture -root .
+```
 
 > **防误绿提示**：运行任何 `go test -run` 命令时，请确认输出中包含真实的 `--- PASS:` 用例（而非 `[no tests to run]`），且关键集成测试未被 `SKIP`。
 
