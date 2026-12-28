@@ -14,9 +14,9 @@ go build -tags nofleet -o sandbox .
 
 使用 `-tags nofleet` 编译的二进制在 `fleet.enabled = false`（默认）时正常运行；若显式配置 `fleet.enabled = true`，启动时直接 fail-closed 拒绝。
 
-![Sandbox Fleet Console — 可选只读脱敏 Solo 实拍](assets/demos/fleet-console-live.png)
+![Sandbox Fleet Console — 可选只读脱敏 Solo 实拍](assets/demos/fleet-console-live.zh-CN.png)
 
-*实拍自 `./examples/fleet-console/run-solo-fleet-demo.sh`：顶部投影新鲜度/完整度状态条、全局 KPI 概览、多维筛选脱敏工作区列表（进程级随机密钥 HMAC `ws_*` / `tenant-*` 别名）与右侧脱敏能力槽位详情抽屉（零 CDN、零租户内容、零生命周期写接口）。*
+*实拍自 `./examples/fleet-console/run-solo-fleet-demo.sh`：采用 `shadcn/ui` `sidebar-08` 侧栏内嵌布局，支持中英文即时切换与跟随系统 / 浅色 / 深色三态主题、快捷筛选、全局 KPI 概览、脱敏 `ws_*` / `tenant-*` 工作区列表与右侧槽位详情抽屉（零 CDN、零浏览器本地存储、零租户内容、零生命周期写接口）。*
 
 ---
 
@@ -175,11 +175,11 @@ credentials_file = "/absolute/path/to/fleet-admins.json"
 
 ![Fleet Console — 实时 RFB 3.8 画面观看与带 Fencing 人工接管](assets/demos/fleet-live-takeover.png)
 
-*同源会话绑定 WebSocket 实时推流真实 Docker `DISPLAY=:99` 桌面（`RFB 3.8 connected 1280x720`），升级为 `mode: control (fence #1)` 后直接在 `<canvas>` 内点击容器中的 `Approve Agent Step (+1)` 按钮完成人工接管。*
+*同源会话绑定 WebSocket 实时推流真实 Docker `DISPLAY=:99` 桌面（`1280×720`），切换至接管控制模式（`Control Active`）后可直接在 `<canvas>` 内向容器发送键鼠操作。*
 
 ![Fleet Console — 单槽位按需关键帧预览](assets/demos/fleet-frame-preview.png)
 
-*经审计的单槽位按需 `1280x720` PNG 关键帧抓取（`desktop_display`，零后台缩略图墙）。*
+*经审计的单槽位按需 `1280×720` PNG 屏幕快照抓取（`desktop_display`，零后台缩略图墙）。*
 
 ![Fleet Console — 显式授权 Seekable VP8 WebM 录屏回放](assets/demos/fleet-webm-playback.png)
 

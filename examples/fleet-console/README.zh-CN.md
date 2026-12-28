@@ -7,7 +7,7 @@
 1. **纯净 Sandbox Core 模式（默认）**：`fleet.enabled = false`（或使用 `go build -tags nofleet .` 编译裁剪）——零控制台监听器、零路由、零投影状态、零后台协程，且无需任何 Fleet 配置。
 2. **Solo 模式按需开启只读 Fleet Console**：使用独立的 `fleet_admin` 凭据在回环地址（`http://127.0.0.1:8088/login`）观测多个可组合工作区的脱敏基础设施元数据。
 
-![Sandbox Fleet Console — 可选只读脱敏 Solo 演示实拍](../../docs/assets/demos/fleet-console-live.png)
+![Sandbox Fleet Console — 可选只读脱敏 Solo 演示实拍](../../docs/assets/demos/fleet-console-live.zh-CN.png)
 
 ---
 
@@ -29,7 +29,7 @@ FLEET_ENABLE_ALL=1 ./examples/fleet-console/run-solo-fleet-demo.sh
 > [!NOTE]
 > 一键脚本默认使用零 Docker 的 `runtime.driver = "fake"` 驱动，可直接完整体验 **只读脱敏元数据** 与 **`FLEET_ENABLE_OPS=1`（带代际 Fencing 应急操作 + 审计账本）**。真实的 **按需帧预览**、**实时 Terminal/RFB 画面与接管** 以及 **可拖动 WebM 录屏回放** 需要在 Docker 运行时下同时启用 `[composable.live]` 与 `[composable.recording]`（在 `fake` 驱动下控制台会如实显示这些能力为不可用）。
 
-随后在浏览器打开 `http://127.0.0.1:8088/login`，输入脚本打印的专用 `fleet_admin` 令牌即可登录（切勿将令牌放入 URL）。
+随后在浏览器打开 `http://127.0.0.1:8088/login`，输入脚本打印的专用 `fleet_admin` 令牌即可登录（切勿将令牌放入 URL）。界面支持中英文实时切换、跟随系统 / 浅色 / 深色三态主题与 `sidebar-08` 可折叠侧栏（`Ctrl/Cmd+B`）。
 
 ---
 

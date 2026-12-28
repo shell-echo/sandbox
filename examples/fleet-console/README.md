@@ -29,7 +29,7 @@ FLEET_ENABLE_ALL=1 ./examples/fleet-console/run-solo-fleet-demo.sh
 > [!NOTE]
 > The quick-run script uses `runtime.driver = "fake"` (zero Docker required), which directly exercises **Read-Only Metadata** and **`FLEET_ENABLE_OPS=1` (Fenced Ops + Audit Ledger)**. Real **On-Demand Frame Preview**, **Live Terminal/RFB View & Takeover**, and **Seekable WebM Recording/Playback** require a Docker runtime with `[composable.live]` and `[composable.recording]` enabled (otherwise Fleet Console honestly reports those capabilities as unavailable).
 
-Then open `http://127.0.0.1:8088/login` and paste the dedicated `fleet_admin` token printed by the script (never pass the token in a URL).
+Then open `http://127.0.0.1:8088/login` and paste the dedicated `fleet_admin` token printed by the script (never pass the token in a URL). The UI supports live English/Chinese switching, System/Light/Dark themes, and collapsible `sidebar-08` navigation (`Ctrl/Cmd+B`).
 
 ---
 

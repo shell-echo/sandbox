@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="light" data-theme-mode="system">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,17 +8,31 @@
 </head>
 <body>
   <div class="page-actions">
-    <button id="theme-toggle-btn" type="button" class="btn btn-outline btn-icon" aria-label="Toggle color theme" title="Toggle light/dark theme">
-      <svg class="icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <button id="lang-toggle-btn" type="button" class="btn btn-outline btn-action" aria-label="Switch language" title="Switch language (中文 / English)">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10"></circle>
+        <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path>
+        <path d="M2 12h20"></path>
+      </svg>
+      <span id="lang-label">中文</span>
+    </button>
+    <button id="theme-toggle-btn" type="button" class="btn btn-outline btn-action" aria-label="Switch theme mode" title="Theme: System / Light / Dark">
+      <svg class="icon icon-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect width="20" height="14" x="2" y="3" rx="2"></rect>
+        <line x1="8" x2="16" y1="21" y2="21"></line>
+        <line x1="12" x2="12" y1="17" y2="21"></line>
+      </svg>
+      <svg class="icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="12" cy="12" r="4"></circle>
         <path d="M12 2v2"></path><path d="M12 20v2"></path>
         <path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path>
         <path d="M2 12h2"></path><path d="M20 12h2"></path>
         <path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>
       </svg>
-      <svg class="icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <svg class="icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
       </svg>
+      <span id="theme-label">System</span>
     </button>
   </div>
 
@@ -35,33 +49,33 @@
           </span>
           <span class="badge badge-secondary">
             <span class="status-dot"></span>
-            Sanitized Operational Plane
+            <span data-i18n="badge">Secure Operations Console</span>
           </span>
         </div>
-        <h1>Sandbox Fleet Console</h1>
-        <p class="subtitle">Authenticate with your dedicated Fleet administrator token to start a short-lived, server-revocable browser session.</p>
+        <h1 data-i18n="title">Sandbox Fleet Console</h1>
+        <p id="login-subtitle" class="subtitle" data-i18n="subtitle">Enter your administrator token to sign in. Your session stays short-lived and can be revoked anytime.</p>
       </div>
 
       <div class="card-content">
         <noscript>
           <div class="alert alert-destructive" role="alert">
-            JavaScript is required to exchange credentials via POST /auth/session without placing tokens in URLs.
+            JavaScript is required to sign in securely without placing credentials in URLs.
           </div>
         </noscript>
 
         <form id="fleet-login-form" class="form" autocomplete="off">
           <div class="field" id="token-field">
-            <label for="admin-token">Fleet Admin Token</label>
-            <input id="admin-token" class="input" type="password" autocomplete="off" spellcheck="false" required placeholder="Paste dedicated fleet_admin token">
+            <label for="admin-token" data-i18n="tokenLabel">Admin Access Token</label>
+            <input id="admin-token" class="input" type="password" autocomplete="off" spellcheck="false" required placeholder="Paste your administrator token">
           </div>
-          <button class="btn btn-primary btn-full" id="submit-btn" type="submit" disabled>Sign in to Fleet Console</button>
-          <button class="btn btn-outline btn-full" id="mtls-btn" type="button" hidden>Sign in with Client Certificate (mTLS)</button>
+          <button class="btn btn-primary btn-full" id="submit-btn" type="submit" disabled data-i18n="submitBtn">Sign In</button>
+          <button class="btn btn-outline btn-full" id="mtls-btn" type="button" hidden data-i18n="mtlsBtn">Sign In with Client Certificate</button>
           <div id="login-error" class="alert alert-destructive" role="alert" hidden></div>
         </form>
       </div>
 
       <div class="card-footer">
-        <p class="hint">Exchanged via <code>POST /auth/session</code> into an <code>HttpOnly; SameSite=Strict</code> cookie. Tokens are never stored in URLs or browser storage.</p>
+        <p id="login-hint" class="hint" data-i18n="hint">Your token is verified server-side for a secure browser session and is never placed in URLs or local storage.</p>
       </div>
     </section>
   </main>

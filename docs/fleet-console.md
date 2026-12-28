@@ -16,7 +16,7 @@ If a `-tags nofleet` binary is started with `fleet.enabled = false` (default), i
 
 ![Sandbox Fleet Console — Optional Read-Only Sanitized Solo View](assets/demos/fleet-console-live.png)
 
-*Live capture from `./examples/fleet-console/run-solo-fleet-demo.sh`: projection freshness/completeness banner, KPI cards, multi-filter workspace table with process-scoped HMAC `ws_*` / `tenant-*` aliases, and sanitized capability-slot detail drawer (zero CDN requests, zero tenant content, zero lifecycle write controls).*
+*Live capture from `./examples/fleet-console/run-solo-fleet-demo.sh`: `shadcn/ui` `sidebar-08` inset navigation with collapsible filters, live English/Chinese switching, System/Light/Dark theme toggle, KPI cards, privacy-safe `ws_*` / `tenant-*` workspace table, and sanitized slot detail drawer (zero CDN requests, zero browser storage, zero tenant content, zero lifecycle write controls).*
 
 ---
 
@@ -175,11 +175,11 @@ Run `./examples/fleet-console/run-docker-fleet-live-demo.sh` against a real `san
 
 ![Fleet Console — Live RFB 3.8 Observation & Fenced Human Takeover](assets/demos/fleet-live-takeover.png)
 
-*Live RFB 3.8 `<canvas>` streaming a real Docker `DISPLAY=:99` desktop over a same-origin session-bound WebSocket, upgraded to `mode: control (fence #1)` with an interactive operator click (`Approve Agent Step (+1)`) executed inside the container.*
+*Live RFB 3.8 `<canvas>` streaming a real Docker `DISPLAY=:99` desktop over a same-origin session-bound WebSocket, upgraded to `Control Active` for direct mouse/keyboard takeover inside the container.*
 
 ![Fleet Console — On-Demand Single-Slot Frame Preview](assets/demos/fleet-frame-preview.png)
 
-*Audited on-demand `1280x720` PNG keyframe capture (`desktop_display`, zero background thumbnail walls).*
+*Audited on-demand `1280×720` PNG screenshot capture (`desktop_display`, zero background thumbnail walls).*
 
 ![Fleet Console — Grant-Gated Seekable VP8 WebM Playback](assets/demos/fleet-webm-playback.png)
 

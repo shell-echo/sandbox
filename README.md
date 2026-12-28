@@ -199,7 +199,7 @@ Additional operational daemons (PKI/certificate controller, workload credential 
   <img src="docs/assets/demos/fleet-console-live.png" alt="Optional Read-Only Sanitized Sandbox Fleet Console" width="96%" />
 </p>
 
-Disabled by default (`fleet.enabled = true` to enable). Run `./examples/fleet-console/run-solo-fleet-demo.sh` to preview this zero-CDN, session-authenticated console locally, or build pure Core without Fleet via `go build -tags nofleet .` (see [Fleet Console Guide](docs/fleet-console.md)).
+Disabled by default (`fleet.enabled = true` to enable). Run `./examples/fleet-console/run-solo-fleet-demo.sh` to preview this zero-CDN, `shadcn/ui` `sidebar-08` console locally (with live English/Chinese switching and System/Light/Dark themes), or build pure Core without Fleet via `go build -tags nofleet .` (see [Fleet Console Guide](docs/fleet-console.md)).
 
 ---
 
