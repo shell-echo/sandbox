@@ -65,8 +65,8 @@ go build -tags nofleet -o sandbox-core .
 ## 目录文件
 
 - [`config.example.toml`](config.example.toml) — Solo 开发最小示例配置，演示 `[server.api_auth]` 与 `[fleet.auth]` 凭据域分离。
-- [`enterprise.example.toml`](enterprise.example.toml) — Enterprise 生产态独立进程 `sandbox fleet serve` 示例配置（HTTPS + OIDC JWKS + Kubernetes `k8ssource` + 哈希链审计账本 + 低基数 Prometheus `/metrics`）。
+- [`enterprise.example.toml`](enterprise.example.toml) — Enterprise 生产态独立进程 `sandbox fleet serve` 示例配置（HTTPS + OIDC JWKS + Kubernetes `k8ssource` + ADR 0065 多集群 `kubernetes_clusters`、搭配 `sandbox fleet peer` 的 Hub-Spoke mTLS `peers`、Ed25519 委托与高可用 Redis/Valkey `session_store` 模板）。
 - [`run-solo-fleet-demo.sh`](run-solo-fleet-demo.sh) — 零 Docker（`fake` 驱动）Solo 演示脚本，用于快速体验只读脱敏元数据与应急操作。
 - [`run-docker-fleet-live-demo.sh`](run-docker-fleet-live-demo.sh) — 真实 Docker 一键演示脚本，完整演示按需帧预览、实时 RFB 3.8 画面观看、人工接管与可拖动 WebM 录屏回放。
 
-完整安全边界与 API 规范请参阅 [Fleet Console 指南](../../docs/fleet-console.zh-CN.md)、[ADR 0059](../../docs/adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md)、[ADR 0060](../../docs/adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md) 与 [ADR 0064](../../docs/adr/0064-enterprise-production-fleet-console.md)。
+完整安全边界与 API 规范请参阅 [Fleet Console 指南](../../docs/fleet-console.zh-CN.md)、[ADR 0059](../../docs/adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md)、[ADR 0060](../../docs/adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md)、[ADR 0064](../../docs/adr/0064-enterprise-production-fleet-console.md) 与 [ADR 0065](../../docs/adr/0065-distributed-fleet-federation-and-ha-sessions.md)。

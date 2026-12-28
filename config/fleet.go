@@ -60,6 +60,8 @@ const (
 	maxFleetLiveTicketTTL       = 60
 	minFleetLiveLeaseTTL        = 5
 	maxFleetLiveLeaseTTL        = 120
+	maxFleetK8sClusters         = 32
+	maxFleetFederationPeers     = 32
 )
 
 // FleetMode selects the deployment boundary of the optional Fleet Console.
@@ -132,10 +134,82 @@ type FleetMetricsConfig struct {
 	AllowedHosts []string `toml:"allowed_hosts" mapstructure:"allowed_hosts"`
 }
 
+// FleetKubernetesClusterConfig configures one named Kubernetes cluster source
+// inside a multi-cluster Enterprise Fleet Console deployment (ADR 0065).
+type FleetKubernetesClusterConfig struct {
+	ID                   string `toml:"id" mapstructure:"id"`
+	ClusterAlias         string `toml:"cluster_alias" mapstructure:"cluster_alias"`
+	InCluster            bool   `toml:"in_cluster" mapstructure:"in_cluster"`
+	APIBaseURL           string `toml:"api_base_url" mapstructure:"api_base_url"`
+	BearerTokenFile      string `toml:"bearer_token_file" mapstructure:"bearer_token_file"`
+	CACertFile           string `toml:"ca_cert_file" mapstructure:"ca_cert_file"`
+	Namespace            string `toml:"namespace" mapstructure:"namespace"`
+	ControllerID         string `toml:"controller_id" mapstructure:"controller_id"`
+	HardenedRuntimeClass string `toml:"hardened_runtime_class" mapstructure:"hardened_runtime_class"`
+	MicroVMRuntimeClass  string `toml:"microvm_runtime_class" mapstructure:"microvm_runtime_class"`
+}
+
+// FleetFederationPeerConfig configures one hardened HTTPS/mTLS remote cluster
+// or node peer participating in Fleet Federation (ADR 0065).
+type FleetFederationPeerConfig struct {
+	ID                 string `toml:"id" mapstructure:"id"`
+	ClusterAlias       string `toml:"cluster_alias" mapstructure:"cluster_alias"`
+	Endpoint           string `toml:"endpoint" mapstructure:"endpoint"`
+	CAFile             string `toml:"ca_file" mapstructure:"ca_file"`
+	ClientCertFile     string `toml:"client_cert_file" mapstructure:"client_cert_file"`
+	ClientKeyFile      string `toml:"client_key_file" mapstructure:"client_key_file"`
+	BearerTokenFile    string `toml:"bearer_token_file" mapstructure:"bearer_token_file"`
+	EnableOps          bool   `toml:"enable_ops" mapstructure:"enable_ops"`
+	EnableFramePreview bool   `toml:"enable_frame_preview" mapstructure:"enable_frame_preview"`
+	EnableLive         bool   `toml:"enable_live" mapstructure:"enable_live"`
+	EnablePlayback     bool   `toml:"enable_playback" mapstructure:"enable_playback"`
+}
+
+// FleetSessionStoreMode selects the Fleet browser session persistence backend.
+type FleetSessionStoreMode string
+
+const (
+	FleetSessionStoreDefault FleetSessionStoreMode = ""
+	FleetSessionStoreMemory  FleetSessionStoreMode = "memory"
+	FleetSessionStoreRedis   FleetSessionStoreMode = "redis"
+)
+
+// FleetSessionStoreConfig configures single-replica memory or multi-replica
+// Redis/Valkey HA browser session persistence (ADR 0065).
+type FleetSessionStoreConfig struct {
+	Mode                FleetSessionStoreMode `toml:"mode" mapstructure:"mode"`
+	RedisAddress        string                `toml:"redis_address" mapstructure:"redis_address"`
+	RedisUsername       string                `toml:"redis_username" mapstructure:"redis_username"`
+	RedisPasswordFile   string                `toml:"redis_password_file" mapstructure:"redis_password_file"`
+	RedisDB             int                   `toml:"redis_db" mapstructure:"redis_db"`
+	RedisKeyPrefix      string                `toml:"redis_key_prefix" mapstructure:"redis_key_prefix"`
+	RedisTLSRequired    bool                  `toml:"redis_tls_required" mapstructure:"redis_tls_required"`
+	RedisCAFile         string                `toml:"redis_ca_file" mapstructure:"redis_ca_file"`
+	RedisClientCertFile string                `toml:"redis_client_cert_file" mapstructure:"redis_client_cert_file"`
+	RedisClientKeyFile  string                `toml:"redis_client_key_file" mapstructure:"redis_client_key_file"`
+}
+
+func (s FleetSessionStoreConfig) hasRedisFields() bool {
+	return strings.TrimSpace(s.RedisAddress) != "" ||
+		strings.TrimSpace(s.RedisUsername) != "" ||
+		strings.TrimSpace(s.RedisPasswordFile) != "" ||
+		s.RedisDB != 0 ||
+		strings.TrimSpace(s.RedisKeyPrefix) != "" ||
+		strings.TrimSpace(s.RedisCAFile) != "" ||
+		strings.TrimSpace(s.RedisClientCertFile) != "" ||
+		strings.TrimSpace(s.RedisClientKeyFile) != ""
+}
+
+func (s FleetSessionStoreConfig) hasNonDefaultConfig() bool {
+	return (s.Mode != FleetSessionStoreDefault && s.Mode != FleetSessionStoreMemory) || s.hasRedisFields() || !s.RedisTLSRequired
+}
+
 // FleetEnterpriseSourceConfig selects independent read-only Enterprise
-// inventory sources (never Local Composable Manager, ADR 0064).
+// inventory sources (never Local Composable Manager, ADR 0064 / ADR 0065).
 type FleetEnterpriseSourceConfig struct {
-	KubernetesEnabled bool `toml:"kubernetes_enabled" mapstructure:"kubernetes_enabled"`
+	KubernetesEnabled  bool                           `toml:"kubernetes_enabled" mapstructure:"kubernetes_enabled"`
+	KubernetesClusters []FleetKubernetesClusterConfig `toml:"kubernetes_clusters" mapstructure:"kubernetes_clusters"`
+	Peers              []FleetFederationPeerConfig    `toml:"peers" mapstructure:"peers"`
 }
 
 // FleetOpsCapabilityConfig enables generation-fenced emergency infrastructure
@@ -191,7 +265,14 @@ type FleetConfig struct {
 	BreakGlass            FleetBreakGlassConfig       `toml:"breakglass" mapstructure:"breakglass"`
 	Metrics               FleetMetricsConfig          `toml:"metrics" mapstructure:"metrics"`
 	EnterpriseSource      FleetEnterpriseSourceConfig `toml:"enterprise_source" mapstructure:"enterprise_source"`
+	SessionStore          FleetSessionStoreConfig     `toml:"session_store" mapstructure:"session_store"`
 	Capabilities          FleetCapabilitiesConfig     `toml:"capabilities" mapstructure:"capabilities"`
+	HAReplicaMode         bool                        `toml:"ha_replica_mode" mapstructure:"ha_replica_mode"`
+	ReplicaID             string                      `toml:"replica_id" mapstructure:"replica_id"`
+	RedactionKeyFile      string                      `toml:"redaction_key_file" mapstructure:"redaction_key_file"`
+	DelegationIssuer      string                      `toml:"delegation_issuer" mapstructure:"delegation_issuer"`
+	DelegationKeyFile     string                      `toml:"delegation_key_file" mapstructure:"delegation_key_file"`
+	PolicyRevision        uint64                      `toml:"policy_revision" mapstructure:"policy_revision"`
 	AuditMaxEntries       int                         `toml:"audit_max_entries" mapstructure:"audit_max_entries"`
 	AuditLogFile          string                      `toml:"audit_log_file" mapstructure:"audit_log_file"`
 	SessionTTLSeconds     int                         `toml:"session_ttl_seconds" mapstructure:"session_ttl_seconds"`
@@ -230,6 +311,9 @@ func defaultFleetConfig() FleetConfig {
 			AllowedHosts: []string{},
 		},
 		EnterpriseSource: FleetEnterpriseSourceConfig{},
+		SessionStore: FleetSessionStoreConfig{
+			RedisTLSRequired: true,
+		},
 		Capabilities: FleetCapabilitiesConfig{
 			Live: FleetLiveCapabilityConfig{
 				MaxTicketTTLSeconds:    defaultFleetLiveTicketTTLSeconds,
@@ -318,7 +402,16 @@ func (c FleetConfig) IsNonDefault() bool {
 		c.Metrics.Host != def.Metrics.Host ||
 		c.Metrics.Port != def.Metrics.Port ||
 		len(c.Metrics.AllowedHosts) != 0 ||
-		c.EnterpriseSource != def.EnterpriseSource ||
+		c.EnterpriseSource.KubernetesEnabled != def.EnterpriseSource.KubernetesEnabled ||
+		len(c.EnterpriseSource.KubernetesClusters) != 0 ||
+		len(c.EnterpriseSource.Peers) != 0 ||
+		c.SessionStore.hasNonDefaultConfig() ||
+		c.HAReplicaMode != def.HAReplicaMode ||
+		c.ReplicaID != "" ||
+		c.RedactionKeyFile != "" ||
+		c.DelegationIssuer != "" ||
+		c.DelegationKeyFile != "" ||
+		c.PolicyRevision != 0 ||
 		c.Capabilities != def.Capabilities ||
 		c.AuditMaxEntries != def.AuditMaxEntries ||
 		strings.TrimSpace(c.AuditLogFile) != "" ||
@@ -359,6 +452,12 @@ func (c *FleetConfig) Validate() error {
 		if c.Metrics.Enabled {
 			return errors.New("fleet.metrics.enabled cannot be true while fleet.enabled=false")
 		}
+		if c.HAReplicaMode || c.ReplicaID != "" || c.RedactionKeyFile != "" || c.DelegationIssuer != "" ||
+			c.DelegationKeyFile != "" || c.PolicyRevision != 0 || c.EnterpriseSource.KubernetesEnabled ||
+			len(c.EnterpriseSource.KubernetesClusters) > 0 || len(c.EnterpriseSource.Peers) > 0 ||
+			c.SessionStore.hasNonDefaultConfig() {
+			return errors.New("fleet enterprise/federation/ha fields cannot be configured while fleet.enabled=false")
+		}
 		return nil
 	}
 
@@ -370,8 +469,13 @@ func (c *FleetConfig) Validate() error {
 		if c.TLS.Enabled {
 			return errors.New("fleet.tls.enabled requires fleet.mode=\"enterprise\"")
 		}
-		if c.EnterpriseSource.KubernetesEnabled {
+		if c.EnterpriseSource.KubernetesEnabled || len(c.EnterpriseSource.KubernetesClusters) > 0 || len(c.EnterpriseSource.Peers) > 0 {
 			return errors.New("fleet.enterprise_source.* requires fleet.mode=\"enterprise\"")
+		}
+		if c.HAReplicaMode || c.ReplicaID != "" || c.RedactionKeyFile != "" ||
+			c.DelegationIssuer != "" || c.DelegationKeyFile != "" || c.PolicyRevision != 0 ||
+			c.SessionStore.hasNonDefaultConfig() {
+			return errors.New("fleet federation/HA settings require fleet.mode=\"enterprise\"")
 		}
 		if err := c.validateSoloTransportAndAuth(); err != nil {
 			return err
@@ -383,6 +487,9 @@ func (c *FleetConfig) Validate() error {
 	}
 	if c.EffectiveMode() == FleetModeEnterprise {
 		if err := c.validateEnterpriseGovernance(); err != nil {
+			return err
+		}
+		if err := c.validateEnterpriseFederationAndHA(); err != nil {
 			return err
 		}
 	}
@@ -515,7 +622,13 @@ func (c *FleetConfig) validateEnterpriseGovernance() error {
 		if c.Capabilities.Playback.Enabled && !c.Capabilities.Playback.RequireBreakGlassTicket {
 			return errors.New("fleet.mode=\"enterprise\" requires fleet.capabilities.playback.require_breakglass_ticket=true")
 		}
-		if c.BreakGlass.Mode != FleetBreakGlassDualEd25519 {
+		if c.HAReplicaMode {
+			// ADR 0065 C1.1 / H09: Node-local consumed_file cannot prevent cross-replica
+			// replay; HA mode requires an injected DistributedBreakGlassVerifier instead.
+			if c.BreakGlass.Mode == FleetBreakGlassDualEd25519 {
+				return errors.New("fleet.ha_replica_mode=true forbids node-local fleet.breakglass.mode=\"ed25519_dual_approval\"; inject a DistributedBreakGlassVerifier")
+			}
+		} else if c.BreakGlass.Mode != FleetBreakGlassDualEd25519 {
 			return errors.New("fleet.mode=\"enterprise\" with sensitive capabilities requires fleet.breakglass.mode=\"ed25519_dual_approval\"")
 		}
 	}
@@ -536,6 +649,200 @@ func (c *FleetConfig) validateEnterpriseGovernance() error {
 		if ttl < 30 || ttl > maxFleetBreakGlassMaxTTLSec {
 			return fmt.Errorf("fleet.breakglass.max_ticket_ttl_seconds must be between 30 and %d", maxFleetBreakGlassMaxTTLSec)
 		}
+	}
+	return nil
+}
+
+func (c *FleetConfig) validateEnterpriseFederationAndHA() error {
+	if c.EnterpriseSource.KubernetesEnabled && len(c.EnterpriseSource.KubernetesClusters) > 0 {
+		return errors.New("fleet.enterprise_source.kubernetes_enabled and kubernetes_clusters are mutually exclusive")
+	}
+	if len(c.EnterpriseSource.KubernetesClusters) > maxFleetK8sClusters {
+		return fmt.Errorf("fleet.enterprise_source.kubernetes_clusters exceeds maximum %d entries", maxFleetK8sClusters)
+	}
+	if len(c.EnterpriseSource.Peers) > maxFleetFederationPeers {
+		return fmt.Errorf("fleet.enterprise_source.peers exceeds maximum %d entries", maxFleetFederationPeers)
+	}
+
+	seenIDs := make(map[string]struct{})
+	for i, kc := range c.EnterpriseSource.KubernetesClusters {
+		if !isFleetSlug(kc.ID) {
+			return fmt.Errorf("fleet.enterprise_source.kubernetes_clusters[%d].id %q must match ^[a-z0-9][a-z0-9-]{0,31}$", i, kc.ID)
+		}
+		if _, dup := seenIDs[kc.ID]; dup {
+			return fmt.Errorf("fleet.enterprise_source.kubernetes_clusters[%d].id %q is duplicated", i, kc.ID)
+		}
+		seenIDs[kc.ID] = struct{}{}
+		if kc.ClusterAlias != "" && !isFleetSlug(kc.ClusterAlias) {
+			return fmt.Errorf("fleet.enterprise_source.kubernetes_clusters[%d].cluster_alias %q is invalid", i, kc.ClusterAlias)
+		}
+		if !kc.InCluster {
+			if err := validateFederationPeerEndpoint(kc.APIBaseURL); err != nil {
+				return fmt.Errorf("fleet.enterprise_source.kubernetes_clusters[%d].api_base_url: %w", i, err)
+			}
+			if err := validateCleanNonRootAbsPath(fmt.Sprintf("fleet.enterprise_source.kubernetes_clusters[%d].ca_cert_file", i), kc.CACertFile); err != nil {
+				return err
+			}
+			if err := validateCleanNonRootAbsPath(fmt.Sprintf("fleet.enterprise_source.kubernetes_clusters[%d].bearer_token_file", i), kc.BearerTokenFile); err != nil {
+				return err
+			}
+		} else {
+			if kc.APIBaseURL != "" {
+				return fmt.Errorf("fleet.enterprise_source.kubernetes_clusters[%d]: api_base_url must be empty when in_cluster=true", i)
+			}
+		}
+		if strings.TrimSpace(kc.Namespace) == "" || strings.TrimSpace(kc.ControllerID) == "" {
+			return fmt.Errorf("fleet.enterprise_source.kubernetes_clusters[%d] requires namespace and controller_id", i)
+		}
+	}
+
+	anyPeerCap := false
+	for i, p := range c.EnterpriseSource.Peers {
+		if !isFleetSlug(p.ID) {
+			return fmt.Errorf("fleet.enterprise_source.peers[%d].id %q must match ^[a-z0-9][a-z0-9-]{0,31}$", i, p.ID)
+		}
+		if _, dup := seenIDs[p.ID]; dup {
+			return fmt.Errorf("fleet.enterprise_source.peers[%d].id %q collides with another cluster or peer id", i, p.ID)
+		}
+		seenIDs[p.ID] = struct{}{}
+		if p.ClusterAlias != "" && !isFleetSlug(p.ClusterAlias) {
+			return fmt.Errorf("fleet.enterprise_source.peers[%d].cluster_alias %q is invalid", i, p.ClusterAlias)
+		}
+		if err := validateFederationPeerEndpoint(p.Endpoint); err != nil {
+			return fmt.Errorf("fleet.enterprise_source.peers[%d].endpoint: %w", i, err)
+		}
+		if err := validateCleanNonRootAbsPath(fmt.Sprintf("fleet.enterprise_source.peers[%d].ca_file", i), p.CAFile); err != nil {
+			return err
+		}
+		// M25: Enterprise production federation peers require mTLS client cert+key
+		// (bearer_token_file is optional defense-in-depth).
+		if err := validateCleanNonRootAbsPath(fmt.Sprintf("fleet.enterprise_source.peers[%d].client_cert_file", i), p.ClientCertFile); err != nil {
+			return err
+		}
+		if err := validateCleanNonRootAbsPath(fmt.Sprintf("fleet.enterprise_source.peers[%d].client_key_file", i), p.ClientKeyFile); err != nil {
+			return err
+		}
+		if p.BearerTokenFile != "" {
+			if err := validateCleanNonRootAbsPath(fmt.Sprintf("fleet.enterprise_source.peers[%d].bearer_token_file", i), p.BearerTokenFile); err != nil {
+				return err
+			}
+		}
+		if p.EnableOps || p.EnableFramePreview || p.EnableLive || p.EnablePlayback {
+			anyPeerCap = true
+		}
+	}
+
+	if anyPeerCap || c.DelegationIssuer != "" || c.DelegationKeyFile != "" {
+		iss := strings.TrimSpace(c.DelegationIssuer)
+		if iss == "" || iss != c.DelegationIssuer || len(iss) > 128 {
+			return errors.New("fleet.delegation_issuer is required (1..128 chars) when federated remote capabilities are enabled")
+		}
+		if err := validateCleanNonRootAbsPath("fleet.delegation_key_file", c.DelegationKeyFile); err != nil {
+			return err
+		}
+	}
+
+	if c.RedactionKeyFile != "" {
+		if err := validateCleanNonRootAbsPath("fleet.redaction_key_file", c.RedactionKeyFile); err != nil {
+			return err
+		}
+	}
+	if c.ReplicaID != "" && !isFleetSlug(c.ReplicaID) {
+		return fmt.Errorf("fleet.replica_id %q must match ^[a-z0-9][a-z0-9-]{0,31}$", c.ReplicaID)
+	}
+
+	switch c.SessionStore.Mode {
+	case FleetSessionStoreDefault, FleetSessionStoreMemory:
+		if c.SessionStore.hasRedisFields() {
+			return errors.New("fleet.session_store.redis_* fields require fleet.session_store.mode=\"redis\"")
+		}
+	case FleetSessionStoreRedis:
+		if strings.TrimSpace(c.SessionStore.RedisAddress) == "" {
+			return errors.New("fleet.session_store.redis_address is required when mode=\"redis\"")
+		}
+		if !c.SessionStore.RedisTLSRequired {
+			return errors.New("fleet.session_store.redis_tls_required must be true in Enterprise mode")
+		}
+		if c.SessionStore.RedisDB < 0 || c.SessionStore.RedisDB > 15 {
+			return errors.New("fleet.session_store.redis_db must be between 0 and 15")
+		}
+		if c.SessionStore.RedisKeyPrefix != "" && !isFleetSlug(c.SessionStore.RedisKeyPrefix) {
+			return fmt.Errorf("fleet.session_store.redis_key_prefix %q is invalid", c.SessionStore.RedisKeyPrefix)
+		}
+		if c.SessionStore.RedisPasswordFile != "" {
+			if err := validateCleanNonRootAbsPath("fleet.session_store.redis_password_file", c.SessionStore.RedisPasswordFile); err != nil {
+				return err
+			}
+		}
+		if c.SessionStore.RedisCAFile != "" {
+			if err := validateCleanNonRootAbsPath("fleet.session_store.redis_ca_file", c.SessionStore.RedisCAFile); err != nil {
+				return err
+			}
+		}
+		if (c.SessionStore.RedisClientCertFile == "") != (c.SessionStore.RedisClientKeyFile == "") {
+			return errors.New("fleet.session_store.redis_client_cert_file and redis_client_key_file must be set together")
+		}
+		if c.SessionStore.RedisClientCertFile != "" {
+			if err := validateCleanNonRootAbsPath("fleet.session_store.redis_client_cert_file", c.SessionStore.RedisClientCertFile); err != nil {
+				return err
+			}
+			if err := validateCleanNonRootAbsPath("fleet.session_store.redis_client_key_file", c.SessionStore.RedisClientKeyFile); err != nil {
+				return err
+			}
+		}
+	default:
+		return fmt.Errorf("fleet.session_store.mode %q invalid (allowed: \"memory\", \"redis\")", c.SessionStore.Mode)
+	}
+
+	if c.HAReplicaMode {
+		if c.SessionStore.Mode != FleetSessionStoreRedis {
+			return errors.New("fleet.ha_replica_mode=true requires fleet.session_store.mode=\"redis\"")
+		}
+		if c.RedactionKeyFile == "" {
+			return errors.New("fleet.ha_replica_mode=true requires shared fleet.redaction_key_file")
+		}
+		if c.ReplicaID == "" {
+			return errors.New("fleet.ha_replica_mode=true requires explicit fleet.replica_id")
+		}
+		if c.PolicyRevision == 0 {
+			return errors.New("fleet.ha_replica_mode=true requires fleet.policy_revision >= 1 for cross-replica revocation coordination")
+		}
+	}
+	return nil
+}
+
+func isFleetSlug(s string) bool {
+	if len(s) == 0 || len(s) > 32 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isLow := c >= 'a' && c <= 'z'
+		isDig := c >= '0' && c <= '9'
+		if i == 0 && !isLow && !isDig {
+			return false
+		}
+		if !isLow && !isDig && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func validateFederationPeerEndpoint(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed != raw {
+		return errors.New("endpoint is required without surrounding whitespace")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return fmt.Errorf("invalid endpoint URL: %w", err)
+	}
+	if u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("endpoint must be a clean https:// URL without userinfo, query, or fragment")
+	}
+	if strings.Contains(u.Path, "..") {
+		return errors.New("endpoint path must not contain path traversal")
 	}
 	return nil
 }
@@ -751,7 +1058,14 @@ var allowedFleetKeys = map[string]struct{}{
 	"breakglass":              {},
 	"metrics":                 {},
 	"enterprise_source":       {},
+	"session_store":           {},
 	"capabilities":            {},
+	"ha_replica_mode":         {},
+	"replica_id":              {},
+	"redaction_key_file":      {},
+	"delegation_issuer":       {},
+	"delegation_key_file":     {},
+	"policy_revision":         {},
 	"audit_max_entries":       {},
 	"audit_log_file":          {},
 	"session_ttl_seconds":     {},
@@ -797,7 +1111,49 @@ var allowedFleetMetricsKeys = map[string]struct{}{
 }
 
 var allowedFleetEnterpriseSourceKeys = map[string]struct{}{
-	"kubernetes_enabled": {},
+	"kubernetes_enabled":  {},
+	"kubernetes_clusters": {},
+	"peers":               {},
+}
+
+var allowedFleetK8sClusterKeys = map[string]struct{}{
+	"id":                     {},
+	"cluster_alias":          {},
+	"in_cluster":             {},
+	"api_base_url":           {},
+	"bearer_token_file":      {},
+	"ca_cert_file":           {},
+	"namespace":              {},
+	"controller_id":          {},
+	"hardened_runtime_class": {},
+	"microvm_runtime_class":  {},
+}
+
+var allowedFleetPeerKeys = map[string]struct{}{
+	"id":                   {},
+	"cluster_alias":        {},
+	"endpoint":             {},
+	"ca_file":              {},
+	"client_cert_file":     {},
+	"client_key_file":      {},
+	"bearer_token_file":    {},
+	"enable_ops":           {},
+	"enable_frame_preview": {},
+	"enable_live":          {},
+	"enable_playback":      {},
+}
+
+var allowedFleetSessionStoreKeys = map[string]struct{}{
+	"mode":                   {},
+	"redis_address":          {},
+	"redis_username":         {},
+	"redis_password_file":    {},
+	"redis_db":               {},
+	"redis_key_prefix":       {},
+	"redis_tls_required":     {},
+	"redis_ca_file":          {},
+	"redis_client_cert_file": {},
+	"redis_client_key_file":  {},
 }
 
 var allowedFleetCapabilitiesKeys = map[string]struct{}{
@@ -918,6 +1274,47 @@ func validateStrictFleetTOML(rawTOML []byte) error {
 				return errors.New(`parse config "fleet.enterprise_source": must be a TOML table`)
 			}
 			if err := validateExactTOMLKeys("fleet.enterprise_source", subMap, allowedFleetEnterpriseSourceKeys); err != nil {
+				return err
+			}
+			if rawClusters, ok := subMap["kubernetes_clusters"]; ok {
+				list, ok := rawClusters.([]any)
+				if !ok {
+					return errors.New(`parse config "fleet.enterprise_source.kubernetes_clusters": must be an array of tables`)
+				}
+				for i, item := range list {
+					m, ok := item.(map[string]any)
+					if !ok {
+						return fmt.Errorf(`parse config "fleet.enterprise_source.kubernetes_clusters[%d]": must be a table`, i)
+					}
+					if err := validateExactTOMLKeys(fmt.Sprintf("fleet.enterprise_source.kubernetes_clusters[%d]", i), m, allowedFleetK8sClusterKeys); err != nil {
+						return err
+					}
+				}
+			}
+			if rawPeers, ok := subMap["peers"]; ok {
+				list, ok := rawPeers.([]any)
+				if !ok {
+					return errors.New(`parse config "fleet.enterprise_source.peers": must be an array of tables`)
+				}
+				for i, item := range list {
+					m, ok := item.(map[string]any)
+					if !ok {
+						return fmt.Errorf(`parse config "fleet.enterprise_source.peers[%d]": must be a table`, i)
+					}
+					if err := validateExactTOMLKeys(fmt.Sprintf("fleet.enterprise_source.peers[%d]", i), m, allowedFleetPeerKeys); err != nil {
+						return err
+					}
+				}
+			}
+		case strings.EqualFold(k, "session_store"):
+			if k != "session_store" {
+				return fmt.Errorf(`parse config "fleet.session_store": non-canonical key %q`, k)
+			}
+			subMap, ok := rawSub.(map[string]any)
+			if !ok {
+				return errors.New(`parse config "fleet.session_store": must be a TOML table`)
+			}
+			if err := validateExactTOMLKeys("fleet.session_store", subMap, allowedFleetSessionStoreKeys); err != nil {
 				return err
 			}
 		case strings.EqualFold(k, "capabilities"):

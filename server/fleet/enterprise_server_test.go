@@ -337,12 +337,19 @@ func TestEnterpriseTLSHttpsServerSecureCookieMTLSBreakGlassAndMetrics(t *testing
 	}
 	fResp2.Body.Close()
 
-	// Verify immutable hash-chained AuditLedger captured BOTH the succeeded dual-approval AND the denied replay!
+	// Verify immutable hash-chained AuditLedger captured pre-execution durable
+	// intent + succeeded outcome (sharing one OpID) AND the denied replay!
 	auditEntries := auditLedger.List(10)
-	if auditEntries.Total != 2 || auditEntries.Items[1].ApproverSubject != "lead-bob@corp" || auditEntries.Items[1].ApprovalDigest == "" || auditEntries.Items[0].Outcome != "denied" {
+	if auditEntries.Total != 3 ||
+		auditEntries.Items[2].Outcome != "requested" ||
+		auditEntries.Items[1].Outcome != "succeeded" ||
+		auditEntries.Items[1].OpID != auditEntries.Items[2].OpID ||
+		auditEntries.Items[1].ApproverSubject != "lead-bob@corp" ||
+		auditEntries.Items[1].ApprovalDigest == "" ||
+		auditEntries.Items[0].Outcome != "denied" {
 		t.Fatalf("unexpected Enterprise audit entries: %+v", auditEntries)
 	}
-	if n, _, err := fleetcore.VerifyAuditLogFile(auditPath); err != nil || n != 2 {
+	if n, _, err := fleetcore.VerifyAuditLogFile(auditPath); err != nil || n != 3 {
 		t.Fatalf("VerifyAuditLogFile = (%d, %v)", n, err)
 	}
 

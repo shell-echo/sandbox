@@ -11,6 +11,7 @@ import (
 	"crypto/subtle"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -63,12 +64,13 @@ type parsedJWK struct {
 // OIDCAuthenticatorConfig configures offline compact JWS verification for
 // Enterprise Fleet Console administrators (RS256, ES256, EdDSA).
 type OIDCAuthenticatorConfig struct {
-	Issuer    string
-	Audience  string
-	JWKSFile  string
-	JWKSBytes []byte // optional in-memory JWKS for tests
-	ClockSkew time.Duration
-	Clock     func() time.Time
+	Issuer         string
+	Audience       string
+	JWKSFile       string
+	JWKSBytes      []byte // optional in-memory JWKS for tests
+	PolicyRevision uint64 // optional shared monotonic policy revision for multi-replica HA (ADR 0065 C3)
+	ClockSkew      time.Duration
+	Clock          func() time.Time
 }
 
 // OIDCAdminAuthenticator verifies signed OIDC/JWT administrator tokens against
@@ -80,13 +82,14 @@ type OIDCAdminAuthenticator struct {
 	clockSkew time.Duration
 	clock     func() time.Time
 
-	reloadMu    sync.Mutex
-	mu          sync.RWMutex
-	nextGen     uint64
-	nextHookID  uint64
-	keysByKID   map[string]parsedJWK
-	keysByHash  map[[32]byte]parsedJWK
-	reloadHooks []reloadHookEntry
+	reloadMu       sync.Mutex
+	mu             sync.RWMutex
+	policyRevision uint64
+	removedEpochs  map[string]uint64 // bumped when a kid disappears so re-adding never resurrects old sessions
+	nextHookID     uint64
+	keysByKID      map[string]parsedJWK
+	keysByHash     map[[32]byte]parsedJWK
+	reloadHooks    []reloadHookEntry
 }
 
 // NewOIDCAdminAuthenticator validates configuration and loads pinned JWKS keys.
@@ -119,21 +122,43 @@ func NewOIDCAdminAuthenticator(cfg OIDCAuthenticatorConfig) (*OIDCAdminAuthentic
 		clock = func() time.Time { return time.Now().UTC() }
 	}
 	auth := &OIDCAdminAuthenticator{
-		issuer:     iss,
-		audience:   aud,
-		jwksPath:   cfg.JWKSFile,
-		clockSkew:  skew,
-		clock:      clock,
-		keysByKID:  make(map[string]parsedJWK, len(keys)),
-		keysByHash: make(map[[32]byte]parsedJWK, len(keys)),
+		issuer:         iss,
+		audience:       aud,
+		jwksPath:       cfg.JWKSFile,
+		clockSkew:      skew,
+		clock:          clock,
+		policyRevision: cfg.PolicyRevision,
+		removedEpochs:  make(map[string]uint64),
+		keysByKID:      make(map[string]parsedJWK, len(keys)),
+		keysByHash:     make(map[[32]byte]parsedJWK, len(keys)),
 	}
 	for _, k := range keys {
-		auth.nextGen++
-		k.gen = auth.nextGen
+		k.kidHash = oidcKidHash(iss, aud, k.kid)
+		k.gen = deterministicOIDCCredGen(iss, aud, k.kid, k.alg, k.pub, auth.policyRevision, 0)
 		auth.keysByKID[k.kid] = k
 		auth.keysByHash[k.kidHash] = k
 	}
 	return auth, nil
+}
+
+// SetPolicyRevision updates the shared monotonic policy revision used to
+// derive cross-replica deterministic credential generations (ADR 0065 C3 / H05).
+func (a *OIDCAdminAuthenticator) SetPolicyRevision(rev uint64) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.policyRevision = rev
+	for kid, k := range a.keysByKID {
+		var remEpoch uint64
+		if rev == 0 {
+			remEpoch = a.removedEpochs[k.kid]
+		}
+		k.gen = deterministicOIDCCredGen(a.issuer, a.audience, k.kid, k.alg, k.pub, rev, remEpoch)
+		a.keysByKID[kid] = k
+		a.keysByHash[k.kidHash] = k
+	}
+	a.mu.Unlock()
 }
 
 // AddReloadHook registers a callback invoked after a successful JWKS Reload().
@@ -182,14 +207,30 @@ func (a *OIDCAdminAuthenticator) Reload() error {
 	}
 
 	a.mu.Lock()
+	present := make(map[string]struct{}, len(parsed))
+	for _, k := range parsed {
+		present[k.kid] = struct{}{}
+	}
+	for oldKID := range a.keysByKID {
+		if _, stillPresent := present[oldKID]; !stillPresent {
+			a.removedEpochs[oldKID]++
+		}
+	}
 	newByKID := make(map[string]parsedJWK, len(parsed))
 	newByHash := make(map[[32]byte]parsedJWK, len(parsed))
 	for _, k := range parsed {
+		k.kidHash = oidcKidHash(a.issuer, a.audience, k.kid)
 		if prev, ok := a.keysByKID[k.kid]; ok && prev.alg == k.alg && publicKeysEqual(prev.pub, k.pub) {
 			k.gen = prev.gen
 		} else {
-			a.nextGen++
-			k.gen = a.nextGen
+			if _, existed := a.keysByKID[k.kid]; existed {
+				a.removedEpochs[k.kid]++
+			}
+			var remEpoch uint64
+			if a.policyRevision == 0 {
+				remEpoch = a.removedEpochs[k.kid]
+			}
+			k.gen = deterministicOIDCCredGen(a.issuer, a.audience, k.kid, k.alg, k.pub, a.policyRevision, remEpoch)
 		}
 		newByKID[k.kid] = k
 		newByHash[k.kidHash] = k
@@ -381,13 +422,37 @@ type storedMTLSAdmin struct {
 // or exact CommonName + optional SHA-256 certificate pin) to Fleet admin
 // principals from a strict mode-0600 policy file (ADR 0064).
 type MTLSAdminAuthenticator struct {
-	path        string
-	reloadMu    sync.Mutex
-	mu          sync.RWMutex
-	nextGen     uint64
-	nextHookID  uint64
-	entries     []storedMTLSAdmin
-	reloadHooks []reloadHookEntry
+	path           string
+	reloadMu       sync.Mutex
+	mu             sync.RWMutex
+	policyRevision uint64
+	removedEpochs  map[[32]byte]uint64
+	nextHookID     uint64
+	entries        []storedMTLSAdmin
+	reloadHooks    []reloadHookEntry
+}
+
+// SetPolicyRevision updates the shared monotonic policy revision used to
+// derive cross-replica deterministic credential generations (ADR 0065 C3).
+// Copy-on-write slice replacement prevents data races with concurrent readers (N01).
+func (a *MTLSAdminAuthenticator) SetPolicyRevision(rev uint64) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.policyRevision = rev
+	updated := make([]storedMTLSAdmin, len(a.entries))
+	copy(updated, a.entries)
+	for i := range updated {
+		e := &updated[i]
+		var remEpoch uint64
+		if rev == 0 {
+			remEpoch = a.removedEpochs[e.identityID]
+		}
+		e.principal.CredentialGeneration = deterministicMTLSCredGen(e.identityID, e.principal.Scopes, rev, remEpoch)
+	}
+	a.entries = updated
+	a.mu.Unlock()
 }
 
 // LoadMTLSAdminAuthenticator loads and validates a mode-0600 mTLS admin policy file.
@@ -424,7 +489,6 @@ func ParseMTLSAdminAuthenticator(raw []byte) (*MTLSAdminAuthenticator, error) {
 	}
 	entries := make([]storedMTLSAdmin, 0, len(doc.Admins))
 	seenSubs := make(map[string]struct{}, len(doc.Admins))
-	var gen uint64
 	for i, rec := range doc.Admins {
 		if err := validateAdminSubject(rec.Subject); err != nil {
 			return nil, fmt.Errorf("mtls admin[%d].subject: %w", i, err)
@@ -462,7 +526,7 @@ func ParseMTLSAdminAuthenticator(raw []byte) (*MTLSAdminAuthenticator, error) {
 			return nil, fmt.Errorf("mtls admin[%d].scopes: invalid or empty scopes", i)
 		}
 		idHash := sha256.Sum256([]byte(rec.Subject + "\x00" + spiffe + "\x00" + cn + "\x00" + rec.CertSHA256))
-		gen++
+		detGen := deterministicMTLSCredGen(idHash, scopes, 0, 0)
 		entries = append(entries, storedMTLSAdmin{
 			spiffeID:   spiffe,
 			certCN:     cn,
@@ -474,11 +538,11 @@ func ParseMTLSAdminAuthenticator(raw []byte) (*MTLSAdminAuthenticator, error) {
 				Role:                 RoleFleetAdmin,
 				Scopes:               scopes,
 				TokenHash:            idHash,
-				CredentialGeneration: gen,
+				CredentialGeneration: detGen,
 			},
 		})
 	}
-	return &MTLSAdminAuthenticator{nextGen: gen, entries: entries}, nil
+	return &MTLSAdminAuthenticator{removedEpochs: make(map[[32]byte]uint64), entries: entries}, nil
 }
 
 // Authenticate always returns false because mTLS authenticates via verified
@@ -597,8 +661,18 @@ func (a *MTLSAdminAuthenticator) Reload() error {
 		return err
 	}
 	a.mu.Lock()
+	if a.removedEpochs == nil {
+		a.removedEpochs = make(map[[32]byte]uint64)
+	}
+	presentIDs := make(map[[32]byte]struct{}, len(parsed.entries))
+	for _, e := range parsed.entries {
+		presentIDs[e.identityID] = struct{}{}
+	}
 	prev := make(map[credIdentityKey]uint64, len(a.entries))
 	for _, e := range a.entries {
+		if _, stillPresent := presentIDs[e.identityID]; !stillPresent {
+			a.removedEpochs[e.identityID]++
+		}
 		prev[credIdentityKey{
 			subject:   e.principal.Subject,
 			tokenHash: e.identityID,
@@ -614,8 +688,19 @@ func (a *MTLSAdminAuthenticator) Reload() error {
 		if g, ok := prev[k]; ok {
 			parsed.entries[i].principal.CredentialGeneration = g
 		} else {
-			a.nextGen++
-			parsed.entries[i].principal.CredentialGeneration = a.nextGen
+			// H05: Do not bump removedEpochs for brand-new identities; when
+			// PolicyRevision > 0 (HA mode), rely strictly on shared PolicyRevision
+			// so reloaded and freshly booted replicas derive identical generations.
+			var remEpoch uint64
+			if a.policyRevision == 0 {
+				remEpoch = a.removedEpochs[parsed.entries[i].identityID]
+			}
+			parsed.entries[i].principal.CredentialGeneration = deterministicMTLSCredGen(
+				parsed.entries[i].identityID,
+				parsed.entries[i].principal.Scopes,
+				a.policyRevision,
+				remEpoch,
+			)
 		}
 	}
 	a.entries = parsed.entries
@@ -788,4 +873,52 @@ func validateClosedFleetScopes(raw []string) ([]string, bool) {
 	}
 	slices.Sort(out)
 	return out, true
+}
+
+func oidcKidHash(issuer, audience, kid string) [32]byte {
+	h := sha256.New()
+	_, _ = h.Write([]byte("oidc_kid_v2\x00"))
+	_, _ = h.Write([]byte(issuer))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(audience))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(kid))
+	var out [32]byte
+	copy(out[:], h.Sum(nil))
+	return out
+}
+
+func deterministicOIDCCredGen(issuer, audience, kid, alg string, pub crypto.PublicKey, policyRev, removedEpoch uint64) uint64 {
+	h := sha256.New()
+	_, _ = h.Write([]byte("fleet-oidc-cred-v2\x00"))
+	_, _ = h.Write([]byte(issuer))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(audience))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(kid))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(alg))
+	_, _ = h.Write([]byte{0})
+	if der, err := x509.MarshalPKIXPublicKey(pub); err == nil {
+		_, _ = h.Write(der)
+	}
+	var buf [16]byte
+	binary.BigEndian.PutUint64(buf[:8], policyRev)
+	binary.BigEndian.PutUint64(buf[8:], removedEpoch)
+	_, _ = h.Write(buf[:])
+	sum := h.Sum(nil)
+	return binary.BigEndian.Uint64(sum[:8]) | 1
+}
+
+func deterministicMTLSCredGen(identityID [32]byte, scopes []string, policyRev, removedEpoch uint64) uint64 {
+	h := sha256.New()
+	_, _ = h.Write([]byte("fleet-mtls-cred-v1\x00"))
+	_, _ = h.Write(identityID[:])
+	_, _ = h.Write([]byte(strings.Join(scopes, ",")))
+	var buf [16]byte
+	binary.BigEndian.PutUint64(buf[:8], policyRev)
+	binary.BigEndian.PutUint64(buf[8:], removedEpoch)
+	_, _ = h.Write(buf[:])
+	sum := h.Sum(nil)
+	return binary.BigEndian.Uint64(sum[:8]) | 1
 }

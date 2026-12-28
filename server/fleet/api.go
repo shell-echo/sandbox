@@ -136,7 +136,7 @@ func parseStrictRawQuery(raw string) (url.Values, error) {
 }
 
 func parseWorkspaceFilter(q url.Values) (fleetcore.WorkspaceFilter, error) {
-	if !onlyQueryParams(q, "state", "isolation_profile", "capability", "quarantined", "anomaly", "limit", "cursor") {
+	if !onlyQueryParams(q, "state", "isolation_profile", "cluster_alias", "capability", "quarantined", "anomaly", "limit", "cursor") {
 		return fleetcore.WorkspaceFilter{}, fleetcore.ErrInvalidFilter
 	}
 	var f fleetcore.WorkspaceFilter
@@ -155,6 +155,13 @@ func parseWorkspaceFilter(q url.Values) (fleetcore.WorkspaceFilter, error) {
 			return fleetcore.WorkspaceFilter{}, fleetcore.ErrInvalidFilter
 		}
 		f.IsolationProfile = iso
+	}
+	if q.Has("cluster_alias") {
+		raw := q.Get("cluster_alias")
+		if !fleetcore.IsValidClusterAlias(raw) {
+			return fleetcore.WorkspaceFilter{}, fleetcore.ErrInvalidFilter
+		}
+		f.ClusterAlias = raw
 	}
 	if q.Has("capability") {
 		raw := q.Get("capability")

@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -27,6 +28,55 @@ const (
 	cookieSingle
 	cookieInvalid
 )
+
+type sessionCheckState int
+
+const (
+	sessionUnauthenticated sessionCheckState = iota
+	sessionValid
+	sessionStoreError
+)
+
+// sessionStoreRepoAdapter bridges legacy in-process SessionStore into SessionRepository.
+type sessionStoreRepoAdapter struct {
+	store SessionStore
+}
+
+func (a *sessionStoreRepoAdapter) Create(_ context.Context, sessionID string, sess SessionRecord) error {
+	if !a.store.Create(sessionID, sess) {
+		return ErrSessionCapacity
+	}
+	return nil
+}
+
+func (a *sessionStoreRepoAdapter) GetAndTouch(_ context.Context, sessionID string) (SessionRecord, bool, error) {
+	sess, ok := a.store.Get(sessionID)
+	return sess, ok, nil
+}
+
+func (a *sessionStoreRepoAdapter) IsActive(_ context.Context, sessionKey string) (bool, error) {
+	return a.store.HasSessionKey(sessionKey), nil
+}
+
+func (a *sessionStoreRepoAdapter) Revoke(_ context.Context, sessionID string) error {
+	a.store.Delete(sessionID)
+	return nil
+}
+
+func (a *sessionStoreRepoAdapter) PurgeInvalid(_ context.Context, isValid func(SessionRecord) bool) error {
+	a.store.PurgeInvalid(isValid)
+	return nil
+}
+
+func (a *sessionStoreRepoAdapter) Count(_ context.Context) (int, error) {
+	return a.store.Len(), nil
+}
+
+func (a *sessionStoreRepoAdapter) Close() {
+	if closer, ok := a.store.(interface{ Close() }); ok {
+		closer.Close()
+	}
+}
 
 type memorySessionStore struct {
 	mu        sync.Mutex
@@ -260,17 +310,21 @@ func (l *loginRateLimiter) allow() bool {
 }
 
 func (s *Server) purgeRevokedSessions() {
-	if s == nil || s.sessions == nil || s.auth == nil {
+	if s == nil || s.sessionRepo == nil || s.auth == nil {
 		return
 	}
-	s.sessions.PurgeInvalid(func(sess SessionRecord) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.sessionRepo.PurgeInvalid(ctx, func(sess SessionRecord) bool {
 		_, ok := s.auth.ValidateSessionPrincipal(
 			sess.Principal.TokenHash,
 			sess.Principal.Subject,
 			sess.Principal.CredentialGeneration,
 		)
 		return ok
-	})
+	}); err != nil && s.onError != nil {
+		s.onError("fleet_session_purge_failed")
+	}
 }
 
 // handleAuthMode returns a minimal public indicator ("bearer" or "mtls") so
@@ -311,16 +365,18 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	}
 	sid, state := parseSessionCookie(r, s.cookieName)
 	if state == cookieSingle {
-		if sess, valid := s.sessions.Get(sid); valid {
+		if sess, valid, err := s.sessionRepo.GetAndTouch(r.Context(), sid); err == nil && valid {
 			if s.matchesMTLSClientCert(r, sess) {
 				if _, active := s.auth.ValidateSessionPrincipal(sess.Principal.TokenHash, sess.Principal.Subject, sess.Principal.CredentialGeneration); active {
 					http.Redirect(w, r, "/", http.StatusSeeOther)
 					return
 				}
 			}
-			s.sessions.Delete(sid)
+			_ = s.sessionRepo.Revoke(r.Context(), sid)
+			http.SetCookie(w, s.expiredSessionCookie())
+		} else if err == nil {
+			http.SetCookie(w, s.expiredSessionCookie())
 		}
-		http.SetCookie(w, s.expiredSessionCookie())
 	} else if state == cookieInvalid {
 		http.SetCookie(w, s.expiredSessionCookie())
 	}
@@ -416,7 +472,11 @@ func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
 
 	// Anti-session-fixation: revoke any valid prior single session cookie.
 	if prevState == cookieSingle {
-		s.sessions.Delete(prevSID)
+		if err := s.sessionRepo.Revoke(r.Context(), prevSID); err != nil {
+			s.observeOutcome("error")
+			writeJSONError(w, http.StatusServiceUnavailable, "FLEET_SESSION_UNAVAILABLE", "session service unavailable")
+			return
+		}
 	}
 
 	sessionID, err := randomToken(s.random)
@@ -442,13 +502,18 @@ func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
 		LastSeenAt:     now,
 		ExpiresAt:      expiresAt,
 	}
-	if !s.sessions.Create(sessionID, sess) {
-		s.observeOutcome("overloaded")
-		writeJSONError(w, http.StatusServiceUnavailable, "FLEET_SESSION_CAPACITY", "session capacity is exhausted")
+	if err := s.sessionRepo.Create(r.Context(), sessionID, sess); err != nil {
+		if errors.Is(err, ErrSessionCapacity) {
+			s.observeOutcome("overloaded")
+			writeJSONError(w, http.StatusServiceUnavailable, "FLEET_SESSION_CAPACITY", "session capacity is exhausted")
+			return
+		}
+		s.observeOutcome("error")
+		writeJSONError(w, http.StatusServiceUnavailable, "FLEET_SESSION_UNAVAILABLE", "session service unavailable")
 		return
 	}
 	if _, stillValid := s.auth.ValidateSessionPrincipal(principal.TokenHash, principal.Subject, principal.CredentialGeneration); !stillValid {
-		s.sessions.Delete(sessionID)
+		_ = s.sessionRepo.Revoke(r.Context(), sessionID)
 		s.observeOutcome("unauthenticated")
 		w.Header().Set("WWW-Authenticate", `Bearer realm="sandbox-fleet"`)
 		writeJSONError(w, http.StatusUnauthorized, "FLEET_UNAUTHENTICATED", "credentials were revoked during authentication")
@@ -481,7 +546,21 @@ func (s *Server) handleAuthenticatedSession(w http.ResponseWriter, r *http.Reque
 			writeJSONError(w, http.StatusForbidden, "FLEET_CSRF_REJECTED", "valid X-CSRF-Token header is required")
 			return
 		}
-		s.sessions.Delete(sessionID)
+		// M18 + M21: Revoke in shared SessionRepository FIRST. If distributed
+		// revoke fails, tear down local streams and return 503 WITHOUT clearing
+		// the browser cookie so the operator can retry logout until Redis revokes.
+		// Once distributed revoke succeeds, run post-revoke local teardown (which
+		// bumps per-session revoke seq AFTER Redis state is gone) and clear cookie.
+		if err := s.sessionRepo.Revoke(r.Context(), sessionID); err != nil {
+			s.revokeSessionBoundResources(sess.SessionKey)
+			if s.onError != nil {
+				s.onError("fleet_session_revoke_failed")
+			}
+			s.observeOutcome("error")
+			writeJSONError(w, http.StatusServiceUnavailable, "FLEET_SESSION_UNAVAILABLE", "failed to revoke session across replicas")
+			return
+		}
+		s.revokeSessionBoundResources(sess.SessionKey)
 		http.SetCookie(w, s.expiredSessionCookie())
 		s.observeOutcome("ok")
 		w.WriteHeader(http.StatusNoContent)
@@ -523,24 +602,30 @@ func (s *Server) matchesMTLSClientCert(r *http.Request, sess SessionRecord) bool
 	return certPrincipal.Subject == sess.Principal.Subject && certPrincipal.TokenHash == sess.Principal.TokenHash
 }
 
-func (s *Server) requireSession(w http.ResponseWriter, r *http.Request) (string, SessionRecord, bool) {
+func (s *Server) requireSession(w http.ResponseWriter, r *http.Request) (string, SessionRecord, sessionCheckState) {
 	sessionID, state := parseSessionCookie(r, s.cookieName)
 	if state != cookieSingle {
 		if state == cookieInvalid {
 			http.SetCookie(w, s.expiredSessionCookie())
 		}
-		return "", SessionRecord{}, false
+		return "", SessionRecord{}, sessionUnauthenticated
 	}
-	sess, ok := s.sessions.Get(sessionID)
+	sess, ok, err := s.sessionRepo.GetAndTouch(r.Context(), sessionID)
+	if err != nil {
+		if s.onError != nil {
+			s.onError("fleet_session_store_error")
+		}
+		return "", SessionRecord{}, sessionStoreError
+	}
 	if !ok {
 		http.SetCookie(w, s.expiredSessionCookie())
-		return "", SessionRecord{}, false
+		return "", SessionRecord{}, sessionUnauthenticated
 	}
 	if !s.matchesMTLSClientCert(r, sess) {
-		s.sessions.Delete(sessionID)
+		_ = s.sessionRepo.Revoke(r.Context(), sessionID)
 		s.revokeSessionBoundResources(sess.SessionKey)
 		http.SetCookie(w, s.expiredSessionCookie())
-		return "", SessionRecord{}, false
+		return "", SessionRecord{}, sessionUnauthenticated
 	}
 	livePrincipal, ok := s.auth.ValidateSessionPrincipal(
 		sess.Principal.TokenHash,
@@ -548,10 +633,10 @@ func (s *Server) requireSession(w http.ResponseWriter, r *http.Request) (string,
 		sess.Principal.CredentialGeneration,
 	)
 	if !ok {
-		s.sessions.Delete(sessionID)
+		_ = s.sessionRepo.Revoke(r.Context(), sessionID)
 		s.revokeSessionBoundResources(sess.SessionKey)
 		http.SetCookie(w, s.expiredSessionCookie())
-		return "", SessionRecord{}, false
+		return "", SessionRecord{}, sessionUnauthenticated
 	}
 	if len(livePrincipal.Scopes) > 0 {
 		livePrincipal.ExpiresAt = sess.Principal.ExpiresAt
@@ -563,7 +648,7 @@ func (s *Server) requireSession(w http.ResponseWriter, r *http.Request) (string,
 	if sess.SessionKey == "" {
 		sess.SessionKey = sessionKeyHex(sessionID)
 	}
-	return sessionID, sess, true
+	return sessionID, sess, sessionValid
 }
 
 func (s *Server) newSessionCookie(value string, now, expires time.Time) *http.Cookie {

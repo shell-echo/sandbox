@@ -44,3 +44,4 @@
   - [ADR 0062](adr/0062-single-generation-hibernation-and-verifiable-erasure.md) — Single-generation cold/warm hibernation & verifiable physical compliance erasure
   - [ADR 0063](adr/0063-kubernetes-single-execution-model-closure.md) — Kubernetes single execution model & sanitized cluster observation
   - [ADR 0064](adr/0064-enterprise-production-fleet-console.md) — Enterprise production HTTPS Fleet Console (`sandbox fleet serve`)
+  - [ADR 0065](adr/0065-distributed-fleet-federation-and-ha-sessions.md) — Distributed multi-cluster Fleet federation (`sandbox fleet peer`) & multi-replica HA shared sessions

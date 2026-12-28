@@ -58,15 +58,17 @@ type playbackGrantKey struct {
 }
 
 type playbackGrant struct {
-	auditMu       sync.Mutex // serializes first-delivery durable audit commit across concurrent Range GETs (C-02)
-	grantID       string
-	reason        string
-	ticketID      string
-	expiresAt     time.Time
-	streamAudited bool
-	ctx           context.Context
-	cancel        context.CancelFunc
-	timer         *time.Timer
+	auditMu        sync.Mutex // serializes first-delivery durable audit commit across concurrent Range GETs (C-02)
+	grantID        string
+	reason         string
+	ticketID       string
+	approvalDigest string // N03: preserved for Range chunk delegation evidence
+	expiresAt      time.Time
+	pending        bool // N02: true until durable audit commits; hidden from GET /video while pending
+	streamAudited  bool
+	ctx            context.Context
+	cancel         context.CancelFunc
+	timer          *time.Timer
 }
 
 func (g *playbackGrant) revoke() {
@@ -113,7 +115,8 @@ type Options struct {
 	BreakGlass            fleetcore.BreakGlassVerifier  // cryptographic dual-approval verifier (mandatory in Enterprise TLSMode when RequireBreakGlass is set)
 	Audit                 *fleetcore.AuditLedger        // optional (Phase 2A/2B; mandatory in Enterprise when capabilities enabled)
 	Metrics               HTTPMetrics                   // optional; defaults to Projection's metrics if available
-	Sessions              SessionStore                  // optional; defaults to bounded in-memory store
+	Sessions              SessionStore                  // optional legacy in-process store; defaults to bounded in-memory store
+	SessionRepo           SessionRepository             // optional context-aware HA session store (takes precedence over Sessions, ADR 0065)
 	OnError               func(category string)
 	SessionTTL            time.Duration
 	IdleTTL               time.Duration
@@ -125,36 +128,43 @@ type Options struct {
 
 // Server serves the optional Fleet Console UI and API.
 type Server struct {
-	addr           string
-	tlsMode        bool
-	tlsConfig      *tls.Config
-	cookieName     string
-	secureCookie   bool
-	allowedOrigins map[string]struct{}
-	allowedHosts   map[string]struct{}
-	auth           AdminIdentityVerifier
-	projection     InventoryReader
-	caps           CapabilityOptions
-	ops            fleetcore.OpsController
-	frames         fleetcore.FramePreviewer
-	live           fleetcore.LiveController
-	recordings     fleetcore.RecordingController
-	breakglass     fleetcore.BreakGlassVerifier
-	audit          *fleetcore.AuditLedger
-	metrics        HTTPMetrics
-	onError        func(category string)
-	sessionTTL     time.Duration
-	sessions       SessionStore
-	loginLimiter   *loginRateLimiter
-	concurrencySem chan struct{}
-	liveWSSem      chan struct{}
-	mediaStreamSem chan struct{}
-	clock          func() time.Time
-	random         io.Reader
-	unregReload    func()
+	addr            string
+	tlsMode         bool
+	tlsConfig       *tls.Config
+	cookieName      string
+	secureCookie    bool
+	allowedOrigins  map[string]struct{}
+	allowedHosts    map[string]struct{}
+	auth            AdminIdentityVerifier
+	projection      InventoryReader
+	caps            CapabilityOptions
+	ops             fleetcore.OpsController
+	frames          fleetcore.FramePreviewer
+	live            fleetcore.LiveController
+	recordings      fleetcore.RecordingController
+	breakglass      fleetcore.BreakGlassVerifier
+	audit           *fleetcore.AuditLedger
+	metrics         HTTPMetrics
+	onError         func(category string)
+	sessionTTL      time.Duration
+	sessions        SessionStore
+	sessionRepo     SessionRepository
+	loginLimiter    *loginRateLimiter
+	concurrencySem  chan struct{}
+	liveWSSem       chan struct{}
+	mediaStreamSem  chan struct{}
+	clock           func() time.Time
+	random          io.Reader
+	unregReload     func()
+	unregRevoke     func()
+	unregRecInvalid func()
 
-	playbackMu     sync.Mutex
-	playbackGrants map[playbackGrantKey]*playbackGrant
+	playbackMu       sync.Mutex
+	sessionRevokeSeq map[string]uint64 // M18/M19: per-session revoke counter (no cross-admin interference)
+	revokePruneGen   uint64            // M18: prevents 0->1->0 wrap after map pruning
+	recInvalidSeq    map[string]uint64 // M13: per-recordingRef invalidation counter (prevents post-eviction grant commit)
+	recPruneGen      uint64            // M13: prevents 0->1->0 wrap after recInvalidSeq pruning
+	playbackGrants   map[playbackGrantKey]*playbackGrant
 
 	lifecycleMu sync.Mutex
 	closing     atomic.Bool
@@ -331,20 +341,33 @@ func New(opts Options) (*Server, error) {
 			lastRefill: clock().UTC(),
 			clock:      clock,
 		},
-		concurrencySem: make(chan struct{}, maxConc),
-		liveWSSem:      make(chan struct{}, defaultMaxLiveWSConns),
-		mediaStreamSem: make(chan struct{}, defaultMaxMediaStreams),
-		playbackGrants: make(map[playbackGrantKey]*playbackGrant),
-		clock:          clock,
-		random:         random,
-		listener:       opts.Listener,
+		concurrencySem:   make(chan struct{}, maxConc),
+		liveWSSem:        make(chan struct{}, defaultMaxLiveWSConns),
+		mediaStreamSem:   make(chan struct{}, defaultMaxMediaStreams),
+		sessionRevokeSeq: make(map[string]uint64),
+		recInvalidSeq:    make(map[string]uint64),
+		playbackGrants:   make(map[playbackGrantKey]*playbackGrant),
+		clock:            clock,
+		random:           random,
+		listener:         opts.Listener,
 	}
-	sessions := opts.Sessions
-	if sessions == nil {
-		sessions = newMemorySessionStore(maxSessions, idleTTL, clock, srv.revokeSessionBoundResources)
+	if opts.SessionRepo != nil {
+		srv.sessionRepo = opts.SessionRepo
+		if notifier, ok := opts.SessionRepo.(SessionRevocationNotifier); ok {
+			srv.unregRevoke = notifier.OnRevoke(srv.revokeSessionBoundResources)
+		}
+	} else {
+		sessions := opts.Sessions
+		if sessions == nil {
+			sessions = newMemorySessionStore(maxSessions, idleTTL, clock, srv.revokeSessionBoundResources)
+		}
+		srv.sessions = sessions
+		srv.sessionRepo = &sessionStoreRepoAdapter{store: sessions}
 	}
-	srv.sessions = sessions
 	srv.unregReload = opts.Authenticator.AddReloadHook(srv.purgeRevokedSessions)
+	if recNotifier, ok := opts.Recordings.(fleetcore.RecordingInvalidationNotifier); ok {
+		srv.unregRecInvalid = recNotifier.OnRecordingInvalidated(srv.RevokePlaybackGrantsForRecording)
+	}
 	return srv, nil
 }
 
@@ -514,6 +537,24 @@ func (s *Server) revokeSessionBoundResources(sessionKey string) {
 	}
 	var canceled []*playbackGrant
 	s.playbackMu.Lock()
+	if s.sessionRevokeSeq == nil {
+		s.sessionRevokeSeq = make(map[string]uint64)
+	}
+	if len(s.sessionRevokeSeq) > 2048 {
+		// Bounded pruning: retain only keys still referenced by live playback grants
+		// and bump revokePruneGen so concurrent 0->1->0 checks still detect revocation (M18).
+		activeKeys := make(map[string]struct{}, len(s.playbackGrants))
+		for k := range s.playbackGrants {
+			activeKeys[k.sessionKey] = struct{}{}
+		}
+		for sk := range s.sessionRevokeSeq {
+			if _, keep := activeKeys[sk]; !keep {
+				delete(s.sessionRevokeSeq, sk)
+			}
+		}
+		s.revokePruneGen++
+	}
+	s.sessionRevokeSeq[sessionKey]++
 	for k, g := range s.playbackGrants {
 		if k.sessionKey == sessionKey {
 			canceled = append(canceled, g)
@@ -523,6 +564,73 @@ func (s *Server) revokeSessionBoundResources(sessionKey string) {
 	s.playbackMu.Unlock()
 	for _, g := range canceled {
 		g.revoke()
+	}
+}
+
+// RevokePlaybackGrantsForRecording immediately cancels and deletes all cached
+// playback grants referencing recordingRef (e.g., when a federated peer is
+// removed or a recording is evicted from the catalog, ADR 0065 M13).
+func (s *Server) RevokePlaybackGrantsForRecording(recordingRef string) {
+	if s == nil || recordingRef == "" {
+		return
+	}
+	var canceled []*playbackGrant
+	s.playbackMu.Lock()
+	if s.recInvalidSeq == nil {
+		s.recInvalidSeq = make(map[string]uint64)
+	}
+	if len(s.recInvalidSeq) > 2048 {
+		activeRefs := make(map[string]struct{}, len(s.playbackGrants))
+		for k := range s.playbackGrants {
+			activeRefs[k.recordingRef] = struct{}{}
+		}
+		for rr := range s.recInvalidSeq {
+			if _, keep := activeRefs[rr]; !keep {
+				delete(s.recInvalidSeq, rr)
+			}
+		}
+		s.recPruneGen++
+	}
+	s.recInvalidSeq[recordingRef]++
+	for k, g := range s.playbackGrants {
+		if k.recordingRef == recordingRef {
+			canceled = append(canceled, g)
+			delete(s.playbackGrants, k)
+		}
+	}
+	s.playbackMu.Unlock()
+	for _, g := range canceled {
+		g.revoke()
+	}
+}
+
+// ReverifyActiveSessions re-checks all locally tracked playback grants AND
+// live-only sessions against the distributed SessionRepository (e.g. after
+// Redis Pub/Sub reconnect, H13), failing closed on store errors.
+func (s *Server) ReverifyActiveSessions(ctx context.Context) {
+	if s == nil || s.sessionRepo == nil || s.closing.Load() {
+		return
+	}
+	seen := make(map[string]struct{})
+	s.playbackMu.Lock()
+	for k := range s.playbackGrants {
+		seen[k.sessionKey] = struct{}{}
+	}
+	s.playbackMu.Unlock()
+	if s.live != nil {
+		if tracker, ok := s.live.(interface{ ActiveFleetSessions() []string }); ok {
+			for _, sk := range tracker.ActiveFleetSessions() {
+				if sk != "" {
+					seen[sk] = struct{}{}
+				}
+			}
+		}
+	}
+	for sk := range seen {
+		active, storeErr := s.isSessionKeyActiveStatus(ctx, sk)
+		if storeErr || !active {
+			s.revokeSessionBoundResources(sk)
+		}
 	}
 }
 
@@ -536,11 +644,32 @@ func (s *Server) tryBeginSensitive() bool {
 	return true
 }
 
-func (s *Server) isSessionKeyActive(sessionKey string) bool {
-	if s == nil || s.sessions == nil || sessionKey == "" || s.closing.Load() {
-		return false
+func (s *Server) isSessionKeyActiveStatus(ctx context.Context, sessionKey string) (active bool, storeErr bool) {
+	if s == nil || s.sessionRepo == nil || sessionKey == "" || s.closing.Load() {
+		return false, false
 	}
-	return s.sessions.HasSessionKey(sessionKey)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ok, err := s.sessionRepo.IsActive(ctx, sessionKey)
+	if err != nil {
+		if s.onError != nil {
+			s.onError("fleet_session_liveness_error")
+		}
+		return false, true
+	}
+	return ok, false
+}
+
+func (s *Server) isSessionKeyActive(ctx context.Context, sessionKey string) bool {
+	active, _ := s.isSessionKeyActiveStatus(ctx, sessionKey)
+	return active
+}
+
+// IsSessionKeyActive reports whether sessionKey is currently active in the
+// configured SessionRepository without touching idle expiry (ADR 0065).
+func (s *Server) IsSessionKeyActive(ctx context.Context, sessionKey string) bool {
+	return s.isSessionKeyActive(ctx, sessionKey)
 }
 
 func (s *Server) revokeAllActiveStreams() {
@@ -549,7 +678,8 @@ func (s *Server) revokeAllActiveStreams() {
 	}
 	var canceled []*playbackGrant
 	s.playbackMu.Lock()
-	for _, g := range s.playbackGrants {
+	for k, g := range s.playbackGrants {
+		s.sessionRevokeSeq[k.sessionKey]++
 		canceled = append(canceled, g)
 	}
 	s.playbackGrants = make(map[playbackGrantKey]*playbackGrant)
@@ -574,6 +704,12 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 	if s.unregReload != nil {
 		s.unregReload()
+	}
+	if s.unregRevoke != nil {
+		s.unregRevoke()
+	}
+	if s.unregRecInvalid != nil {
+		s.unregRecInvalid()
 	}
 	s.revokeAllActiveStreams()
 
@@ -620,7 +756,11 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		g.revoke()
 	}
 
-	if closer, ok := s.sessions.(interface{ Close() }); ok {
+	if closer, ok := s.sessionRepo.(interface{ Close() }); ok {
+		closer.Close()
+	} else if closer, ok := s.sessionRepo.(interface{ Close() error }); ok {
+		_ = closer.Close()
+	} else if closer, ok := s.sessions.(interface{ Close() }); ok {
 		closer.Close()
 	}
 	return shutErr
@@ -649,7 +789,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	// L1: Guard nil receiver / request BEFORE dereferencing any field on s or r.
-	if s == nil || r == nil || s.auth == nil || s.projection == nil || s.sessions == nil {
+	if s == nil || r == nil || s.auth == nil || s.projection == nil || s.sessionRepo == nil {
 		setSecurityHeaders(w.Header(), false)
 		writeJSONError(w, http.StatusServiceUnavailable, "FLEET_UNAVAILABLE", "fleet console is unavailable")
 		return
@@ -741,8 +881,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 5. Uniform Mandatory Session Gate covering /, /assets/*, GET/DELETE /auth/session,
 	//    /api/v1/*, and any unknown path (preventing unauthenticated enumeration).
-	sessionID, session, ok := s.requireSession(w, r)
-	if !ok {
+	sessionID, session, state := s.requireSession(w, r)
+	if state == sessionStoreError {
+		s.observeOutcome("error")
+		writeJSONErrorForMethod(w, r.Method, http.StatusServiceUnavailable, "FLEET_SESSION_UNAVAILABLE", "session store is unavailable")
+		return
+	}
+	if state != sessionValid {
 		s.observeOutcome("unauthenticated")
 		if path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) && acceptsHTML(r.Header.Get("Accept")) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")

@@ -2,7 +2,7 @@
 
 [English](fleet-console.md)
 
-**Sandbox Fleet Console**（`internal/fleet/`、`server/fleet/`）是一个**严格可选、默认关闭、纯基础设施定位**的运维观测与治理附加模块（架构定案见 [ADR 0059](adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md)、[ADR 0060](adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md) 与 [ADR 0064](adr/0064-enterprise-production-fleet-console.md)）。
+**Sandbox Fleet Console**（`internal/fleet/`、`server/fleet/`）是一个**严格可选、默认关闭、纯基础设施定位**的运维观测与治理附加模块（架构定案见 [ADR 0059](adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md)、[ADR 0060](adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md)、[ADR 0064](adr/0064-enterprise-production-fleet-console.md) 与 [ADR 0065](adr/0065-distributed-fleet-federation-and-ha-sessions.md)）。
 
 - **Sandbox Core 保持独立纯粹**：仅需运行 `sandbox serve` 或嵌入 Go 运行时内核的开发者无需配置、启动或链接任何控制台代码。
 - **默认关闭零运行开销（`fleet.enabled = false`）**：零监听端口、零路由注册、零投影状态、零后台协程、无需填写任何 Fleet 认证配置。
@@ -149,7 +149,7 @@ credentials_file = "/absolute/path/to/fleet-admins.json"
 | `GET /auth/session` | *（无）* | 返回当前管理员主体信息、过期时间与 `csrf_token`。 |
 | `DELETE /auth/session` | *（无）* | 吊销当前会话（需精确 `Origin` 与 `X-CSRF-Token`）。 |
 | `GET /api/v1/overview` | *（无）* | 返回工作区/槽位/隔离等级/健康态/隔离槽位汇总、Warm Pool 水位及投影新鲜度与覆盖率。 |
-| `GET /api/v1/workspaces` | `state`、`isolation_profile`、`capability`、`quarantined`、`anomaly`、`limit`（`1..200`）、`cursor` | 多维筛选与稳定游标分页的脱敏工作区列表。 |
+| `GET /api/v1/workspaces` | `cluster_alias`、`state`、`isolation_profile`、`capability`、`quarantined`、`anomaly`、`limit`（`1..200`）、`cursor` | 多维筛选与稳定游标分页的脱敏工作区列表（联邦模式下附带可读的所属集群标签 `cluster_alias`）。 |
 | `GET /api/v1/workspaces/{resource_ref}` | *（无）* | 单个工作区的脱敏详情，包含不透明 `slot_ref`、槽位状态、空闲时长、访问模式、出网别名与错误分类。 |
 | `GET /api/v1/capabilities` | *（无）* | 返回服务端启用状态、运行时可用性与当前管理员 Scope 的有效交集。 |
 | `GET /api/v1/operations` | `limit`（`1..200`） | 按最新优先返回脱敏后的应急操作与 Break-Glass 审计账本。 |
@@ -206,3 +206,31 @@ credentials_file = "/absolute/path/to/fleet-admins.json"
 - **独立低基数 Prometheus 指标监听器（`[fleet.metrics]`）**：可选独立 `GET`/`HEAD /metrics` 端点，仅输出闭合枚举标签指标（零租户/工作区/槽位/IP/UID 标签）。
 
 完整生产级约束详见 [ADR 0064](adr/0064-enterprise-production-fleet-console.md)。
+
+---
+
+## 分布式多集群联邦与高可用控制台（`ADR 0065`）
+
+针对跨多个 Kubernetes 集群或边缘节点的分布式生产部署，Enterprise Fleet Console 支持**多集群状态汇总**、**跨节点远程管理**与**多副本高可用共享会话**，同时保持 Sandbox Core 与 `-tags nofleet` 零耦合：
+
+### 1. 多集群统一状态汇总
+
+- **多集群只读 Kubernetes 采集（`[[fleet.enterprise_source.kubernetes_clusters]]`）**：单个中心 Hub 可同时只读汇总最多 32 个 Kubernetes 集群（与单集群开关 `kubernetes_enabled = true` 互斥）。每个工作区与槽位均生成按集群作用域隔离的不透明 HMAC 引用（`ws_*`、`slot_*`），并在控制台界面与 `GET /api/v1/workspaces?cluster_alias=<alias>` 中清晰展示和筛选所属集群。
+- **Hub-Spoke 联邦节点（`[[fleet.enterprise_source.peers]]`）**：通过双向 mTLS（TLS 1.2+ AEAD、固定 CA、Hub 客户端证书及可选 mode-`0600` Bearer 令牌）对接最多 32 个区域 Spoke 节点（通过 `sandbox fleet peer` 或 `cmd.NewEnterpriseFleetPeerAssembly` 部署）。Spoke 节点仅向授权 Hub 暴露脱敏库存快照与按需开启的远程控制端口，且严格禁止 Peer 之间递归级联。
+
+### 2. 跨节点远程管理与双层安全门禁
+
+按 Peer 独立开启 `enable_ops`、`enable_frame_preview`、`enable_live`、`enable_playback` 后，中心 Hub 可将应急停机/销毁、按需单帧截屏、实时 Terminal/RFB WebSocket 画面与接管、以及 Seekable WebM HTTP `206` 录屏回放透明路由至所属节点：
+
+- **第一层（中心 Hub）**：统一执行 HTTPS、OIDC/mTLS/Bearer 认证、RBAC Scope、CSRF、精确 `Origin`、Break-Glass 核验，并在持久化 `AuditLedger` 中以共享 `op_id` 记录“派发前意图 + 派发后结果”。浏览器 Cookie、OIDC JWT、原始 Break-Glass 票据、Peer 内部地址与 Peer 连接令牌**绝不越界透传**。
+- **第二层（Spoke Peer）**：校验 mTLS 与短期（`<= 60s`）Hub 签发的 **Ed25519 目标绑定委托令牌**，精确锁定 `peer_id`、`source_epoch`、`operation_id`、`workspace_handle`、`slot_handle`、`peer_session_id`、`recording_handle`/`recording_version` 与代际 Fencing。变更与建连请求执行原子防重放去重（`>= 120s` 窗口），录屏终结具备存储级原子版本校验，WebM 分块拉流强制 `If-Match` 版本锁定，且 Peer 端独立强制执行 `<= 60s` 的人工接管硬租约上限。
+
+### 3. 多副本高可用中心 Hub（`fleet.ha_replica_mode = true`）
+
+在会话亲和负载均衡后部署多副本 Enterprise Hub 时：
+
+- **Redis / Valkey 共享浏览器会话（`[fleet.session_store]`）**：配置 `mode = "redis"` 并强制启用 TLS（`redis_tls_required = true`）。基于 Redis 服务端 `TIME` 的原子 Lua 脚本统一强制全局 `max_sessions` 与滑动空闲过期；会话吊销通过 Redis Pub/Sub 实时广播至全部副本（断线重连自动全量复核，WebSocket 连接在底层套接字级强制 `<= 500ms` 断开）。
+- **跨副本一致身份与脱敏映射**：配置共享 32 字节 `fleet.redaction_key_file`、显式 `fleet.replica_id`（写入每条持久化审计记录）以及共享单调递增 `fleet.policy_revision >= 1`，确保跨副本引用与凭据代际完全一致，且删除并重新添加凭据不会复活旧会话。
+- **分布式 Break-Glass 校验要求**：当 `ha_replica_mode = true` 且开启敏感能力（`frame_preview`、`live`、`playback`）时，启动期自动拒绝单机文件防重放账本，强制注入 `fleet.DistributedBreakGlassVerifier`（例如 ADR 0054 的独立 `break-glass-controller` 适配器）。
+
+完整架构设计与配置示例请参阅 [ADR 0065](adr/0065-distributed-fleet-federation-and-ha-sessions.md) 与 [`examples/fleet-console/enterprise.example.toml`](../examples/fleet-console/enterprise.example.toml)。

@@ -19,6 +19,7 @@ const (
 	defaultTombstoneTTL   = 5 * time.Minute
 	defaultMaxEventQueue  = 256
 	defaultFetchTimeout   = 3 * time.Second
+	maxFutureClockSkew    = 30 * time.Second
 	maxCursorLen          = 256
 	maxParallelFetches    = 4
 )
@@ -41,21 +42,28 @@ type ProjectionConfig struct {
 }
 
 type sourceState struct {
-	source      InventorySource
-	name        string
-	fetchMu     sync.Mutex // per-source single-flight I/O serialization (R1)
-	dataMu      sync.Mutex // brief in-memory lock for cached per-source snapshot
-	attemptSeq  uint64     // monotonic per-source attempt sequence (R1)
-	status      SourceStatus
-	asOf        time.Time
-	truncated   bool
-	workspaces  []WorkspaceDetail
-	qTotal      int
-	qRunning    int
-	warmPool    WarmPoolSnapshot
-	quota       QuotaSummary
-	hibernation HibernationSummary
-	erasure     ErasureSummary
+	source       InventorySource
+	name         string
+	sourceID     string
+	clusterAlias string
+	scopedRefs   bool
+	fetchMu      sync.Mutex // per-source single-flight I/O serialization (R1)
+	dataMu       sync.Mutex // brief in-memory lock for cached per-source snapshot
+	attemptSeq   uint64     // monotonic per-source attempt sequence (R1)
+	status       SourceStatus
+	sourceEpoch  string
+	asOf         time.Time
+	truncated    bool
+	workspaces   []WorkspaceDetail
+	wsRoutes     map[string]ResourceBinding
+	slotRoutes   map[string]ResourceBinding
+	qTotal       int
+	qRunning     int
+	qItems       []SanitizedQuarantinedSlot
+	warmPool     WarmPoolSnapshot
+	quota        QuotaSummary
+	hibernation  HibernationSummary
+	erasure      ErasureSummary
 }
 
 type projectedSnapshot struct {
@@ -68,8 +76,13 @@ type projectedSnapshot struct {
 	coverage           Coverage
 	workspaces         []WorkspaceDetail // sorted by (StateRank, ResourceRef)
 	byRef              map[string]WorkspaceDetail
+	wsRoutes           map[string]ResourceBinding
+	slotRoutes         map[string]ResourceBinding
+	sourceStatus       map[string]SourceStatus
+	sourceAsOf         map[string]time.Time
 	quarantinedTotal   int
 	quarantinedRunning int
+	quarantinedItems   []SanitizedQuarantinedSlot
 	warmPool           WarmPoolSummary
 	quota              QuotaSummary
 	hibernation        HibernationSummary
@@ -155,13 +168,17 @@ func NewProjection(cfg ProjectionConfig, sources []InventorySource, redactor *Re
 	metrics.ConfigureFreshness(cfg.Clock, cfg.StaleAfter)
 
 	seen := make(map[string]struct{}, len(sources))
+	seenIDs := make(map[string]struct{}, len(sources))
+	seenAliases := make(map[string]struct{}, len(sources))
 	states := make([]*sourceState, 0, len(sources))
 	initCoverage := make([]SourceCoverage, 0, len(sources))
+	multiSource := len(sources) > 1
 	for _, src := range sources {
 		if src == nil {
 			return nil, fmt.Errorf("%w: nil InventorySource", ErrInvalidConfig)
 		}
-		name := strings.TrimSpace(src.Descriptor().Name)
+		desc := src.Descriptor()
+		name := strings.TrimSpace(desc.Name)
 		if !isSafeIdentifier(name) {
 			return nil, fmt.Errorf("%w: invalid source name %q", ErrInvalidConfig, name)
 		}
@@ -169,10 +186,37 @@ func NewProjection(cfg ProjectionConfig, sources []InventorySource, redactor *Re
 			return nil, fmt.Errorf("%w: duplicate source name %q", ErrInvalidConfig, name)
 		}
 		seen[name] = struct{}{}
+
+		sourceID := strings.TrimSpace(desc.SourceID)
+		if sourceID == "" {
+			sourceID = name
+		}
+		if !isSafeIdentifier(sourceID) {
+			return nil, fmt.Errorf("%w: invalid source_id %q", ErrInvalidConfig, sourceID)
+		}
+		if _, dup := seenIDs[sourceID]; dup {
+			return nil, fmt.Errorf("%w: duplicate source_id %q", ErrInvalidConfig, sourceID)
+		}
+		seenIDs[sourceID] = struct{}{}
+
+		clusterAlias := strings.TrimSpace(desc.ClusterAlias)
+		if clusterAlias != "" {
+			if !IsValidClusterAlias(clusterAlias) {
+				return nil, fmt.Errorf("%w: invalid cluster_alias %q", ErrInvalidConfig, clusterAlias)
+			}
+			if _, dup := seenAliases[clusterAlias]; dup {
+				return nil, fmt.Errorf("%w: duplicate cluster_alias %q", ErrInvalidConfig, clusterAlias)
+			}
+			seenAliases[clusterAlias] = struct{}{}
+		}
+
 		states = append(states, &sourceState{
-			source: src,
-			name:   name,
-			status: SourceUnavailable,
+			source:       src,
+			name:         name,
+			sourceID:     sourceID,
+			clusterAlias: clusterAlias,
+			scopedRefs:   desc.ScopedRefs || multiSource,
+			status:       SourceUnavailable,
 		})
 		initCoverage = append(initCoverage, SourceCoverage{
 			Name:   name,
@@ -194,7 +238,11 @@ func NewProjection(cfg ProjectionConfig, sources []InventorySource, redactor *Re
 				AvailableSources: 0,
 				Sources:          initCoverage,
 			},
-			byRef: make(map[string]WorkspaceDetail),
+			byRef:        make(map[string]WorkspaceDetail),
+			wsRoutes:     make(map[string]ResourceBinding),
+			slotRoutes:   make(map[string]ResourceBinding),
+			sourceStatus: make(map[string]SourceStatus),
+			sourceAsOf:   make(map[string]time.Time),
 			warmPool: WarmPoolSummary{
 				ReadyByCapability: map[string]int{},
 			},

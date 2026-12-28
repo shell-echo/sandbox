@@ -259,6 +259,7 @@
       wsUnavailable: "Unable to load workspace details ({msg}).",
       btnRevokeAccess: "Revoke All Access",
       btnDestroyWS: "Delete Workspace",
+      kvCluster: "Cluster",
       kvTenant: "Tenant",
       kvGenRev: "Version",
       kvEgress: "Network Policy",
@@ -553,6 +554,7 @@
       wsUnavailable: "暂时无法加载工作区详情（{msg}）。",
       btnRevokeAccess: "中断所有访问",
       btnDestroyWS: "删除工作区",
+      kvCluster: "所属集群",
       kvTenant: "所属租户",
       kvGenRev: "版本号",
       kvEgress: "网络策略",
@@ -1458,6 +1460,13 @@
       refBtn.setAttribute("aria-label", t("ariaInspectWS", { ref: ws.resource_ref }));
       refBtn.addEventListener("click", function () { openDetail(ws.resource_ref); });
       tdRef.appendChild(refBtn);
+      if (ws.cluster_alias) {
+        const clusterChip = document.createElement("span");
+        clusterChip.className = "cap-chip";
+        clusterChip.textContent = ws.cluster_alias;
+        tdRef.appendChild(document.createTextNode(" "));
+        tdRef.appendChild(clusterChip);
+      }
 
       const tdTenant = document.createElement("td");
       tdTenant.className = "mono-text";
@@ -2750,6 +2759,9 @@
 
     const dl = document.createElement("dl");
     dl.className = "kv-list";
+    if (ws.cluster_alias) {
+      addKVRow(dl, t("kvCluster"), ws.cluster_alias);
+    }
     addKVRow(dl, t("kvTenant"), ws.tenant_alias);
     addKVRow(dl, t("kvGenRev"), "g" + ws.workspace_generation + " / r" + ws.revision);
     addKVRow(dl, t("kvEgress"), labelNet(ws.egress_policy_alias));

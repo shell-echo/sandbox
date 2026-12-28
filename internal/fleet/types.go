@@ -216,7 +216,7 @@ const (
 // NormalizeErrorCategory classifies raw error codes into a closed enum.
 func NormalizeErrorCategory(raw string) ErrorCategory {
 	s := strings.ToLower(strings.TrimSpace(raw))
-	if s == "" {
+	if s == "" || s == "none" {
 		return ErrorNone
 	}
 	switch {
@@ -349,13 +349,17 @@ const (
 
 // SourceDescriptor uniquely names a registered read-only InventorySource.
 type SourceDescriptor struct {
-	Name string
+	Name         string
+	SourceID     string // stable internal source identity; defaults to Name
+	ClusterAlias string // optional Hub-configured display slug (^[a-z0-9][a-z0-9-]{0,31}$)
+	ScopedRefs   bool   // when true, derive source-scoped v2 opaque refs (ADR 0065)
 }
 
 // RawSlot is the internal, unsanitized read-only slot record returned by an
 // InventorySource before redaction and normalization.
 type RawSlot struct {
 	SlotID              string
+	SlotHandle          string // optional stable peer/source handle for remote routing (defaults to SlotID)
 	CapabilityID        string
 	SlotGeneration      uint64
 	AccessMode          string
@@ -376,15 +380,27 @@ type RawSlot struct {
 // by an InventorySource before redaction and normalization.
 type RawWorkspace struct {
 	WorkspaceID      string
+	WorkspaceHandle  string // optional stable peer/source handle for remote routing (defaults to WorkspaceID)
 	TenantID         string
 	Generation       uint64
 	State            string
 	IsolationProfile IsolationProfile
 	NetworkPolicyRef string
 	WorkspaceKeyHash string // internal correlation only; never serialized
+	Quarantined      bool   // optional pre-classified quarantine state from a sanitized peer
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	Slots            []RawSlot
+}
+
+// SanitizedQuarantinedSlot is the redacted quarantined-slot summary retained
+// in Projection snapshots for atomic federation inventory export (ADR 0065).
+type SanitizedQuarantinedSlot struct {
+	SlotRef        string
+	WorkspaceRef   string
+	Running        bool
+	CapabilityType string
+	ObservedAt     time.Time
 }
 
 // RawQuarantinedSlot is the internal read-only representation of an untracked
@@ -462,6 +478,7 @@ type ErasureSummary struct {
 // SourceSnapshot is returned by InventorySource.Fetch.
 type SourceSnapshot struct {
 	ObservedAt  time.Time
+	SourceEpoch string // optional incarnation/epoch identifier invalidated on peer restart/key rotation
 	Degraded    bool
 	Workspaces  []RawWorkspace
 	Quarantined []RawQuarantinedSlot
@@ -539,6 +556,7 @@ type OverviewResponse struct {
 // WorkspaceSummary is the sanitized wire DTO for workspace list items.
 type WorkspaceSummary struct {
 	ResourceRef           string           `json:"resource_ref"`
+	ClusterAlias          string           `json:"cluster_alias,omitempty"`
 	TenantAlias           string           `json:"tenant_alias"`
 	WorkspaceGeneration   uint64           `json:"workspace_generation"`
 	Revision              uint64           `json:"revision"`
@@ -599,6 +617,7 @@ type WorkspaceListResponse struct {
 type WorkspaceFilter struct {
 	State            WorkspaceState
 	IsolationProfile IsolationProfile
+	ClusterAlias     string
 	Capability       string
 	Quarantined      *bool
 	Anomaly          *bool

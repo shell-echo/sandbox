@@ -63,6 +63,15 @@ type VerifiedBreakGlassTicket struct {
 	ExpiresAt      time.Time
 }
 
+// DistributedBreakGlassVerifier is an optional marker interface implemented
+// ONLY by BreakGlassVerifier implementations backed by shared multi-replica
+// replay protection (e.g. ADR 0054 external break-glass controller or shared DB).
+// Single-node file-locked verifiers MUST NOT implement this interface (ADR 0065 C1.1).
+type DistributedBreakGlassVerifier interface {
+	BreakGlassVerifier
+	IsDistributedBreakGlass() bool
+}
+
 // BreakGlassVerifier is the dependency-inverted cryptographic Break-Glass
 // verification and atomic single-use consumption port (ADR 0064).
 //

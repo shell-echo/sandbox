@@ -65,8 +65,8 @@ go build -tags nofleet -o sandbox-core .
 ## Files
 
 - [`config.example.toml`](config.example.toml) — Minimal Solo development configuration showing separate `[server.api_auth]` and `[fleet.auth]` credential domains.
-- [`enterprise.example.toml`](enterprise.example.toml) — Enterprise production configuration for the independent `sandbox fleet serve` command (HTTPS + OIDC JWKS + Kubernetes `k8ssource` + hash-chained audit ledger + low-cardinality Prometheus `/metrics`).
+- [`enterprise.example.toml`](enterprise.example.toml) — Enterprise production configuration for `sandbox fleet serve` (HTTPS + OIDC JWKS + Kubernetes `k8ssource` + commented templates for ADR 0065 multi-cluster `kubernetes_clusters`, Hub-Spoke mTLS `peers` with `sandbox fleet peer`, Ed25519 delegation, and HA Redis/Valkey `session_store`).
 - [`run-solo-fleet-demo.sh`](run-solo-fleet-demo.sh) — Zero-Docker Solo launcher (`runtime.driver = "fake"`) for read-only metadata and fenced Ops.
 - [`run-docker-fleet-live-demo.sh`](run-docker-fleet-live-demo.sh) — Real Docker launcher demonstrating On-Demand Frame Preview, Live RFB 3.8 `<canvas>` viewing, fenced Human Takeover, and Seekable WebM Range playback.
 
-See [Fleet Console Guide](../../docs/fleet-console.md), [ADR 0059](../../docs/adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md), [ADR 0060](../../docs/adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md), and [ADR 0064](../../docs/adr/0064-enterprise-production-fleet-console.md) for the complete Solo & Enterprise security boundaries.
+See [Fleet Console Guide](../../docs/fleet-console.md), [ADR 0059](../../docs/adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md), [ADR 0060](../../docs/adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md), [ADR 0064](../../docs/adr/0064-enterprise-production-fleet-console.md), and [ADR 0065](../../docs/adr/0065-distributed-fleet-federation-and-ha-sessions.md) for the complete Solo, Enterprise, and Multi-Cluster Federation security boundaries.

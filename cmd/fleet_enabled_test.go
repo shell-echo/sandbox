@@ -80,6 +80,7 @@ func TestFleetPrecheckFailClosedCases(t *testing.T) {
 			Host:                  "127.0.0.1",
 			Port:                  8088,
 			Auth:                  config.FleetAuthConfig{Mode: config.FleetAuthBearerFile, CredentialsFile: fleetCreds},
+			SessionStore:          config.FleetSessionStoreConfig{RedisTLSRequired: true},
 			SessionTTLSeconds:     1800,
 			IdleTTLSeconds:        900,
 			MaxSessions:           64,

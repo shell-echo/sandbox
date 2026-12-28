@@ -121,6 +121,8 @@ func filterDigest(f WorkspaceFilter) string {
 	b.WriteByte('|')
 	b.WriteString(string(f.IsolationProfile))
 	b.WriteByte('|')
+	b.WriteString(f.ClusterAlias)
+	b.WriteByte('|')
 	b.WriteString(f.Capability)
 	b.WriteByte('|')
 	if f.Quarantined != nil {
@@ -187,6 +189,9 @@ func (p *Projection) ListWorkspaces(filter WorkspaceFilter) (WorkspaceListRespon
 	}
 	if filter.IsolationProfile != "" && !IsValidIsolationProfile(filter.IsolationProfile) {
 		return WorkspaceListResponse{}, fmt.Errorf("%w: invalid isolation_profile", ErrInvalidFilter)
+	}
+	if filter.ClusterAlias != "" && !IsValidClusterAlias(filter.ClusterAlias) {
+		return WorkspaceListResponse{}, fmt.Errorf("%w: invalid cluster_alias", ErrInvalidFilter)
 	}
 	if filter.Capability != "" {
 		if !isSafeIdentifier(filter.Capability) {
@@ -269,11 +274,139 @@ func (p *Projection) GetWorkspace(ref string) (WorkspaceDetailResponse, error) {
 	}, nil
 }
 
+// ExportAtomicSnapshot exports overview metadata, all visible WorkspaceDetails,
+// and all sanitized quarantined slots from ONE single read-locked snapshot so
+// PeerServer inventory exports never experience cross-revision tearing (ADR 0065 M04/M06).
+func (p *Projection) ExportAtomicSnapshot() (OverviewResponse, []WorkspaceDetail, []SanitizedQuarantinedSlot) {
+	now := p.clock().UTC()
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+
+	wsByState := make(map[string]int)
+	wsByIso := make(map[string]int)
+	wsByHealth := make(map[string]int)
+	slotsByState := make(map[string]int)
+	slotsByCap := make(map[string]int)
+	anomalies := 0
+	slotsTotal := 0
+
+	workspaces := make([]WorkspaceDetail, 0, len(p.snap.workspaces))
+	for _, ws := range p.snap.workspaces {
+		workspaces = append(workspaces, cloneWorkspaceDetail(ws))
+		wsByState[string(ws.State)]++
+		wsByIso[string(ws.IsolationProfile)]++
+		wsByHealth[string(ws.HealthStatus)]++
+		if ws.Anomaly {
+			anomalies++
+		}
+		slotsTotal += len(ws.Slots)
+		for _, sl := range ws.Slots {
+			slotsByState[string(sl.State)]++
+			slotsByCap[sl.CapabilityType]++
+		}
+	}
+
+	wpCopy := WarmPoolSummary{
+		Available:         p.snap.warmPool.Available,
+		ReadyByCapability: make(map[string]int, len(p.snap.warmPool.ReadyByCapability)),
+		TotalReady:        p.snap.warmPool.TotalReady,
+		ClaimHits:         p.snap.warmPool.ClaimHits,
+		ColdFallbacks:     p.snap.warmPool.ColdFallbacks,
+		ExpiredRecycled:   p.snap.warmPool.ExpiredRecycled,
+		CreateErrors:      p.snap.warmPool.CreateErrors,
+	}
+	for k, v := range p.snap.warmPool.ReadyByCapability {
+		wpCopy.ReadyByCapability[k] = v
+	}
+
+	overview := OverviewResponse{
+		Projection:            p.buildMetaLocked(now),
+		WorkspacesTotal:       len(p.snap.workspaces),
+		WorkspacesByState:     wsByState,
+		WorkspacesByIsolation: wsByIso,
+		WorkspacesByHealth:    wsByHealth,
+		AnomalyWorkspaces:     anomalies,
+		SlotsTotal:            slotsTotal,
+		SlotsByState:          slotsByState,
+		SlotsByCapability:     slotsByCap,
+		QuarantinedSlots:      p.snap.quarantinedTotal,
+		QuarantinedRunning:    p.snap.quarantinedRunning,
+		WarmPool:              wpCopy,
+	}
+	if p.snap.quota.Available {
+		q := p.snap.quota
+		overview.Quota = &q
+	}
+	if p.snap.hibernation.Available {
+		h := p.snap.hibernation
+		overview.Hibernation = &h
+	}
+	if p.snap.erasure.Available {
+		e := p.snap.erasure
+		overview.Erasure = &e
+	}
+
+	qItems := make([]SanitizedQuarantinedSlot, len(p.snap.quarantinedItems))
+	copy(qItems, p.snap.quarantinedItems)
+	return overview, workspaces, qItems
+}
+
+// ResolveWorkspaceTarget atomically resolves a visible workspace resource_ref
+// into its immutable internal routing tuple, verifying source availability and
+// freshness under a single snapshot read lock (ADR 0065 D1).
+func (p *Projection) ResolveWorkspaceTarget(wsRef string) (ResourceBinding, error) {
+	if !IsValidWorkspaceRef(wsRef) {
+		return ResourceBinding{}, fmt.Errorf("%w: invalid resource_ref", ErrInvalidFilter)
+	}
+	now := p.clock().UTC()
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+
+	bind, ok := p.snap.wsRoutes[wsRef]
+	if !ok {
+		return ResourceBinding{}, ErrNotFound
+	}
+	if p.snap.sourceStatus[bind.SourceID] != SourceAvailable {
+		return ResourceBinding{}, fmt.Errorf("%w: target source is not available", ErrUnavailable)
+	}
+	if err := ValidateTargetBindingFreshness(now, p.snap.sourceAsOf[bind.SourceID], p.cfg.StaleAfter); err != nil {
+		return ResourceBinding{}, err
+	}
+	return bind, nil
+}
+
+// ResolveSlotTarget atomically resolves a visible (workspaceRef, slotRef) pair
+// into its immutable internal routing tuple, verifying ownership, source
+// availability, and freshness in one read lock (ADR 0065 D1).
+func (p *Projection) ResolveSlotTarget(wsRef, slotRef string) (ResourceBinding, error) {
+	if !IsValidWorkspaceRef(wsRef) || !IsValidSlotRef(slotRef) {
+		return ResourceBinding{}, fmt.Errorf("%w: invalid target ref", ErrInvalidFilter)
+	}
+	now := p.clock().UTC()
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+
+	bind, ok := p.snap.slotRoutes[slotRouteKey(wsRef, slotRef)]
+	if !ok {
+		return ResourceBinding{}, ErrNotFound
+	}
+	if p.snap.sourceStatus[bind.SourceID] != SourceAvailable {
+		return ResourceBinding{}, fmt.Errorf("%w: target source is not available", ErrUnavailable)
+	}
+	if err := ValidateTargetBindingFreshness(now, p.snap.sourceAsOf[bind.SourceID], p.cfg.StaleAfter); err != nil {
+		return ResourceBinding{}, err
+	}
+	return bind, nil
+}
+
 func matchesFilter(ws WorkspaceDetail, f WorkspaceFilter) bool {
 	if f.State != "" && ws.State != f.State {
 		return false
 	}
 	if f.IsolationProfile != "" && ws.IsolationProfile != f.IsolationProfile {
+		return false
+	}
+	if f.ClusterAlias != "" && ws.ClusterAlias != f.ClusterAlias {
 		return false
 	}
 	if f.Capability != "" && !slices.Contains(ws.Capabilities, f.Capability) {

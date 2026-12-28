@@ -29,6 +29,13 @@ func (c *Controller) CaptureSlotFrame(ctx context.Context, req fleet.FramePrevie
 	if !ok {
 		return fleet.FramePreviewResult{}, fleet.ErrNotFound
 	}
+	// H11: Enforce caller-supplied generation fences end-to-end when non-zero.
+	if req.ExpectedWorkspaceGen > 0 && ws.Generation != req.ExpectedWorkspaceGen {
+		return fleet.FramePreviewResult{}, fleet.ErrGenerationConflict
+	}
+	if req.ExpectedSlotGen > 0 && sl.SlotGeneration != req.ExpectedSlotGen {
+		return fleet.FramePreviewResult{}, fleet.ErrGenerationConflict
+	}
 	format := strings.ToLower(strings.TrimSpace(req.Format))
 	if format == "" {
 		format = composable.FrameFormatPNG
@@ -36,9 +43,17 @@ func (c *Controller) CaptureSlotFrame(ctx context.Context, req fleet.FramePrevie
 	if format != composable.FrameFormatPNG && format != composable.FrameFormatWebP {
 		return fleet.FramePreviewResult{}, fleet.ErrInvalidFilter
 	}
+	expWSGen := ws.Generation
+	if req.ExpectedWorkspaceGen > 0 {
+		expWSGen = req.ExpectedWorkspaceGen
+	}
+	expSlotGen := sl.SlotGeneration
+	if req.ExpectedSlotGen > 0 {
+		expSlotGen = req.ExpectedSlotGen
+	}
 	captured, err := c.manager.CaptureSlotFrameForTenant(ctx, ws.TenantID, ws.ID, composable.Capability(sl.CapabilityID), composable.CaptureFrameOptions{
-		ExpectedWorkspaceGeneration: ws.Generation,
-		ExpectedSlotGeneration:      sl.SlotGeneration,
+		ExpectedWorkspaceGeneration: expWSGen,
+		ExpectedSlotGeneration:      expSlotGen,
 		Format:                      format,
 		MaxWidth:                    req.MaxWidth,
 	})
@@ -618,6 +633,19 @@ func (c *Controller) StartSlotRecording(ctx context.Context, wsRef, slotRef stri
 // FinalizeRecording seals an active recording into a seekable VP8 WebM artifact
 // and honestly returns acceptedAsync (M10).
 func (c *Controller) FinalizeRecording(ctx context.Context, recordingRef string) (fleet.RecordingSummary, bool, error) {
+	return c.finalizeRecording(ctx, recordingRef, "")
+}
+
+// FinalizeRecordingIfVersion atomically verifies the recording's canonical
+// version before finalizing (ADR 0065 H04).
+func (c *Controller) FinalizeRecordingIfVersion(ctx context.Context, recordingRef, expectedVersion string) (fleet.RecordingSummary, bool, error) {
+	if strings.TrimSpace(expectedVersion) == "" {
+		return fleet.RecordingSummary{}, false, fleet.ErrGenerationConflict
+	}
+	return c.finalizeRecording(ctx, recordingRef, expectedVersion)
+}
+
+func (c *Controller) finalizeRecording(ctx context.Context, recordingRef, expectedVersion string) (fleet.RecordingSummary, bool, error) {
 	if c.recordings == nil || !c.recordings.Policy().Enabled {
 		return fleet.RecordingSummary{}, false, fleet.ErrCapabilityDisabled
 	}
@@ -631,7 +659,20 @@ func (c *Controller) FinalizeRecording(ctx context.Context, recordingRef string)
 	if !ok {
 		return fleet.RecordingSummary{}, false, fleet.ErrNotFound
 	}
-	rec, acceptedAsync, err := c.recordings.FinalizeRecording(ctx, id.tenantID, id.recordingID)
+	var (
+		rec           recording.Record
+		acceptedAsync bool
+	)
+	if expectedVersion != "" {
+		// H04: Delegate version verification atomically into recording.Service's
+		// authoritative state lock so concurrent capture/progress mutations cannot
+		// race between version comparison and finalization reservation!
+		rec, acceptedAsync, err = c.recordings.FinalizeRecordingIfMatch(ctx, id.tenantID, id.recordingID, func(cur recording.Record) bool {
+			return fleet.SummaryRecordingVersion(c.toRecordingSummary(cur, id.wsRef, id.slotRef)) == expectedVersion
+		})
+	} else {
+		rec, acceptedAsync, err = c.recordings.FinalizeRecording(ctx, id.tenantID, id.recordingID)
+	}
 	if err != nil {
 		return fleet.RecordingSummary{}, false, mapRecordingError(err)
 	}
@@ -672,14 +713,8 @@ func (c *Controller) OpenRecordingVideo(ctx context.Context, recordingRef string
 		unpin()
 	})
 
-	modTime := rec.CreatedAt
-	if rec.FinalizedAt != nil && !rec.FinalizedAt.IsZero() {
-		modTime = *rec.FinalizedAt
-	}
-	size := rec.VideoBytes
-	if rec.Media != nil && rec.Media.SizeBytes > 0 {
-		size = rec.Media.SizeBytes
-	}
+	modTime := fleet.CanonicalRecordingModTime(rec.CreatedAt, rec.FinalizedAt)
+	size := canonicalRecordingSizeBytes(rec)
 	return fleet.RecordingVideoStream{
 		Reader:      wrapped,
 		ContentType: "video/webm",
@@ -746,20 +781,22 @@ func (w *cancelableReadSeeker) Close() error {
 
 var _ io.ReadSeeker = (*cancelableReadSeeker)(nil)
 
+func canonicalRecordingSizeBytes(rec recording.Record) int64 {
+	if rec.Media != nil && rec.Media.SizeBytes > 0 {
+		return rec.Media.SizeBytes
+	}
+	if rec.VideoBytes > 0 {
+		return rec.VideoBytes
+	}
+	return rec.Progress.BytesWritten
+}
+
 func (c *Controller) toRecordingSummary(rec recording.Record, wsRef, slotRef string) fleet.RecordingSummary {
 	dur := rec.Progress.MediaTimeMS
-	bytesTotal := rec.Progress.BytesWritten
-	if rec.Media != nil {
-		if rec.Media.DurationMS > 0 {
-			dur = rec.Media.DurationMS
-		}
-		if rec.Media.SizeBytes > 0 {
-			bytesTotal = rec.Media.SizeBytes
-		}
+	if rec.Media != nil && rec.Media.DurationMS > 0 {
+		dur = rec.Media.DurationMS
 	}
-	if rec.VideoBytes > bytesTotal {
-		bytesTotal = rec.VideoBytes
-	}
+	bytesTotal := canonicalRecordingSizeBytes(rec)
 	if slotRef == "" && rec.SlotID != "" {
 		slotRef = c.redactor.SlotRef(rec.SlotID)
 	}

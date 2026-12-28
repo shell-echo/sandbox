@@ -3,6 +3,7 @@ package fleet
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,6 +17,48 @@ import (
 )
 
 const maxActionBodyBytes = 12 << 10 // 12 KiB strict ceiling for Fleet JSON actions (accommodates signed Break-Glass tickets)
+
+func (s *Server) newOperationID() string {
+	var rawID [12]byte
+	_, _ = io.ReadFull(s.random, rawID[:])
+	return "fop_" + hex.EncodeToString(rawID[:])
+}
+
+// prepareExecutionContext generates one shared OperationID (H10) and atomically
+// resolves the target binding once from Projection when TargetResolver is
+// available, failing closed on missing/stale/unavailable targets (M17).
+func (s *Server) prepareExecutionContext(
+	ctx context.Context,
+	sess SessionRecord,
+	action, wsRef, slotRef, reason, approver, approvalDigest string,
+) (context.Context, string, error) {
+	opID := s.newOperationID()
+	ec := fleetcore.ExecutionContext{
+		OperationID:     opID,
+		FleetSessionID:  sess.SessionKey,
+		ActorSubject:    sess.Principal.Subject,
+		ApproverSubject: approver,
+		ApprovalDigest:  approvalDigest,
+		Action:          action,
+		Reason:          reason,
+	}
+	if resolver, ok := s.projection.(fleetcore.TargetResolver); ok && wsRef != "" {
+		var (
+			bind fleetcore.ResourceBinding
+			err  error
+		)
+		if slotRef != "" {
+			bind, err = resolver.ResolveSlotTarget(wsRef, slotRef)
+		} else {
+			bind, err = resolver.ResolveWorkspaceTarget(wsRef)
+		}
+		if err != nil {
+			return ctx, opID, err
+		}
+		ec.Target = bind
+	}
+	return fleetcore.WithExecutionContext(ctx, ec), opID, nil
+}
 
 // verifyBreakGlass enforces either cryptographic dual-approval verification
 // (when s.breakglass is wired in Enterprise mode, ADR 0064) or basic Solo
@@ -290,8 +333,9 @@ func (s *Server) recordDurableCapabilityIntent(w http.ResponseWriter, entry flee
 // recordDurableIntent writes a pre-execution durable audit record BEFORE a
 // destructive/fenced infrastructure mutation runs when the ledger is sync-durable
 // (Enterprise mode), preventing unaudited execution when audit storage fails (C-02).
-func (s *Server) recordDurableIntent(w http.ResponseWriter, actor, action, wsRef, slotRef string, wsGen, slotGen uint64, reason string) bool {
+func (s *Server) recordDurableIntent(w http.ResponseWriter, opID, actor, action, wsRef, slotRef string, wsGen, slotGen uint64, reason string) bool {
 	return s.recordDurableCapabilityIntent(w, fleetcore.AuditEntry{
+		OpID:                opID,
 		ActorSubject:        actor,
 		Capability:          "ops",
 		Action:              action,
@@ -417,11 +461,16 @@ func (s *Server) handleWorkspaceAction(w http.ResponseWriter, r *http.Request, s
 			writeJSONError(w, http.StatusBadRequest, "FLEET_FENCE_REQUIRED", "expected_workspace_generation must be positive")
 			return
 		}
-		if !s.recordDurableIntent(w, sess.Principal.Subject, "workspace.revoke_access", wsRef, "", body.ExpectedWorkspaceGeneration, 0, reason) {
+		execCtx, opID, resolveErr := s.prepareExecutionContext(r.Context(), sess, "workspace.revoke_access", wsRef, "", reason, "", "")
+		if resolveErr != nil {
+			s.finishFencedAction(w, opID, sess.Principal.Subject, "workspace.revoke_access", wsRef, "", body.ExpectedWorkspaceGeneration, 0, reason, resolveErr)
 			return
 		}
-		execErr := s.ops.RevokeWorkspaceAccess(r.Context(), wsRef, body.ExpectedWorkspaceGeneration)
-		s.finishFencedAction(w, sess.Principal.Subject, "workspace.revoke_access", wsRef, "", body.ExpectedWorkspaceGeneration, 0, reason, execErr)
+		if !s.recordDurableIntent(w, opID, sess.Principal.Subject, "workspace.revoke_access", wsRef, "", body.ExpectedWorkspaceGeneration, 0, reason) {
+			return
+		}
+		execErr := s.ops.RevokeWorkspaceAccess(execCtx, wsRef, body.ExpectedWorkspaceGeneration)
+		s.finishFencedAction(w, opID, sess.Principal.Subject, "workspace.revoke_access", wsRef, "", body.ExpectedWorkspaceGeneration, 0, reason, execErr)
 
 	case "destroy":
 		var body struct {
@@ -449,11 +498,16 @@ func (s *Server) handleWorkspaceAction(w http.ResponseWriter, r *http.Request, s
 			writeJSONError(w, http.StatusBadRequest, "FLEET_CONFIRMATION_REQUIRED", "expected_workspace_generation and exact confirm_resource_ref are required")
 			return
 		}
-		if !s.recordDurableIntent(w, sess.Principal.Subject, "workspace.destroy", wsRef, "", body.ExpectedWorkspaceGeneration, 0, reason) {
+		execCtx, opID, resolveErr := s.prepareExecutionContext(r.Context(), sess, "workspace.destroy", wsRef, "", reason, "", "")
+		if resolveErr != nil {
+			s.finishFencedAction(w, opID, sess.Principal.Subject, "workspace.destroy", wsRef, "", body.ExpectedWorkspaceGeneration, 0, reason, resolveErr)
 			return
 		}
-		execErr := s.ops.DestroyWorkspace(r.Context(), wsRef, body.ExpectedWorkspaceGeneration)
-		s.finishFencedAction(w, sess.Principal.Subject, "workspace.destroy", wsRef, "", body.ExpectedWorkspaceGeneration, 0, reason, execErr)
+		if !s.recordDurableIntent(w, opID, sess.Principal.Subject, "workspace.destroy", wsRef, "", body.ExpectedWorkspaceGeneration, 0, reason) {
+			return
+		}
+		execErr := s.ops.DestroyWorkspace(execCtx, wsRef, body.ExpectedWorkspaceGeneration)
+		s.finishFencedAction(w, opID, sess.Principal.Subject, "workspace.destroy", wsRef, "", body.ExpectedWorkspaceGeneration, 0, reason, execErr)
 
 	default:
 		s.observeOutcome("not_found")
@@ -510,24 +564,34 @@ func (s *Server) handleSlotAction(w http.ResponseWriter, r *http.Request, sess S
 
 	switch action {
 	case "revoke-access":
-		if !s.recordDurableIntent(w, sess.Principal.Subject, "slot.revoke_access", wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration, reason) {
+		execCtx, opID, resolveErr := s.prepareExecutionContext(r.Context(), sess, "slot.revoke_access", wsRef, slotRef, reason, "", "")
+		if resolveErr != nil {
+			s.finishFencedAction(w, opID, sess.Principal.Subject, "slot.revoke_access", wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration, reason, resolveErr)
 			return
 		}
-		execErr := s.ops.RevokeSlotAccess(r.Context(), wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration)
-		s.finishFencedAction(w, sess.Principal.Subject, "slot.revoke_access", wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration, reason, execErr)
+		if !s.recordDurableIntent(w, opID, sess.Principal.Subject, "slot.revoke_access", wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration, reason) {
+			return
+		}
+		execErr := s.ops.RevokeSlotAccess(execCtx, wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration)
+		s.finishFencedAction(w, opID, sess.Principal.Subject, "slot.revoke_access", wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration, reason, execErr)
 	case "detach":
-		if !s.recordDurableIntent(w, sess.Principal.Subject, "slot.detach", wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration, reason) {
+		execCtx, opID, resolveErr := s.prepareExecutionContext(r.Context(), sess, "slot.detach", wsRef, slotRef, reason, "", "")
+		if resolveErr != nil {
+			s.finishFencedAction(w, opID, sess.Principal.Subject, "slot.detach", wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration, reason, resolveErr)
 			return
 		}
-		execErr := s.ops.DetachSlot(r.Context(), wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration)
-		s.finishFencedAction(w, sess.Principal.Subject, "slot.detach", wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration, reason, execErr)
+		if !s.recordDurableIntent(w, opID, sess.Principal.Subject, "slot.detach", wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration, reason) {
+			return
+		}
+		execErr := s.ops.DetachSlot(execCtx, wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration)
+		s.finishFencedAction(w, opID, sess.Principal.Subject, "slot.detach", wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration, reason, execErr)
 	default:
 		s.observeOutcome("not_found")
 		writeJSONError(w, http.StatusNotFound, "FLEET_NOT_FOUND", "unknown slot action")
 	}
 }
 
-func (s *Server) finishFencedAction(w http.ResponseWriter, actor, action, wsRef, slotRef string, wsGen, slotGen uint64, reason string, execErr error) {
+func (s *Server) finishFencedAction(w http.ResponseWriter, opID, actor, action, wsRef, slotRef string, wsGen, slotGen uint64, reason string, execErr error) {
 	outcome := "succeeded"
 	errCat := fleetcore.ErrorNone
 	status := http.StatusOK
@@ -546,6 +610,18 @@ func (s *Server) finishFencedAction(w http.ResponseWriter, actor, action, wsRef,
 			status = http.StatusConflict
 			code = "FLEET_GENERATION_CONFLICT"
 			msg = "workspace or slot generation changed; refresh projection and retry"
+		case errors.Is(execErr, context.DeadlineExceeded), errors.Is(execErr, context.Canceled):
+			// H10: Distinguish ambiguous remote timeout from confirmed failure.
+			outcome = "outcome_unknown"
+			errCat = fleetcore.ErrorRuntime
+			status = http.StatusGatewayTimeout
+			code = "FLEET_OUTCOME_UNKNOWN"
+			msg = "operation timed out before remote confirmation; verify state before retrying"
+		case errors.Is(execErr, fleetcore.ErrUnavailable):
+			outcome = "failed"
+			status = http.StatusServiceUnavailable
+			code = "FLEET_UNAVAILABLE"
+			msg = "target cluster or peer is unavailable or stale"
 		default:
 			outcome = "failed"
 			errCat = fleetcore.NormalizeErrorCategory(execErr.Error())
@@ -556,6 +632,7 @@ func (s *Server) finishFencedAction(w http.ResponseWriter, actor, action, wsRef,
 	}
 
 	rec, auditOK := s.recordAuditStrict(w, fleetcore.AuditEntry{
+		OpID:                opID,
 		ActorSubject:        actor,
 		Capability:          "ops",
 		Action:              action,
@@ -639,14 +716,40 @@ func (s *Server) handleFramePreview(w http.ResponseWriter, r *http.Request, sess
 		return
 	}
 
-	frame, capErr := s.frames.CaptureSlotFrame(r.Context(), fleetcore.FramePreviewRequest{
+	execCtx, opID, resolveErr := s.prepareExecutionContext(r.Context(), sess, "slot.frame_preview", wsRef, slotRef, reason, bg.ApproverID, bg.ApprovalDigest)
+	if resolveErr != nil {
+		s.writeCapabilityError(w, resolveErr)
+		return
+	}
+	// M20: Persist durable pre-execution intent BEFORE capturing sensitive frame.
+	if !s.recordDurableCapabilityIntent(w, fleetcore.AuditEntry{
+		OpID:            opID,
+		ActorSubject:    sess.Principal.Subject,
+		ApproverSubject: bg.ApproverID,
+		ApprovalDigest:  bg.ApprovalDigest,
+		Capability:      "frame_preview",
+		Action:          "slot.frame_preview",
+		ResourceRef:     wsRef,
+		SlotRef:         slotRef,
+		Reason:          reason,
+		TicketID:        bg.TicketID,
+	}) {
+		return
+	}
+
+	frame, capErr := s.frames.CaptureSlotFrame(execCtx, fleetcore.FramePreviewRequest{
 		WorkspaceRef: wsRef,
 		SlotRef:      slotRef,
 		Format:       body.Format,
 		MaxWidth:     body.MaxWidth,
 	})
 	if capErr != nil {
+		outcome := "failed"
+		if errors.Is(capErr, context.DeadlineExceeded) || errors.Is(capErr, context.Canceled) {
+			outcome = "outcome_unknown"
+		}
 		s.audit.Record(fleetcore.AuditEntry{
+			OpID:            opID,
 			ActorSubject:    sess.Principal.Subject,
 			ApproverSubject: bg.ApproverID,
 			ApprovalDigest:  bg.ApprovalDigest,
@@ -656,7 +759,7 @@ func (s *Server) handleFramePreview(w http.ResponseWriter, r *http.Request, sess
 			SlotRef:         slotRef,
 			Reason:          reason,
 			TicketID:        bg.TicketID,
-			Outcome:         "failed",
+			Outcome:         outcome,
 			ErrorCategory:   fleetcore.NormalizeErrorCategory(capErr.Error()),
 		})
 		s.writeCapabilityError(w, capErr)
@@ -664,6 +767,7 @@ func (s *Server) handleFramePreview(w http.ResponseWriter, r *http.Request, sess
 	}
 	// C-02: Commit durable audit record strictly BEFORE writing any sensitive frame bytes!
 	rec, auditOK := s.recordAuditStrict(w, fleetcore.AuditEntry{
+		OpID:            opID,
 		ActorSubject:    sess.Principal.Subject,
 		ApproverSubject: bg.ApproverID,
 		ApprovalDigest:  bg.ApprovalDigest,
@@ -770,7 +874,13 @@ func (s *Server) handleLiveSessionCreate(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
+	execCtx, opID, resolveErr := s.prepareExecutionContext(r.Context(), sess, "slot.live_session.open", wsRef, slotRef, reason, bg.ApproverID, bg.ApprovalDigest)
+	if resolveErr != nil {
+		s.writeCapabilityError(w, resolveErr)
+		return
+	}
 	if !s.recordDurableCapabilityIntent(w, fleetcore.AuditEntry{
+		OpID:                opID,
 		ActorSubject:        sess.Principal.Subject,
 		ApproverSubject:     bg.ApproverID,
 		ApprovalDigest:      bg.ApprovalDigest,
@@ -786,7 +896,7 @@ func (s *Server) handleLiveSessionCreate(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	summary, err := s.live.IssueLiveSession(r.Context(), fleetcore.LiveSessionRequest{
+	summary, err := s.live.IssueLiveSession(execCtx, fleetcore.LiveSessionRequest{
 		FleetSessionID:       sess.SessionKey,
 		WorkspaceRef:         wsRef,
 		SlotRef:              slotRef,
@@ -799,7 +909,12 @@ func (s *Server) handleLiveSessionCreate(w http.ResponseWriter, r *http.Request,
 		ExpectedSlotGen:      body.ExpectedSlotGeneration,
 	})
 	if err != nil {
+		outcome := "failed"
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			outcome = "outcome_unknown"
+		}
 		s.audit.Record(fleetcore.AuditEntry{
+			OpID:                opID,
 			ActorSubject:        sess.Principal.Subject,
 			ApproverSubject:     bg.ApproverID,
 			ApprovalDigest:      bg.ApprovalDigest,
@@ -811,15 +926,21 @@ func (s *Server) handleLiveSessionCreate(w http.ResponseWriter, r *http.Request,
 			SlotGeneration:      body.ExpectedSlotGeneration,
 			Reason:              reason,
 			TicketID:            bg.TicketID,
-			Outcome:             "failed",
+			Outcome:             outcome,
 			ErrorCategory:       fleetcore.NormalizeErrorCategory(err.Error()),
 		})
 		s.writeCapabilityError(w, err)
 		return
 	}
 
-	if !s.isSessionKeyActive(sess.SessionKey) {
+	active, storeErr := s.isSessionKeyActiveStatus(r.Context(), sess.SessionKey)
+	if storeErr || !active {
 		_ = s.live.RevokeLiveSession(context.WithoutCancel(r.Context()), sess.SessionKey, sess.Principal.Subject, summary.SessionID)
+		if storeErr {
+			s.observeOutcome("error")
+			writeJSONError(w, http.StatusServiceUnavailable, "FLEET_SESSION_UNAVAILABLE", "session store unavailable during live session creation")
+			return
+		}
 		s.observeOutcome("unauthenticated")
 		writeJSONError(w, http.StatusUnauthorized, "FLEET_UNAUTHENTICATED", "fleet session expired or revoked during live session creation")
 		return
@@ -828,6 +949,7 @@ func (s *Server) handleLiveSessionCreate(w http.ResponseWriter, r *http.Request,
 	// C-02: Commit durable audit record strictly BEFORE returning live session credentials;
 	// if durable audit persistence fails, immediately revoke the just-minted live session!
 	if _, auditOK := s.recordAuditStrict(w, fleetcore.AuditEntry{
+		OpID:                opID,
 		ActorSubject:        sess.Principal.Subject,
 		ApproverSubject:     bg.ApproverID,
 		ApprovalDigest:      bg.ApprovalDigest,
@@ -943,6 +1065,7 @@ func (s *Server) handleLiveSessionRoute(w http.ResponseWriter, r *http.Request, 
 		}
 		allowControl := false
 		var bg fleetcore.VerifiedBreakGlassTicket
+		opID := s.newOperationID()
 		if targetMode == fleetcore.AccessModeControl {
 			if !s.caps.LiveAllowTakeover || !sess.Principal.HasScope(fleetcore.ScopeFleetTakeover) {
 				s.observeOutcome("forbidden")
@@ -959,6 +1082,7 @@ func (s *Server) handleLiveSessionRoute(w http.ResponseWriter, r *http.Request, 
 				return
 			}
 			if !s.recordDurableCapabilityIntent(w, fleetcore.AuditEntry{
+				OpID:            opID,
 				ActorSubject:    sess.Principal.Subject,
 				ApproverSubject: bg.ApproverID,
 				ApprovalDigest:  bg.ApprovalDigest,
@@ -974,6 +1098,7 @@ func (s *Server) handleLiveSessionRoute(w http.ResponseWriter, r *http.Request, 
 			}
 		} else if s.audit != nil && s.audit.Healthy() {
 			s.audit.Record(fleetcore.AuditEntry{
+				OpID:         opID,
 				ActorSubject: sess.Principal.Subject,
 				Capability:   "takeover",
 				Action:       "slot.live_session.mode_view",
@@ -984,10 +1109,24 @@ func (s *Server) handleLiveSessionRoute(w http.ResponseWriter, r *http.Request, 
 				Outcome:      "attempted",
 			})
 		}
-		res, err := s.live.UpdateLiveSessionMode(r.Context(), sess.SessionKey, sess.Principal.Subject, sessionID, targetMode, allowControl, bg.TicketID)
+		execCtx := fleetcore.WithExecutionContext(r.Context(), fleetcore.ExecutionContext{
+			OperationID:     opID,
+			FleetSessionID:  sess.SessionKey,
+			ActorSubject:    sess.Principal.Subject,
+			ApproverSubject: bg.ApproverID,
+			ApprovalDigest:  bg.ApprovalDigest,
+			Action:          "slot.live_session.mode_" + string(targetMode),
+			Reason:          reason,
+		})
+		res, err := s.live.UpdateLiveSessionMode(execCtx, sess.SessionKey, sess.Principal.Subject, sessionID, targetMode, allowControl, bg.TicketID)
 		if err != nil {
 			if s.audit != nil {
+				outcome := "failed"
+				if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+					outcome = "outcome_unknown"
+				}
 				s.audit.Record(fleetcore.AuditEntry{
+					OpID:            opID,
 					ActorSubject:    sess.Principal.Subject,
 					ApproverSubject: bg.ApproverID,
 					ApprovalDigest:  bg.ApprovalDigest,
@@ -998,7 +1137,7 @@ func (s *Server) handleLiveSessionRoute(w http.ResponseWriter, r *http.Request, 
 					SessionID:       sessionID,
 					Reason:          reason,
 					TicketID:        bg.TicketID,
-					Outcome:         "failed",
+					Outcome:         outcome,
 					ErrorCategory:   fleetcore.NormalizeErrorCategory(err.Error()),
 				})
 			}
@@ -1011,6 +1150,7 @@ func (s *Server) handleLiveSessionRoute(w http.ResponseWriter, r *http.Request, 
 		}
 		if targetMode == fleetcore.AccessModeControl {
 			if _, auditOK := s.recordAuditStrict(w, fleetcore.AuditEntry{
+				OpID:            opID,
 				ActorSubject:    sess.Principal.Subject,
 				ApproverSubject: bg.ApproverID,
 				ApprovalDigest:  bg.ApprovalDigest,
@@ -1030,6 +1170,7 @@ func (s *Server) handleLiveSessionRoute(w http.ResponseWriter, r *http.Request, 
 			}
 		} else if s.audit != nil {
 			if _, err := s.audit.RecordStrict(fleetcore.AuditEntry{
+				OpID:         opID,
 				ActorSubject: sess.Principal.Subject,
 				Capability:   "takeover",
 				Action:       "slot.live_session.mode_view",
@@ -1062,12 +1203,20 @@ func (s *Server) handleLiveSessionRoute(w http.ResponseWriter, r *http.Request, 
 			writeJSONError(w, http.StatusBadRequest, "FLEET_INVALID_BODY", "DELETE live session body must be empty or {}")
 			return
 		}
-		if err := s.live.RevokeLiveSession(r.Context(), sess.SessionKey, sess.Principal.Subject, sessionID); err != nil {
+		opID := s.newOperationID()
+		execCtx := fleetcore.WithExecutionContext(r.Context(), fleetcore.ExecutionContext{
+			OperationID:    opID,
+			FleetSessionID: sess.SessionKey,
+			ActorSubject:   sess.Principal.Subject,
+			Action:         "slot.live_session.revoke",
+		})
+		if err := s.live.RevokeLiveSession(execCtx, sess.SessionKey, sess.Principal.Subject, sessionID); err != nil {
 			s.writeCapabilityError(w, err)
 			return
 		}
 		if s.audit != nil {
 			if _, err := s.audit.RecordStrict(fleetcore.AuditEntry{
+				OpID:         opID,
 				ActorSubject: sess.Principal.Subject,
 				Capability:   "live",
 				Action:       "slot.live_session.revoke",
@@ -1121,7 +1270,12 @@ func (s *Server) handleSlotRecordingsList(w http.ResponseWriter, r *http.Request
 		}
 		limit = n
 	}
-	resp, err := s.recordings.ListSlotRecordings(r.Context(), wsRef, slotRef, limit)
+	execCtx, _, resolveErr := s.prepareExecutionContext(r.Context(), sess, "slot.recording.list", wsRef, slotRef, "", "", "")
+	if resolveErr != nil {
+		s.writeCapabilityError(w, resolveErr)
+		return
+	}
+	resp, err := s.recordings.ListSlotRecordings(execCtx, wsRef, slotRef, limit)
 	if err != nil {
 		s.writeCapabilityError(w, err)
 		return
@@ -1176,7 +1330,13 @@ func (s *Server) handleSlotRecordingStart(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	execCtx, opID, resolveErr := s.prepareExecutionContext(r.Context(), sess, "slot.recording.start", wsRef, slotRef, reason, bg.ApproverID, bg.ApprovalDigest)
+	if resolveErr != nil {
+		s.writeCapabilityError(w, resolveErr)
+		return
+	}
 	if !s.recordDurableCapabilityIntent(w, fleetcore.AuditEntry{
+		OpID:                opID,
 		ActorSubject:        sess.Principal.Subject,
 		ApproverSubject:     bg.ApproverID,
 		ApprovalDigest:      bg.ApprovalDigest,
@@ -1191,9 +1351,14 @@ func (s *Server) handleSlotRecordingStart(w http.ResponseWriter, r *http.Request
 	}) {
 		return
 	}
-	summary, err := s.recordings.StartSlotRecording(r.Context(), wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration)
+	summary, err := s.recordings.StartSlotRecording(execCtx, wsRef, slotRef, body.ExpectedWorkspaceGeneration, body.ExpectedSlotGeneration)
 	if err != nil {
+		outcome := "failed"
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			outcome = "outcome_unknown"
+		}
 		s.audit.Record(fleetcore.AuditEntry{
+			OpID:            opID,
 			ActorSubject:    sess.Principal.Subject,
 			ApproverSubject: bg.ApproverID,
 			ApprovalDigest:  bg.ApprovalDigest,
@@ -1203,13 +1368,14 @@ func (s *Server) handleSlotRecordingStart(w http.ResponseWriter, r *http.Request
 			SlotRef:         slotRef,
 			Reason:          reason,
 			TicketID:        bg.TicketID,
-			Outcome:         "failed",
+			Outcome:         outcome,
 			ErrorCategory:   fleetcore.NormalizeErrorCategory(err.Error()),
 		})
 		s.writeCapabilityError(w, err)
 		return
 	}
 	if _, auditOK := s.recordAuditStrict(w, fleetcore.AuditEntry{
+		OpID:            opID,
 		ActorSubject:    sess.Principal.Subject,
 		ApproverSubject: bg.ApproverID,
 		ApprovalDigest:  bg.ApprovalDigest,
@@ -1285,8 +1451,169 @@ func (s *Server) handleRecordingItemRoute(w http.ResponseWriter, r *http.Request
 			writeJSONError(w, http.StatusInternalServerError, "FLEET_INTERNAL_ERROR", "failed to mint playback grant")
 			return
 		}
-		// C-02: Persist durable audit record BEFORE publishing the playback grant!
+		opID := s.newOperationID()
+		if !s.recordDurableCapabilityIntent(w, fleetcore.AuditEntry{
+			OpID:            opID,
+			ActorSubject:    sess.Principal.Subject,
+			ApproverSubject: bg.ApproverID,
+			ApprovalDigest:  bg.ApprovalDigest,
+			Capability:      "playback",
+			Action:          "slot.recording.playback_grant",
+			RecordingRef:    recRef,
+			Reason:          reason,
+			TicketID:        bg.TicketID,
+		}) {
+			return
+		}
+		now := s.clock().UTC()
+		exp := now.Add(defaultPlaybackGrantTTL)
+		key := playbackGrantKey{sessionKey: sess.SessionKey, actorSubject: sess.Principal.Subject, recordingRef: recRef}
+
+		// ADR 0065 (N02/N03/M18/M19/M20/M21): NEVER hold playbackMu across external
+		// SessionRepository I/O, and NEVER make the grant visible (ready=true) to
+		// GET /video before recordAuditStrict commits! Record outcome on failure
+		// branches so no orphan .requested intent remains.
+		recordGrantFail := func(outcome string) {
+			if s.audit != nil {
+				if _, err := s.audit.RecordStrict(fleetcore.AuditEntry{
+					OpID:            opID,
+					ActorSubject:    sess.Principal.Subject,
+					ApproverSubject: bg.ApproverID,
+					ApprovalDigest:  bg.ApprovalDigest,
+					Capability:      "playback",
+					Action:          "slot.recording.playback_grant",
+					RecordingRef:    recRef,
+					Reason:          reason,
+					TicketID:        bg.TicketID,
+					Outcome:         outcome,
+				}); err != nil {
+					if s.onError != nil {
+						s.onError("audit_write")
+					}
+				}
+			}
+		}
+
+		var (
+			storedGrant      *playbackGrant
+			storedID         string
+			seqReserved      uint64
+			pruneReserved    uint64
+			recSeqReserved   uint64
+			recPruneReserved uint64
+			prevReplaced     *playbackGrant
+			recIsValidAtomic func() bool
+			unpinRec         func()
+		)
+		defer func() {
+			if unpinRec != nil {
+				unpinRec()
+			}
+		}()
+		recValidator, hasRecValidator := s.recordings.(fleetcore.RecordingRefValidator)
+		for attempt := 0; attempt < 2; attempt++ {
+			s.playbackMu.Lock()
+			seqBefore := s.sessionRevokeSeq[sess.SessionKey]
+			pruneBefore := s.revokePruneGen
+			recSeqBefore := s.recInvalidSeq[recRef]
+			recPruneBefore := s.recPruneGen
+			s.playbackMu.Unlock()
+
+			// M13: Pin recordingRef against LRU eviction BEFORE durable audit and
+			// receive a lock-free atomic invalidation check closure (zero Router
+			// lock ever acquired while holding playbackMu!).
+			if hasRecValidator && unpinRec == nil {
+				isValidFn, unpinFn, pinned := recValidator.PinRecordingRef(recRef)
+				if !pinned {
+					recordGrantFail("denied")
+					s.observeOutcome("not_found")
+					writeJSONError(w, http.StatusNotFound, "FLEET_NOT_FOUND", "recording reference is no longer active")
+					return
+				}
+				recIsValidAtomic = isValidFn
+				unpinRec = unpinFn
+			}
+
+			active, storeErr := s.isSessionKeyActiveStatus(r.Context(), sess.SessionKey)
+			if storeErr {
+				recordGrantFail("failed")
+				s.observeOutcome("error")
+				writeJSONError(w, http.StatusServiceUnavailable, "FLEET_SESSION_UNAVAILABLE", "session store unavailable during playback grant")
+				return
+			}
+			if !active {
+				recordGrantFail("denied")
+				s.observeOutcome("unauthenticated")
+				writeJSONError(w, http.StatusUnauthorized, "FLEET_UNAUTHENTICATED", "fleet session expired or revoked during playback grant")
+				return
+			}
+
+			s.playbackMu.Lock()
+			if s.sessionRevokeSeq[sess.SessionKey] != seqBefore || s.revokePruneGen != pruneBefore ||
+				s.recInvalidSeq[recRef] != recSeqBefore || s.recPruneGen != recPruneBefore ||
+				(recIsValidAtomic != nil && !recIsValidAtomic()) {
+				s.playbackMu.Unlock()
+				continue
+			}
+			for k, g := range s.playbackGrants {
+				if !now.Before(g.expiresAt) {
+					delete(s.playbackGrants, k)
+				}
+			}
+			if existing, exists := s.playbackGrants[key]; exists && existing.pending {
+				// R3-01: Refuse concurrent in-flight grant reservation for the same
+				// (session, actor, recording) key so two handlers can never overwrite
+				// each other's uncommitted grant or emit inconsistent audit outcomes.
+				s.playbackMu.Unlock()
+				recordGrantFail("denied")
+				s.observeOutcome("overloaded")
+				writeJSONError(w, http.StatusTooManyRequests, "FLEET_RATE_LIMITED", "playback grant already in progress for this recording")
+				return
+			}
+			if _, exists := s.playbackGrants[key]; !exists && len(s.playbackGrants) >= maxStoredPlaybackGrants {
+				s.playbackMu.Unlock()
+				recordGrantFail("failed")
+				s.observeOutcome("overloaded")
+				writeJSONError(w, http.StatusTooManyRequests, "FLEET_RATE_LIMITED", "playback grant capacity exceeded")
+				return
+			}
+			prevReplaced = s.playbackGrants[key]
+			gCtx, gCancel := context.WithCancel(context.Background())
+			ttl := exp.Sub(now)
+			if ttl < time.Millisecond {
+				ttl = time.Millisecond
+			}
+			gTimer := time.AfterFunc(ttl, gCancel)
+			storedGrant = &playbackGrant{
+				grantID:        "pbg_" + grantID[:24],
+				reason:         reason,
+				ticketID:       bg.TicketID,
+				approvalDigest: bg.ApprovalDigest,
+				expiresAt:      exp,
+				pending:        true, // N02: hidden from GET /video until durable audit succeeds!
+				ctx:            gCtx,
+				cancel:         gCancel,
+				timer:          gTimer,
+			}
+			s.playbackGrants[key] = storedGrant
+			storedID = storedGrant.grantID
+			seqReserved = seqBefore
+			pruneReserved = pruneBefore
+			recSeqReserved = recSeqBefore
+			recPruneReserved = recPruneBefore
+			s.playbackMu.Unlock()
+			break
+		}
+		if storedID == "" {
+			recordGrantFail("denied")
+			s.observeOutcome("unauthenticated")
+			writeJSONError(w, http.StatusUnauthorized, "FLEET_UNAUTHENTICATED", "fleet session or recording invalidated during playback grant")
+			return
+		}
+		// C-02 + N02: Commit durable succeeded audit record strictly BEFORE setting
+		// grant.pending=false or returning GrantID!
 		if _, auditOK := s.recordAuditStrict(w, fleetcore.AuditEntry{
+			OpID:            opID,
 			ActorSubject:    sess.Principal.Subject,
 			ApproverSubject: bg.ApproverID,
 			ApprovalDigest:  bg.ApprovalDigest,
@@ -1297,50 +1624,77 @@ func (s *Server) handleRecordingItemRoute(w http.ResponseWriter, r *http.Request
 			TicketID:        bg.TicketID,
 			Outcome:         "succeeded",
 		}); !auditOK {
-			return
-		}
-		now := s.clock().UTC()
-		exp := now.Add(defaultPlaybackGrantTTL)
-		key := playbackGrantKey{sessionKey: sess.SessionKey, actorSubject: sess.Principal.Subject, recordingRef: recRef}
-
-		s.playbackMu.Lock()
-		for k, g := range s.playbackGrants {
-			if !now.Before(g.expiresAt) {
-				delete(s.playbackGrants, k)
+			// R3-01: Restore prevReplaced ONLY when neither session nor recording
+			// was invalidated during the failed audit write; on EVERY other path,
+			// revoke prevReplaced so no orphaned stream can survive!
+			restoredPrev := false
+			s.playbackMu.Lock()
+			invalidatedDuringFail := s.sessionRevokeSeq[sess.SessionKey] != seqReserved ||
+				s.revokePruneGen != pruneReserved ||
+				s.recInvalidSeq[recRef] != recSeqReserved ||
+				s.recPruneGen != recPruneReserved ||
+				(recIsValidAtomic != nil && !recIsValidAtomic())
+			if cur := s.playbackGrants[key]; cur == storedGrant {
+				if !invalidatedDuringFail && prevReplaced != nil && now.Before(prevReplaced.expiresAt) {
+					s.playbackGrants[key] = prevReplaced
+					restoredPrev = true
+				} else {
+					delete(s.playbackGrants, key)
+				}
 			}
-		}
-		if _, exists := s.playbackGrants[key]; !exists && len(s.playbackGrants) >= maxStoredPlaybackGrants {
 			s.playbackMu.Unlock()
-			s.observeOutcome("overloaded")
-			writeJSONError(w, http.StatusTooManyRequests, "FLEET_RATE_LIMITED", "playback grant capacity exceeded")
+			storedGrant.revoke()
+			if prevReplaced != nil && !restoredPrev {
+				prevReplaced.revoke()
+			}
 			return
 		}
-		if !s.isSessionKeyActive(sess.SessionKey) {
+		// Activate grant only if neither the session nor the recording was
+		// invalidated during audit flush. recIsValidAtomic() is a pure lock-free
+		// atomic.Bool.Load() (zero Router lock acquired under playbackMu) so
+		// RemovePeer invalidation and grant activation are strictly linearizable (M13).
+		s.playbackMu.Lock()
+		revokedDuringAudit := (recIsValidAtomic != nil && !recIsValidAtomic()) ||
+			s.sessionRevokeSeq[sess.SessionKey] != seqReserved ||
+			s.revokePruneGen != pruneReserved ||
+			s.recInvalidSeq[recRef] != recSeqReserved ||
+			s.recPruneGen != recPruneReserved
+		if revokedDuringAudit || s.playbackGrants[key] != storedGrant {
+			if s.playbackGrants[key] == storedGrant {
+				delete(s.playbackGrants, key)
+			}
 			s.playbackMu.Unlock()
+			storedGrant.revoke()
+			// R3-01: Also revoke prevReplaced so no active stream bound to the
+			// replaced grant's context can survive session/recording invalidation!
+			if prevReplaced != nil {
+				prevReplaced.revoke()
+			}
+			// R3-01 / M20: Strictly persist a compensating revocation audit entry
+			// with the SAME OpID so audit write failures are never silently dropped.
+			if _, auditOK := s.recordAuditStrict(w, fleetcore.AuditEntry{
+				OpID:            opID,
+				ActorSubject:    sess.Principal.Subject,
+				ApproverSubject: bg.ApproverID,
+				ApprovalDigest:  bg.ApprovalDigest,
+				Capability:      "playback",
+				Action:          "slot.recording.playback_grant_revoked",
+				RecordingRef:    recRef,
+				Reason:          reason,
+				TicketID:        bg.TicketID,
+				Outcome:         "revoked",
+			}); !auditOK {
+				return
+			}
 			s.observeOutcome("unauthenticated")
-			writeJSONError(w, http.StatusUnauthorized, "FLEET_UNAUTHENTICATED", "fleet session expired or revoked during playback grant")
+			writeJSONError(w, http.StatusUnauthorized, "FLEET_UNAUTHENTICATED", "fleet session or recording invalidated during playback grant")
 			return
 		}
-		if old := s.playbackGrants[key]; old != nil {
-			old.revoke()
-		}
-		gCtx, gCancel := context.WithCancel(context.Background())
-		ttl := exp.Sub(now)
-		if ttl < time.Millisecond {
-			ttl = time.Millisecond
-		}
-		gTimer := time.AfterFunc(ttl, gCancel)
-		s.playbackGrants[key] = &playbackGrant{
-			grantID:   "pbg_" + grantID[:24],
-			reason:    reason,
-			ticketID:  bg.TicketID,
-			expiresAt: exp,
-			ctx:       gCtx,
-			cancel:    gCancel,
-			timer:     gTimer,
-		}
-		storedID := s.playbackGrants[key].grantID
+		storedGrant.pending = false
 		s.playbackMu.Unlock()
+		if prevReplaced != nil {
+			prevReplaced.revoke()
+		}
 
 		s.observeOutcome("ok")
 		writeJSON(w, http.StatusCreated, fleetcore.PlaybackGrantSummary{
@@ -1384,7 +1738,9 @@ func (s *Server) handleRecordingItemRoute(w http.ResponseWriter, r *http.Request
 		if !ok {
 			return
 		}
+		opID := s.newOperationID()
 		if !s.recordDurableCapabilityIntent(w, fleetcore.AuditEntry{
+			OpID:            opID,
 			ActorSubject:    sess.Principal.Subject,
 			ApproverSubject: bg.ApproverID,
 			ApprovalDigest:  bg.ApprovalDigest,
@@ -1396,9 +1752,23 @@ func (s *Server) handleRecordingItemRoute(w http.ResponseWriter, r *http.Request
 		}) {
 			return
 		}
-		summary, acceptedAsync, err := s.recordings.FinalizeRecording(r.Context(), recRef)
+		execCtx := fleetcore.WithExecutionContext(r.Context(), fleetcore.ExecutionContext{
+			OperationID:     opID,
+			FleetSessionID:  sess.SessionKey,
+			ActorSubject:    sess.Principal.Subject,
+			ApproverSubject: bg.ApproverID,
+			ApprovalDigest:  bg.ApprovalDigest,
+			Action:          "slot.recording.finalize",
+			Reason:          reason,
+		})
+		summary, acceptedAsync, err := s.recordings.FinalizeRecording(execCtx, recRef)
 		if err != nil {
+			outcome := "failed"
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				outcome = "outcome_unknown"
+			}
 			s.audit.Record(fleetcore.AuditEntry{
+				OpID:            opID,
 				ActorSubject:    sess.Principal.Subject,
 				ApproverSubject: bg.ApproverID,
 				ApprovalDigest:  bg.ApprovalDigest,
@@ -1407,13 +1777,14 @@ func (s *Server) handleRecordingItemRoute(w http.ResponseWriter, r *http.Request
 				RecordingRef:    recRef,
 				Reason:          reason,
 				TicketID:        bg.TicketID,
-				Outcome:         "failed",
+				Outcome:         outcome,
 				ErrorCategory:   fleetcore.NormalizeErrorCategory(err.Error()),
 			})
 			s.writeCapabilityError(w, err)
 			return
 		}
 		if _, auditOK := s.recordAuditStrict(w, fleetcore.AuditEntry{
+			OpID:            opID,
 			ActorSubject:    sess.Principal.Subject,
 			ApproverSubject: bg.ApproverID,
 			ApprovalDigest:  bg.ApprovalDigest,
@@ -1453,8 +1824,8 @@ func (s *Server) handleRecordingItemRoute(w http.ResponseWriter, r *http.Request
 		now := s.clock().UTC()
 		s.playbackMu.Lock()
 		grant, ok := s.playbackGrants[key]
-		if !ok || !now.Before(grant.expiresAt) || (grant.ctx != nil && grant.ctx.Err() != nil) {
-			if ok {
+		if !ok || grant.pending || !now.Before(grant.expiresAt) || (grant.ctx != nil && grant.ctx.Err() != nil) {
+			if ok && !grant.pending {
 				grant.revoke()
 				delete(s.playbackGrants, key)
 			}
@@ -1465,6 +1836,7 @@ func (s *Server) handleRecordingItemRoute(w http.ResponseWriter, r *http.Request
 		}
 		grantReason := grant.reason
 		grantTicket := grant.ticketID
+		grantApprovalDigest := grant.approvalDigest
 		grantCtx := grant.ctx
 		s.playbackMu.Unlock()
 
@@ -1475,7 +1847,15 @@ func (s *Server) handleRecordingItemRoute(w http.ResponseWriter, r *http.Request
 			defer stopCancel()
 		}
 
-		stream, err := s.recordings.OpenRecordingVideo(streamCtx, recRef)
+		execStreamCtx := fleetcore.WithExecutionContext(streamCtx, fleetcore.ExecutionContext{
+			OperationID:    s.newOperationID(),
+			FleetSessionID: sess.SessionKey,
+			ActorSubject:   sess.Principal.Subject,
+			ApprovalDigest: grantApprovalDigest,
+			Action:         "slot.recording.playback_stream",
+			Reason:         grantReason,
+		})
+		stream, err := s.recordings.OpenRecordingVideo(execStreamCtx, recRef)
 		if err != nil {
 			s.audit.Record(fleetcore.AuditEntry{
 				ActorSubject:  sess.Principal.Subject,
@@ -1530,7 +1910,7 @@ func (s *Server) handleRecordingItemRoute(w http.ResponseWriter, r *http.Request
 		w.Header().Set("Content-Type", ct)
 		w.Header().Set("Accept-Ranges", "bytes")
 		s.observeOutcome("ok")
-		http.ServeContent(w, r, recRef+".webm", stream.ModTime, &ctxReadSeeker{ctx: streamCtx, rs: stream.Reader})
+		http.ServeContent(w, r, recRef+".webm", stream.ModTime, &ctxReadSeeker{ctx: streamCtx, rs: stream.Reader, rc: rc})
 
 	default:
 		s.observeOutcome("not_found")
@@ -1565,6 +1945,12 @@ func (s *Server) writeCapabilityError(w http.ResponseWriter, err error) {
 	case errors.Is(err, fleetcore.ErrInvalidFilter):
 		s.observeOutcome("bad_request")
 		writeJSONError(w, http.StatusBadRequest, "FLEET_INVALID_INPUT", "invalid capability parameter")
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		s.observeOutcome("error")
+		writeJSONError(w, http.StatusGatewayTimeout, "FLEET_OUTCOME_UNKNOWN", "operation timed out before remote confirmation")
+	case errors.Is(err, fleetcore.ErrUnavailable):
+		s.observeOutcome("error")
+		writeJSONError(w, http.StatusServiceUnavailable, "FLEET_UNAVAILABLE", "target cluster or peer is unavailable")
 	default:
 		s.observeOutcome("error")
 		writeJSONError(w, http.StatusInternalServerError, "FLEET_CAPABILITY_ERROR", "capability operation failed")
@@ -1574,11 +1960,15 @@ func (s *Server) writeCapabilityError(w http.ResponseWriter, err error) {
 type ctxReadSeeker struct {
 	ctx context.Context
 	rs  io.ReadSeeker
+	rc  *http.ResponseController
 }
 
 func (c *ctxReadSeeker) Read(p []byte) (int, error) {
 	if err := c.ctx.Err(); err != nil {
 		return 0, err
+	}
+	if c.rc != nil {
+		_ = c.rc.SetWriteDeadline(time.Now().Add(60 * time.Second))
 	}
 	return c.rs.Read(p)
 }

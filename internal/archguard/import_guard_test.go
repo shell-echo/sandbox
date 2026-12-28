@@ -195,13 +195,14 @@ func runArchitectureImportBoundaries(t *testing.T, buildTags string) {
 	)
 	fleetCoreForbidden := append([]string{
 		"config", "driver", "instance", "internal/composable",
-		"internal/fleet/solosource", "internal/fleet/solocontrol", "internal/fleet/k8ssource",
+		"internal/fleet/solosource", "internal/fleet/solocontrol", "internal/fleet/k8ssource", "internal/fleet/federation",
 		"provider", "providerapi",
 		"product", "productapi", "productweb", "gateway", "server",
 	}, deferredAndSensitive...)
 	serverFleetForbidden := append([]string{
 		"server/api", "config", "driver", "instance", "internal/composable",
-		"internal/fleet/solosource", "internal/fleet/solocontrol", "internal/fleet/k8ssource",
+		"internal/fleet/solosource", "internal/fleet/solocontrol", "internal/fleet/k8ssource", "internal/fleet/federation",
+		"server/fleet/redissession",
 		"provider", "providerapi",
 		"product", "productapi", "productweb", "gateway",
 	}, deferredAndSensitive...)
@@ -293,17 +294,75 @@ func runArchitectureImportBoundaries(t *testing.T, buildTags string) {
 		{
 			name:                  "fleet-core-purity",
 			sourcePrefixes:        []string{"internal/fleet"},
-			excludeSourcePrefixes: []string{"internal/fleet/solosource", "internal/fleet/solocontrol", "internal/fleet/k8ssource"},
+			excludeSourcePrefixes: []string{"internal/fleet/solosource", "internal/fleet/solocontrol", "internal/fleet/k8ssource", "internal/fleet/federation"},
 			forbiddenDirect:       fleetCoreForbidden,
 			forbiddenTransitive:   fleetCoreForbidden,
 			checkTestImports:      true,
 			checkTestTransitive:   true,
 		},
 		{
-			name:                "server-fleet-isolation",
-			sourcePrefixes:      []string{"server/fleet"},
-			forbiddenDirect:     serverFleetForbidden,
-			forbiddenTransitive: serverFleetForbidden,
+			name:                  "server-fleet-isolation",
+			sourcePrefixes:        []string{"server/fleet"},
+			excludeSourcePrefixes: []string{"server/fleet/redissession"},
+			forbiddenDirect:       serverFleetForbidden,
+			forbiddenTransitive:   serverFleetForbidden,
+			checkTestImports:      true,
+			checkTestTransitive:   true,
+		},
+		{
+			name:                  "fleet-federation-core-containment",
+			sourcePrefixes:        []string{"internal/fleet/federation"},
+			excludeSourcePrefixes: []string{"internal/fleet/federation/httptransport"},
+			forbiddenDirect: append([]string{
+				"config", "driver", "instance", "internal/composable",
+				"internal/fleet/solosource", "internal/fleet/solocontrol", "internal/fleet/k8ssource",
+				"internal/fleet/federation/httptransport",
+				"provider", "providerapi",
+				"product", "productapi", "productweb", "gateway", "server",
+			}, deferredAndSensitive...),
+			forbiddenTransitive: append([]string{
+				"config", "driver", "instance", "internal/composable",
+				"internal/fleet/solosource", "internal/fleet/solocontrol", "internal/fleet/k8ssource",
+				"internal/fleet/federation/httptransport",
+				"provider", "providerapi",
+				"product", "productapi", "productweb", "gateway", "server",
+			}, deferredAndSensitive...),
+			checkTestImports:    true,
+			checkTestTransitive: true,
+		},
+		{
+			name:           "fleet-federation-httptransport-containment",
+			sourcePrefixes: []string{"internal/fleet/federation/httptransport"},
+			forbiddenDirect: append([]string{
+				"config", "driver", "instance", "internal/composable",
+				"internal/fleet/solosource", "internal/fleet/solocontrol", "internal/fleet/k8ssource",
+				"provider", "providerapi",
+				"product", "productapi", "productweb", "gateway", "server",
+			}, deferredAndSensitive...),
+			forbiddenTransitive: append([]string{
+				"config", "driver", "instance", "internal/composable",
+				"internal/fleet/solosource", "internal/fleet/solocontrol", "internal/fleet/k8ssource",
+				"provider", "providerapi",
+				"product", "productapi", "productweb", "gateway", "server",
+			}, deferredAndSensitive...),
+			checkTestImports:    true,
+			checkTestTransitive: true,
+		},
+		{
+			name:           "server-fleet-redissession-containment",
+			sourcePrefixes: []string{"server/fleet/redissession"},
+			forbiddenDirect: append([]string{
+				"server/api", "config", "driver", "instance", "internal/composable",
+				"internal/fleet/solosource", "internal/fleet/solocontrol", "internal/fleet/k8ssource", "internal/fleet/federation",
+				"provider", "providerapi",
+				"product", "productapi", "productweb", "gateway",
+			}, deferredAndSensitive...),
+			forbiddenTransitive: append([]string{
+				"server/api", "config", "driver", "instance", "internal/composable",
+				"internal/fleet/solosource", "internal/fleet/solocontrol", "internal/fleet/k8ssource", "internal/fleet/federation",
+				"provider", "providerapi",
+				"product", "productapi", "productweb", "gateway",
+			}, deferredAndSensitive...),
 			checkTestImports:    true,
 			checkTestTransitive: true,
 		},
@@ -523,6 +582,44 @@ func TestK8sSourceDirectRepoImportAllowlist(t *testing.T) {
 		for _, imp := range append(append([]string(nil), pkg.TestImports...), pkg.XTestImports...) {
 			if strings.HasPrefix(imp, modPrefix) && !allowedDirect[imp] {
 				t.Errorf("k8ssource test allowlist violation: %s test directly imports non-allowlisted repo package %s", pkg.ImportPath, imp)
+			}
+		}
+	}
+}
+
+// TestFleetLeafThirdPartyContainment enforces ADR 0065's third-party isolation:
+//   - internal/fleet and internal/fleet/federation have ZERO external third-party dependencies.
+//   - server/fleet MUST NOT depend on github.com/coder/websocket or github.com/redis/go-redis/v9.
+func TestFleetLeafThirdPartyContainment(t *testing.T) {
+	modPrefix := modulePath(t) + "/"
+	corePkgs := loadPackages(t, "", "./internal/fleet", "./internal/fleet/federation")
+	for _, pkg := range corePkgs {
+		for _, dep := range append(append([]string(nil), pkg.Imports...), pkg.Deps...) {
+			if strings.HasPrefix(dep, modPrefix) {
+				continue
+			}
+			// Stdlib packages have no dot in their first path segment.
+			firstSeg := dep
+			if idx := strings.IndexByte(dep, '/'); idx >= 0 {
+				firstSeg = dep[:idx]
+			}
+			if strings.Contains(firstSeg, ".") {
+				t.Errorf("zero-third-party violation: %s depends on external package %s", pkg.ImportPath, dep)
+			}
+		}
+	}
+
+	serverPkgs := loadPackages(t, "", "./server/fleet")
+	forbiddenThirdParty := []string{
+		"github.com/coder/websocket",
+		"github.com/redis/go-redis/v9",
+	}
+	for _, pkg := range serverPkgs {
+		for _, dep := range append(append([]string(nil), pkg.Imports...), pkg.Deps...) {
+			for _, bad := range forbiddenThirdParty {
+				if dep == bad || strings.HasPrefix(dep, bad+"/") {
+					t.Errorf("third-party leaf containment violation: %s depends on %s", pkg.ImportPath, dep)
+				}
 			}
 		}
 	}

@@ -70,6 +70,9 @@ type PodObserver interface {
 // Options configures a read-only Kubernetes Fleet InventorySource.
 type Options struct {
 	Name                      string
+	SourceID                  string
+	ClusterAlias              string
+	ScopedRefs                bool
 	Observer                  PodObserver
 	ExpectedControllerID      string
 	HardenedRuntimeClass      string
@@ -80,6 +83,9 @@ type Options struct {
 // Source implements fleet.InventorySource over a Kubernetes PodObserver.
 type Source struct {
 	name                      string
+	sourceID                  string
+	clusterAlias              string
+	scopedRefs                bool
 	observer                  PodObserver
 	expectedControllerID      string
 	hardenedRuntimeClass      string
@@ -96,6 +102,10 @@ func New(opts Options) (*Source, error) {
 	if name == "" {
 		name = DefaultSourceName
 	}
+	sourceID := strings.TrimSpace(opts.SourceID)
+	if sourceID == "" {
+		sourceID = name
+	}
 	hardened := strings.TrimSpace(opts.HardenedRuntimeClass)
 	if hardened == "" {
 		hardened = "gvisor"
@@ -110,6 +120,9 @@ func New(opts Options) (*Source, error) {
 	}
 	return &Source{
 		name:                      name,
+		sourceID:                  sourceID,
+		clusterAlias:              strings.TrimSpace(opts.ClusterAlias),
+		scopedRefs:                opts.ScopedRefs,
 		observer:                  opts.Observer,
 		expectedControllerID:      strings.TrimSpace(opts.ExpectedControllerID),
 		hardenedRuntimeClass:      hardened,
@@ -118,9 +131,14 @@ func New(opts Options) (*Source, error) {
 	}, nil
 }
 
-// Descriptor returns the fixed source name.
+// Descriptor returns the source identity and optional multi-cluster metadata.
 func (s *Source) Descriptor() fleet.SourceDescriptor {
-	return fleet.SourceDescriptor{Name: s.name}
+	return fleet.SourceDescriptor{
+		Name:         s.name,
+		SourceID:     s.sourceID,
+		ClusterAlias: s.clusterAlias,
+		ScopedRefs:   s.scopedRefs,
+	}
 }
 
 // Fetch observes managed Kubernetes Pods and aggregates them by

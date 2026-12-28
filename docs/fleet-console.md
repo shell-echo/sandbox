@@ -2,7 +2,7 @@
 
 [简体中文](fleet-console.zh-CN.md)
 
-The **Sandbox Fleet Console** (`internal/fleet/`, `server/fleet/`) is a **strictly optional, default-off, pure-infrastructure** operational observation and governance addon defined in [ADR 0059](adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md), [ADR 0060](adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md), and [ADR 0064](adr/0064-enterprise-production-fleet-console.md).
+The **Sandbox Fleet Console** (`internal/fleet/`, `server/fleet/`) is a **strictly optional, default-off, pure-infrastructure** operational observation and governance addon defined in [ADR 0059](adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md), [ADR 0060](adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md), [ADR 0064](adr/0064-enterprise-production-fleet-console.md), and [ADR 0065](adr/0065-distributed-fleet-federation-and-ha-sessions.md).
 
 - **Sandbox Core stays independent**: Developers who only want `sandbox serve` or the Go runtime packages never need to configure, run, or even compile Fleet Console.
 - **Zero runtime overhead when disabled (default `fleet.enabled = false`)**: Zero HTTP listeners, zero routes, zero projection state, zero background goroutines, and zero Fleet authentication fields required.
@@ -149,7 +149,7 @@ Baseline metadata routes below accept **`GET` and `HEAD` only** and require an a
 | `GET /auth/session` | *(none)* | Return authenticated admin principal metadata, session expiry, and `csrf_token`. |
 | `DELETE /auth/session` | *(none)* | Revoke active session (requires exact `Origin` + `X-CSRF-Token`). |
 | `GET /api/v1/overview` | *(none)* | Aggregated workspace/slot/isolation/health/quarantine counts, warm-pool watermarks, and projection freshness/coverage. |
-| `GET /api/v1/workspaces` | `state`, `isolation_profile`, `capability`, `quarantined`, `anomaly`, `limit` (`1..200`), `cursor` | Filtered, cursor-paginated list of sanitized workspace summaries. |
+| `GET /api/v1/workspaces` | `cluster_alias`, `state`, `isolation_profile`, `capability`, `quarantined`, `anomaly`, `limit` (`1..200`), `cursor` | Filtered, cursor-paginated list of sanitized workspace summaries (with optional `cluster_alias` badge when federated). |
 | `GET /api/v1/workspaces/{resource_ref}` | *(none)* | Sanitized single-workspace detail with opaque `slot_ref`, slot state, idle duration, access mode, egress alias, and error category. |
 | `GET /api/v1/capabilities` | *(none)* | Effective intersection of enabled server capabilities, runtime availability, and authenticated admin scopes. |
 | `GET /api/v1/operations` | `limit` (`1..200`) | Newest-first sanitized Operations & Break-Glass Audit Ledger. |
@@ -206,3 +206,31 @@ Under `application.mode = "production"`, Local Solo Fleet (`fleet.mode = ""` or 
 - **Dedicated Low-Cardinality Prometheus Listener (`[fleet.metrics]`)**: optional standalone `GET`/`HEAD /metrics` listener emitting strictly closed-enum operational gauges and counters (zero tenant, workspace, slot, IP, or UID labels).
 
 See [ADR 0064](adr/0064-enterprise-production-fleet-console.md) for full Enterprise production invariants.
+
+---
+
+## Distributed Multi-Cluster Federation & HA Hub (`ADR 0065`)
+
+For production deployments spanning multiple Kubernetes clusters or edge nodes, Enterprise Fleet Console supports **multi-cluster state aggregation**, **cross-node remote management**, and **multi-replica HA browser sessions** while keeping Sandbox Core (`-tags nofleet`) 100% unchanged:
+
+### 1. Multi-Cluster State Aggregation
+
+- **Multiple Read-Only Kubernetes Clusters (`[[fleet.enterprise_source.kubernetes_clusters]]`)**: Observe up to 32 clusters from one central Hub (mutually exclusive with single-cluster `kubernetes_enabled = true`). Each workspace and slot receives a cluster-scoped opaque HMAC reference (`ws_*`, `slot_*`) and a human-readable `cluster_alias` shown in the Fleet Console UI and filterable via `GET /api/v1/workspaces?cluster_alias=<alias>`.
+- **Hub-Spoke Remote Peers (`[[fleet.enterprise_source.peers]]`)**: Connect up to 32 regional Spoke Peers running `sandbox fleet peer` (or `cmd.NewEnterpriseFleetPeerAssembly`) over mutual TLS (TLS 1.2+ AEAD, pinned CA, Hub client certificate, plus optional mode-`0600` bearer token). Peers expose sanitized inventory snapshots and optional remote execution strictly to the authorized Hub; peer-to-peer chaining is rejected fail-closed.
+
+### 2. Cross-Node Remote Management & Two-Layer Security
+
+When enabled per peer (`enable_ops`, `enable_frame_preview`, `enable_live`, `enable_playback`), the central Hub routes emergency ops, on-demand frame previews, live Terminal/RFB WebSocket bridges, and Seekable WebM HTTP `206` Range playback transparently to the owning Peer:
+
+- **Layer 1 (Central Hub)**: Enforces HTTPS, OIDC/mTLS/Bearer authentication, RBAC scopes, CSRF, exact `Origin`, Break-Glass verification, and durable intent-before-dispatch + outcome-after-dispatch `AuditLedger` records linked by a shared `op_id`. Browser cookies, OIDC JWTs, raw Break-Glass tickets, peer URLs, and peer connect tokens **never** cross boundaries.
+- **Layer 2 (Spoke Peer)**: Verifies mTLS + short-lived (`<= 60s`) Hub-signed **Ed25519 target-bound delegation tokens** bound to exact `peer_id`, `source_epoch`, `operation_id`, `workspace_handle`, `slot_handle`, `peer_session_id`, `recording_handle`/`recording_version`, and generation fences. Mutating and session-minting calls are atomically deduplicated (`>= 120s` window), recording finalization is atomically version-checked, WebM playback chunks enforce `If-Match` version pinning, and Peers independently enforce a hard `<= 60s` control takeover lease ceiling.
+
+### 3. Multi-Replica HA Hub (`fleet.ha_replica_mode = true`)
+
+To run multiple Enterprise Hub replicas behind a session-affinity load balancer:
+
+- **Shared Redis/Valkey Browser Sessions (`[fleet.session_store]`)**: Set `mode = "redis"` with mandatory TLS (`redis_tls_required = true`). Atomic Lua scripts enforce global `max_sessions` and sliding idle expiry using Redis server `TIME`, while Redis Pub/Sub immediately broadcasts session revocations across all Hub replicas (with bounded reconnection re-verification and `<= 500ms` OS-socket WebSocket teardown).
+- **Consistent Multi-Replica Identity**: Configure a shared 32-byte `fleet.redaction_key_file`, explicit `fleet.replica_id` (tagged on every durable audit entry), and a shared monotonic `fleet.policy_revision >= 1` so credential generations stay identical across replicas without resurrecting revoked credentials.
+- **Distributed Break-Glass Gate**: When `ha_replica_mode = true` and sensitive capabilities (`frame_preview`, `live`, `playback`) are enabled, node-local file replay ledgers fail closed; inject a `fleet.DistributedBreakGlassVerifier` (such as ADR 0054's `break-glass-controller` adapter).
+
+See [ADR 0065](adr/0065-distributed-fleet-federation-and-ha-sessions.md) and [`examples/fleet-console/enterprise.example.toml`](../examples/fleet-console/enterprise.example.toml) for the complete architecture and configuration template.

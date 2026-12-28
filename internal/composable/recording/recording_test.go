@@ -761,3 +761,111 @@ func TestP1DeleteCancelsActiveDownloadAndCloseWaits(t *testing.T) {
 		t.Fatal("expected DeleteRecording to immediately cancel active download context")
 	}
 }
+
+func TestFinalizeRecordingIfMatchAtomicOnActiveCapture(t *testing.T) {
+	// ADR 0065 H04: Verify BOTH:
+	// (1) Conditional FinalizeRecordingIfMatch runs atomically under s.mu +
+	//     sess.stateMu on an actively capturing recording with >=1 committed
+	//     segment (BytesWritten > 0): mismatching predicate rejects without
+	//     stopping capture, and matching predicate freezes BytesWritten so no
+	//     extra segment commits after reservation;
+	// (2) Normal unconditional FinalizeRecording preserves buffered tail frames
+	//     so the final segment flushes cleanly into the completed WebM.
+	dir := filepath.Join(t.TempDir(), "recs-h04")
+	store, err := OpenLocalStore(dir)
+	if err != nil {
+		t.Fatalf("OpenLocalStore: %v", err)
+	}
+	pol := DefaultPolicy()
+	pol.Enabled = true
+	ver := &fakeVerifier{
+		binding: SlotBinding{
+			TenantID: "tenant-a", WorkspaceID: "ws-h04", WorkspaceGeneration: 1,
+			Capability: composable.CapabilityFull, SlotID: "slot-h04", ResourceKind: "composable-slot",
+			SlotGeneration: 1, Display: ":99", SupportsDesktop: true,
+		},
+	}
+	fastSrc := &fakeSource{
+		openFn: func(_ context.Context, _, _ string, _ composable.SlotRecordingVideoOptions) (composable.SlotVideoStream, error) {
+			return newFakeIVFStream(640, 360, 30, 1*time.Millisecond, 0, 1024), nil
+		},
+	}
+	svc, err := NewService(ServiceConfig{Policy: pol, Source: fastSrc, Store: store, Verifier: ver})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	defer func() { _ = svc.Close(context.Background()) }()
+
+	waitForSegment := func(recID string) Record {
+		deadline := time.Now().Add(4 * time.Second)
+		for time.Now().Before(deadline) {
+			cur, err := svc.GetRecording(context.Background(), "tenant-a", recID)
+			if err == nil && cur.Progress.SegmentsCommitted >= 1 && cur.Progress.BytesWritten > 0 {
+				return cur
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for first committed segment on %s", recID)
+		return Record{}
+	}
+
+	// Part 1: Conditional FinalizeRecordingIfMatch freezes bytes once >= 1 segment committed.
+	rec1, _, err := svc.StartRecording(context.Background(), "tenant-a", "ws-h04", composable.CapabilityFull, "", CreateRequest{})
+	if err != nil {
+		t.Fatalf("StartRecording 1: %v", err)
+	}
+	waitForSegment(rec1.RecordingID)
+	time.Sleep(30 * time.Millisecond) // buffer trailing frames for segment 2
+
+	// Stale predicate MUST reject with ErrStaleGeneration and keep recording capturing.
+	if _, _, err := svc.FinalizeRecordingIfMatch(context.Background(), "tenant-a", rec1.RecordingID, func(Record) bool {
+		return false
+	}); !errors.Is(err, ErrStaleGeneration) {
+		t.Fatalf("expected ErrStaleGeneration on mismatching predicate, got %v", err)
+	}
+	cur1, err := svc.GetRecording(context.Background(), "tenant-a", rec1.RecordingID)
+	if err != nil || cur1.State != StateRecording {
+		t.Fatalf("expected recording still active after rejected conditional finalize, state=%v err=%v", cur1.State, err)
+	}
+
+	// Matching predicate atomically reserves finalization and freezes committed segments.
+	var checkedBytes int64
+	var checkedSegs int
+	finRec1, async1, err := svc.FinalizeRecordingIfMatch(context.Background(), "tenant-a", rec1.RecordingID, func(live Record) bool {
+		checkedBytes = live.Progress.BytesWritten
+		checkedSegs = live.Progress.SegmentsCommitted
+		return checkedBytes > 0 && checkedSegs >= 1
+	})
+	if err != nil || !async1 || finRec1.State != StateFinalizing {
+		t.Fatalf("expected async StateFinalizing from matching FinalizeRecordingIfMatch, rec=%+v async=%v err=%v", finRec1, async1, err)
+	}
+	if checkedBytes <= 0 || finRec1.Progress.BytesWritten != checkedBytes || finRec1.Progress.SegmentsCommitted != checkedSegs {
+		t.Fatalf("expected non-zero frozen state: checked=(bytes:%d,segs:%d) returned=(bytes:%d,segs:%d)",
+			checkedBytes, checkedSegs, finRec1.Progress.BytesWritten, finRec1.Progress.SegmentsCommitted)
+	}
+	ready1 := waitForState(t, svc, "tenant-a", rec1.RecordingID, StateReady, 5*time.Second)
+	if ready1.Progress.SegmentsCommitted != checkedSegs {
+		t.Fatalf("H04: expected conditional finalize to freeze committed segments at %d, final ready had %d", checkedSegs, ready1.Progress.SegmentsCommitted)
+	}
+
+	// Part 2: Normal unconditional FinalizeRecording MUST flush buffered tail frames intact!
+	rec2, _, err := svc.StartRecording(context.Background(), "tenant-a", "ws-h04", composable.CapabilityFull, "", CreateRequest{})
+	if err != nil {
+		t.Fatalf("StartRecording 2: %v", err)
+	}
+	before2 := waitForSegment(rec2.RecordingID)
+	// Wait until more frames buffer into the in-progress tail segment.
+	time.Sleep(50 * time.Millisecond)
+	beforeFinalize2, err := svc.GetRecording(context.Background(), "tenant-a", rec2.RecordingID)
+	if err != nil {
+		t.Fatalf("GetRecording 2: %v", err)
+	}
+	if _, _, err := svc.FinalizeRecording(context.Background(), "tenant-a", rec2.RecordingID); err != nil {
+		t.Fatalf("normal FinalizeRecording 2: %v", err)
+	}
+	ready2 := waitForState(t, svc, "tenant-a", rec2.RecordingID, StateReady, 5*time.Second)
+	if ready2.Progress.SegmentsCommitted <= beforeFinalize2.Progress.SegmentsCommitted && ready2.Progress.BytesWritten <= before2.Progress.BytesWritten {
+		t.Fatalf("H04: normal FinalizeRecording dropped buffered tail segment: beforeSeg=%d afterSeg=%d beforeBytes=%d afterBytes=%d",
+			beforeFinalize2.Progress.SegmentsCommitted, ready2.Progress.SegmentsCommitted, before2.Progress.BytesWritten, ready2.Progress.BytesWritten)
+	}
+}

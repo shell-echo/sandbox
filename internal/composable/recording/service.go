@@ -100,6 +100,11 @@ type activeSession struct {
 
 	reasonMu   sync.Mutex
 	stopReason StopReason
+
+	// stateMu serializes active-capture CommitSegment / bytesWritten updates
+	// with atomic conditional finalization (lock order: s.mu -> sess.stateMu).
+	stateMu        sync.Mutex
+	freezeSegments bool // true ONLY on conditional FinalizeRecordingIfMatch; normal FinalizeRecording flushes tail segments
 }
 
 func (a *activeSession) setStopReason(r StopReason) {
@@ -824,6 +829,10 @@ func (s *Service) overlayLiveState(rec Record) Record {
 	s.mu.Lock()
 	sess := s.activeByID[rec.RecordingID]
 	s.mu.Unlock()
+	return overlaySessionLiveState(rec, sess)
+}
+
+func overlaySessionLiveState(rec Record, sess *activeSession) Record {
 	if sess == nil {
 		return rec
 	}
@@ -914,57 +923,96 @@ func (s *Service) SampleClock(ctx context.Context, tenantID, recordingID string)
 // terminal record (acceptedAsync=false -> HTTP 200). Works even if the
 // original slot or workspace has already been destroyed.
 func (s *Service) FinalizeRecording(ctx context.Context, tenantID, recordingID string) (Record, bool, error) {
+	return s.finalizeRecordingConditional(ctx, tenantID, recordingID, nil)
+}
+
+// FinalizeRecordingIfMatch atomically verifies checkFn against the current
+// record overlaid with live capture state under Service's authoritative state
+// lock BEFORE reserving finalization or canceling active capture (ADR 0065 H04).
+// Returns ErrStaleGeneration if checkFn returns false.
+func (s *Service) FinalizeRecordingIfMatch(ctx context.Context, tenantID, recordingID string, checkFn func(Record) bool) (Record, bool, error) {
+	if checkFn == nil {
+		return Record{}, false, ErrInvalidRequest
+	}
+	return s.finalizeRecordingConditional(ctx, tenantID, recordingID, checkFn)
+}
+
+func (s *Service) finalizeRecordingConditional(ctx context.Context, tenantID, recordingID string, checkFn func(Record) bool) (Record, bool, error) {
 	if s == nil || s.store == nil {
 		return Record{}, false, ErrRecordingUnsupported
 	}
-	rec, err := s.store.GetRecord(ctx, tenantID, recordingID)
-	if err != nil {
-		return Record{}, false, err
-	}
-	switch rec.State {
-	case StateDeleting, StateDeleted:
-		return Record{}, false, ErrRecordingNotFound
-	case StateReady, StateFailed:
-		return rec, false, nil
-	}
-
-	// P1-01: Single-flight reservation under s.mu BEFORE calling AcquireLease so
-	// concurrent Finalize calls never steal each other's fencing token!
+	// P1-01 + ADR 0065 H04: Acquire s.mu (and sess.stateMu if actively capturing,
+	// strict order s.mu -> sess.stateMu) BEFORE reading and validating version
+	// so neither CommitSegment nor concurrent Finalize can mutate state between
+	// version check and finalization reservation!
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
 		return Record{}, false, ErrRecordingUnsupported
 	}
 	sess := s.activeByID[recordingID]
-	_, alreadyFinalizing := s.finalizing[recordingID]
-	if sess == nil && alreadyFinalizing {
-		s.mu.Unlock()
-		return rec, true, nil
-	}
-	var finDone chan struct{}
-	if sess == nil {
-		finDone = make(chan struct{})
-		s.finalizing[recordingID] = finDone
-		s.bgWG.Add(1)
-	}
-	s.mu.Unlock()
-
 	if sess != nil {
+		sess.stateMu.Lock()
+	}
+	rec, err := s.store.GetRecord(ctx, tenantID, recordingID)
+	if err != nil {
+		if sess != nil {
+			sess.stateMu.Unlock()
+		}
+		s.mu.Unlock()
+		return Record{}, false, err
+	}
+	if checkFn != nil {
+		cur := overlaySessionLiveState(rec, sess)
+		if !checkFn(cur) {
+			if sess != nil {
+				sess.stateMu.Unlock()
+			}
+			s.mu.Unlock()
+			return Record{}, false, ErrStaleGeneration
+		}
+	}
+	switch rec.State {
+	case StateDeleting, StateDeleted:
+		if sess != nil {
+			sess.stateMu.Unlock()
+		}
+		s.mu.Unlock()
+		return Record{}, false, ErrRecordingNotFound
+	case StateReady, StateFailed:
+		if sess != nil {
+			sess.stateMu.Unlock()
+		}
+		s.mu.Unlock()
+		return rec, false, nil
+	}
+	if sess != nil {
+		// Reserve explicit finalization atomically while holding BOTH s.mu and
+		// sess.stateMu. Only freeze subsequent segment commits on conditional
+		// FinalizeRecordingIfMatch (checkFn != nil); normal FinalizeRecording
+		// allows the final buffered tail segment to flush cleanly!
+		if checkFn != nil {
+			sess.freezeSegments = true
+		}
 		sess.setStopReason(StopReasonExplicitFinalize)
 		sess.cancel()
-		cur, gErr := s.store.GetRecord(ctx, tenantID, recordingID)
-		if gErr != nil {
-			return Record{}, false, gErr
-		}
-		cur = s.overlayLiveState(cur)
-		if cur.State == StateReady || cur.State == StateFailed {
-			return cur, false, nil
-		}
+		cur := overlaySessionLiveState(rec, sess)
+		sess.stateMu.Unlock()
+		s.mu.Unlock()
 		if cur.State == StateStarting || cur.State == StateRecording {
 			cur.State = StateFinalizing
 		}
 		return cur, true, nil
 	}
+	_, alreadyFinalizing := s.finalizing[recordingID]
+	if alreadyFinalizing {
+		s.mu.Unlock()
+		return rec, true, nil
+	}
+	finDone := make(chan struct{})
+	s.finalizing[recordingID] = finDone
+	s.bgWG.Add(1)
+	s.mu.Unlock()
 
 	releaseFin := func() {
 		s.mu.Lock()
@@ -1380,8 +1428,15 @@ func (s *Service) consumeQueueToSegments(
 			FramesWritten:     sess.framesIn.Load(),
 			SegmentsCommitted: seq,
 		}
+		sess.stateMu.Lock()
+		if sess.freezeSegments && committedBytes > 0 {
+			sess.stateMu.Unlock()
+			stopped = true
+			return false
+		}
 		_, cErr := s.store.CommitSegment(context.Background(), rec.RecordingID, sess.fencingToken, meta, blob, prog, mediaStart)
 		if cErr != nil {
+			sess.stateMu.Unlock()
 			if errors.Is(cErr, ErrRecordingDeleted) || errors.Is(cErr, ErrLeaseLost) || errors.Is(cErr, ErrStoreClosed) {
 				sess.skipFinalize.Store(true)
 			} else {
@@ -1394,6 +1449,7 @@ func (s *Service) consumeQueueToSegments(
 		committedBytes += int64(len(blob))
 		sess.bytesWritten.Store(committedBytes)
 		sess.segmentsDone.Store(int32(seq))
+		sess.stateMu.Unlock()
 		return true
 	}
 

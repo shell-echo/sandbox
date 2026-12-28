@@ -8,7 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
+
+	"github.com/shell-echo/sandbox/internal/secretfile"
 )
 
 // Redactor produces process-scoped, domain-separated opaque resource references
@@ -40,16 +43,54 @@ func NewRedactorWithKey(key []byte) (*Redactor, error) {
 	return &r, nil
 }
 
+// LoadRedactionKeyFile loads a shared 32-byte Enterprise HMAC redaction key
+// from a private mode-0600 file (accepting 32 raw bytes or 64 hex characters)
+// so multi-replica Hub deployments derive consistent opaque references (ADR 0065).
+func LoadRedactionKeyFile(path string) (*Redactor, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || path == "/" {
+		return nil, errors.New("fleet redaction key path must be a clean non-root absolute path")
+	}
+	raw, err := secretfile.Read(path, 256)
+	if err != nil {
+		return nil, fmt.Errorf("read fleet redaction key file: %w", err)
+	}
+	defer clear(raw)
+	if len(raw) == 32 {
+		return NewRedactorWithKey(raw)
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if len(trimmed) == 64 {
+		decoded, err := hex.DecodeString(trimmed)
+		if err != nil || len(decoded) != 32 {
+			return nil, errors.New("fleet redaction key file must contain 32 raw bytes or 64 hex characters")
+		}
+		return NewRedactorWithKey(decoded)
+	}
+	return nil, errors.New("fleet redaction key file must contain 32 raw bytes or 64 hex characters")
+}
+
 // WorkspaceRef returns a stable process-scoped opaque workspace reference
 // ("ws_<32 lowercase hex>") bound to both tenantID and workspaceID.
 func (r *Redactor) WorkspaceRef(tenantID, workspaceID string) string {
 	return "ws_" + r.deriveHex("fleet-ws-v1", fmt.Sprintf("%d:%s:%s", len(tenantID), tenantID, workspaceID), 16)
 }
 
+// WorkspaceRefScoped returns a source-scoped opaque workspace reference
+// ("ws_<32 lowercase hex>") preventing cross-cluster collisions (ADR 0065).
+func (r *Redactor) WorkspaceRefScoped(sourceID, tenantID, workspaceID string) string {
+	return "ws_" + r.deriveHex("fleet-ws-v2", lengthPrefixEncode(sourceID, tenantID, workspaceID), 16)
+}
+
 // SlotRef returns a stable process-scoped opaque slot reference
 // ("slot_<32 lowercase hex>").
 func (r *Redactor) SlotRef(slotID string) string {
 	return "slot_" + r.deriveHex("fleet-slot-v1", slotID, 16)
+}
+
+// SlotRefScoped returns a source- and workspace-scoped opaque slot reference
+// ("slot_<32 lowercase hex>") preventing cross-cluster collisions (ADR 0065).
+func (r *Redactor) SlotRefScoped(sourceID, workspaceID, slotID string) string {
+	return "slot_" + r.deriveHex("fleet-slot-v2", lengthPrefixEncode(sourceID, workspaceID, slotID), 16)
 }
 
 // QuarantinedRef returns a stable process-scoped opaque quarantined-slot
@@ -63,10 +104,30 @@ func (r *Redactor) TenantAlias(tenantID string) string {
 	return "tenant-" + r.deriveHex("fleet-tenant-v1", tenantID, 8)
 }
 
+// TenantAliasScoped returns a source-scoped sanitized tenant alias
+// ("tenant-<16 lowercase hex>") isolating tenant identity across sources (ADR 0065).
+func (r *Redactor) TenantAliasScoped(sourceID, tenantID string) string {
+	return "tenant-" + r.deriveHex("fleet-tenant-v2", lengthPrefixEncode(sourceID, tenantID), 8)
+}
+
 // RecordingRef returns a stable process-scoped opaque recording reference
 // ("rec_<32 lowercase hex>").
 func (r *Redactor) RecordingRef(recordingID string) string {
 	return "rec_" + r.deriveHex("fleet-rec-v1", recordingID, 16)
+}
+
+// RecordingRefScoped returns a source-scoped opaque recording reference
+// ("rec_<32 lowercase hex>") preventing cross-peer collisions (ADR 0065).
+func (r *Redactor) RecordingRefScoped(sourceID, recordingID string) string {
+	return "rec_" + r.deriveHex("fleet-rec-v2", lengthPrefixEncode(sourceID, recordingID), 16)
+}
+
+func lengthPrefixEncode(parts ...string) string {
+	var b strings.Builder
+	for _, p := range parts {
+		fmt.Fprintf(&b, "%d:%s;", len(p), p)
+	}
+	return b.String()
 }
 
 // IsValidWorkspaceRef reports whether ref has the exact "ws_<32 lowercase hex>" form.

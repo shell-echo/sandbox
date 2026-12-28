@@ -75,3 +75,33 @@ func NewKubernetesFleetSource(drv *k8sdriver.Driver, cfg config.RuntimeKubernete
 		MicroVMRuntimeClass:  cfg.MicroVMRuntimeClass,
 	})
 }
+
+// NewNamedKubernetesFleetSource wraps a Kubernetes Driver for one named cluster
+// in a multi-cluster Enterprise Fleet Console deployment with source-scoped v2
+// HMAC references and a Hub-owned cluster_alias (ADR 0065).
+func NewNamedKubernetesFleetSource(drv *k8sdriver.Driver, cfg config.RuntimeKubernetesConfig, clusterID, clusterAlias string) (*k8ssource.Source, error) {
+	if drv == nil {
+		return nil, errors.New("kubernetes fleet source requires driver")
+	}
+	id := strings.TrimSpace(clusterID)
+	if !fleet.IsValidClusterAlias(id) {
+		return nil, errors.New("kubernetes fleet cluster_id must match ^[a-z0-9][a-z0-9-]{0,31}$")
+	}
+	alias := strings.TrimSpace(clusterAlias)
+	if alias == "" {
+		alias = id
+	}
+	if !fleet.IsValidClusterAlias(alias) {
+		return nil, errors.New("kubernetes fleet cluster_alias must match ^[a-z0-9][a-z0-9-]{0,31}$")
+	}
+	return k8ssource.New(k8ssource.Options{
+		Name:                 "k8s-" + id,
+		SourceID:             "k8s-" + id,
+		ClusterAlias:         alias,
+		ScopedRefs:           true,
+		Observer:             &k8sDriverPodObserver{driver: drv},
+		ExpectedControllerID: cfg.ControllerID,
+		HardenedRuntimeClass: cfg.HardenedRuntimeClass,
+		MicroVMRuntimeClass:  cfg.MicroVMRuntimeClass,
+	})
+}

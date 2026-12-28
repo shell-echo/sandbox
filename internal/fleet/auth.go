@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -101,11 +102,53 @@ type AdminAuthenticator struct {
 	path            string
 	reloadMu        sync.Mutex // serializes Reload() calls against disk
 	mu              sync.RWMutex
+	deterministicHA bool
+	policyRevision  uint64
+	removedEpochs   map[credIdentityKey]uint64
 	nextGen         uint64
 	nextHookID      uint64
 	entries         []storedAdmin
 	reloadHooks     []reloadHookEntry
 	reloadValidator func(candidateHashes [][32]byte) error
+}
+
+// EnableDeterministicHA switches Enterprise bearer_file credential generations
+// to deterministic cross-replica digests incorporating policyRevision (ADR 0065 C3).
+// Copy-on-write slice replacement prevents data races with concurrent readers (N01).
+func (a *AdminAuthenticator) EnableDeterministicHA(policyRevision uint64) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.deterministicHA = true
+	a.policyRevision = policyRevision
+	updated := make([]storedAdmin, len(a.entries))
+	copy(updated, a.entries)
+	for i := range updated {
+		k := credIdentityKey{
+			subject:   updated[i].principal.Subject,
+			tokenHash: updated[i].tokenHash,
+			scopesKey: strings.Join(updated[i].principal.Scopes, ","),
+		}
+		updated[i].principal.CredentialGeneration = deterministicBearerCredGen(k, policyRevision, 0)
+	}
+	a.entries = updated
+	a.mu.Unlock()
+}
+
+func deterministicBearerCredGen(k credIdentityKey, policyRev, removedEpoch uint64) uint64 {
+	h := sha256.New()
+	_, _ = h.Write([]byte("fleet-bearer-cred-v1\x00"))
+	_, _ = h.Write([]byte(k.subject))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write(k.tokenHash[:])
+	_, _ = h.Write([]byte(k.scopesKey))
+	var buf [16]byte
+	binary.BigEndian.PutUint64(buf[:8], policyRev)
+	binary.BigEndian.PutUint64(buf[8:], removedEpoch)
+	_, _ = h.Write(buf[:])
+	sum := h.Sum(nil)
+	return binary.BigEndian.Uint64(sum[:8]) | 1
 }
 
 // SetReloadValidator installs an optional pre-commit validation callback
@@ -194,13 +237,30 @@ func (a *AdminAuthenticator) Reload() error {
 	}
 
 	a.mu.Lock()
-	existingGens := make(map[credIdentityKey]uint64, len(a.entries))
-	for _, e := range a.entries {
-		existingGens[credIdentityKey{
+	present := make(map[credIdentityKey]struct{}, len(parsed.entries))
+	for _, e := range parsed.entries {
+		present[credIdentityKey{
 			subject:   e.principal.Subject,
 			tokenHash: e.tokenHash,
 			scopesKey: strings.Join(e.principal.Scopes, ","),
-		}] = e.principal.CredentialGeneration
+		}] = struct{}{}
+	}
+	existingGens := make(map[credIdentityKey]uint64, len(a.entries))
+	for _, e := range a.entries {
+		k := credIdentityKey{
+			subject:   e.principal.Subject,
+			tokenHash: e.tokenHash,
+			scopesKey: strings.Join(e.principal.Scopes, ","),
+		}
+		if a.deterministicHA {
+			if _, stillPresent := present[k]; !stillPresent {
+				if a.removedEpochs == nil {
+					a.removedEpochs = make(map[credIdentityKey]uint64)
+				}
+				a.removedEpochs[k]++
+			}
+		}
+		existingGens[k] = e.principal.CredentialGeneration
 	}
 	for i := range parsed.entries {
 		key := credIdentityKey{
@@ -210,6 +270,15 @@ func (a *AdminAuthenticator) Reload() error {
 		}
 		if prevGen, ok := existingGens[key]; ok {
 			parsed.entries[i].principal.CredentialGeneration = prevGen
+		} else if a.deterministicHA {
+			// H05: In HA mode with shared PolicyRevision, derive purely from
+			// (identity, scopes, policyRevision) so reloaded and freshly started
+			// replicas compute identical CredentialGeneration; revocations bump policy_revision.
+			var remEpoch uint64
+			if a.policyRevision == 0 {
+				remEpoch = a.removedEpochs[key]
+			}
+			parsed.entries[i].principal.CredentialGeneration = deterministicBearerCredGen(key, a.policyRevision, remEpoch)
 		} else {
 			a.nextGen++
 			parsed.entries[i].principal.CredentialGeneration = a.nextGen

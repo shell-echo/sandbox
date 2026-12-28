@@ -45,3 +45,4 @@
   - [ADR 0062](adr/0062-single-generation-hibernation-and-verifiable-erasure.md) — 单一代际冷热休眠与可验证物理合规擦除
   - [ADR 0063](adr/0063-kubernetes-single-execution-model-closure.md) — Kubernetes 单一执行模型闭环与脱敏集群观测
   - [ADR 0064](adr/0064-enterprise-production-fleet-console.md) — Enterprise 生产态 HTTPS Fleet Console（`sandbox fleet serve`）
+  - [ADR 0065](adr/0065-distributed-fleet-federation-and-ha-sessions.md) — 分布式多集群 Fleet 联邦（`sandbox fleet peer`）与多副本高可用共享会话

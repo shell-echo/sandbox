@@ -1,9 +1,15 @@
-# Enterprise Production Fleet Console example (ADR 0063 / ADR 0064).
+# Enterprise Production Fleet Console example (ADR 0063 / ADR 0064 / ADR 0065).
 # Run via the independent command (NEVER initializes Local Composable or Docker):
 #   sandbox fleet serve --config /etc/sandbox/enterprise-fleet.toml
 #
 # Rotate OIDC JWKS / mTLS policy / bearer credentials without restarting:
 #   kill -HUP <pid>
+#
+# Run a regional Spoke Peer for Hub-Spoke cross-cluster remote management:
+#   sandbox fleet peer --peer-id edge-us-east --listen 0.0.0.0:9443 \
+#     --tls-cert /etc/sandbox-peer/tls.crt --tls-key /etc/sandbox-peer/tls.key \
+#     --tls-client-ca /etc/sandbox-peer/hub-ca.crt --allowed-hub-cn fleet-hub-main \
+#     --delegation-issuer hub-main --delegation-pubkey /etc/sandbox-peer/delegation.pub
 
 [application]
 mode = "production"
@@ -36,6 +42,14 @@ idle_ttl_seconds = 900
 max_sessions = 64
 audit_log_file = "/var/lib/sandbox-fleet/audit.jsonl"
 
+# --- Optional: Multi-Replica HA & Cross-Cluster Federation (ADR 0065) ---
+# ha_replica_mode = true
+# replica_id = "hub-1"
+# policy_revision = 1
+# redaction_key_file = "/etc/sandbox-fleet/keys/redaction.key"   # 32-byte mode-0600 shared key
+# delegation_issuer = "hub-main"
+# delegation_key_file = "/etc/sandbox-fleet/keys/delegation.key" # PKCS#8 Ed25519 mode-0600 key
+
 [fleet.tls]
 enabled = true
 cert_file = "/etc/sandbox-fleet/tls/tls.crt"
@@ -50,9 +64,43 @@ oidc_audience = "sandbox-fleet"
 oidc_jwks_file = "/etc/sandbox-fleet/auth/jwks.json"       # mode 0600
 oidc_clock_skew_seconds = 30
 
+# --- Optional: Multi-Replica Shared Redis/Valkey Sessions (ADR 0065) ---
+# [fleet.session_store]
+# mode = "redis"
+# redis_address = "redis-fleet.internal:6379"
+# redis_tls_required = true
+# redis_ca_file = "/etc/sandbox-fleet/redis/ca.crt"
+# redis_password_file = "/etc/sandbox-fleet/redis/password.txt" # mode 0600
+# redis_key_prefix = "fleet-prod"
+
 [fleet.enterprise_source]
-# Read-only sanitized Kubernetes managed-Pod observer (zero PodIP/PodUID/NodeName leaks).
+# Option A: Single in-cluster read-only Kubernetes managed-Pod observer.
+# (Mutually exclusive with [[fleet.enterprise_source.kubernetes_clusters]].)
 kubernetes_enabled = true
+
+# Option B: Multi-cluster read-only Kubernetes observation (up to 32 clusters).
+# [[fleet.enterprise_source.kubernetes_clusters]]
+# id = "prod-us-east"
+# cluster_alias = "us-east"
+# api_base_url = "https://k8s-us-east.internal:6443"
+# ca_cert_file = "/etc/sandbox-fleet/k8s/us-east-ca.crt"
+# bearer_token_file = "/etc/sandbox-fleet/k8s/us-east.token"    # mode 0600
+# namespace = "sandbox-enterprise"
+# controller_id = "ctrl-us-east"
+
+# Option C: Hub-Spoke mTLS Federation Peers for cross-cluster Ops/Frame/Live/Playback (up to 32 peers).
+# [[fleet.enterprise_source.peers]]
+# id = "edge-us-east"
+# cluster_alias = "edge-us"
+# endpoint = "https://edge-us-east.internal:9443"
+# ca_file = "/etc/sandbox-fleet/peers/ca.crt"
+# client_cert_file = "/etc/sandbox-fleet/peers/hub-client.crt"
+# client_key_file = "/etc/sandbox-fleet/peers/hub-client.key"   # mode 0600
+# bearer_token_file = "/etc/sandbox-fleet/peers/edge-us.token"  # optional extra layer, mode 0600
+# enable_ops = true
+# enable_frame_preview = false
+# enable_live = false
+# enable_playback = false
 
 [fleet.metrics]
 # Dedicated low-cardinality Prometheus /metrics listener (loopback HTTP, or TLS if non-loopback).

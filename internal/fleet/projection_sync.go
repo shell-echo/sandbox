@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -78,9 +79,27 @@ func (p *Projection) syncSource(ctx context.Context, st *sourceState, now time.T
 		return false
 	}
 
+	fetchNow := p.clock().UTC()
 	obsAt := rawSnap.ObservedAt.UTC()
 	if obsAt.IsZero() {
-		obsAt = now
+		if st.scopedRefs {
+			st.dataMu.Lock()
+			st.status = SourceDegraded
+			st.dataMu.Unlock()
+			p.metrics.ObserveSync(false)
+			p.reportError("source_missing_observed_at")
+			return false
+		}
+		obsAt = fetchNow
+	}
+	// Guard against future-clock-skewed peers poisoning prevAsOf forever (ADR 0065).
+	if obsAt.After(fetchNow.Add(maxFutureClockSkew)) {
+		st.dataMu.Lock()
+		st.status = SourceDegraded
+		st.dataMu.Unlock()
+		p.metrics.ObserveSync(false)
+		p.reportError("source_clock_skew")
+		return false
 	}
 
 	st.dataMu.Lock()
@@ -95,18 +114,58 @@ func (p *Projection) syncSource(ctx context.Context, st *sourceState, now time.T
 	}
 
 	// Lightweight (rank, ref, idx) sort BEFORE allocating SlotSummary slices (M4).
+	// Also detect duplicate refs and reverse-handle collisions across the FULL
+	// pre-truncation set so conflicting bindings fail closed (ADR 0065 M01).
 	type wsRankKey struct {
-		rank int
-		ref  string
-		idx  int
+		rank   int
+		ref    string
+		handle string
+		idx    int
 	}
+	sourceDegraded := rawSnap.Degraded
+	refCounts := make(map[string]int, len(rawSnap.Workspaces))
+	handleCounts := make(map[string]int, len(rawSnap.Workspaces))
 	ranked := make([]wsRankKey, len(rawSnap.Workspaces))
 	for i, rawWS := range rawSnap.Workspaces {
 		wsState := NormalizeWorkspaceState(rawWS.State)
+		var ref string
+		if st.scopedRefs {
+			ref = p.redactor.WorkspaceRefScoped(st.sourceID, rawWS.TenantID, rawWS.WorkspaceID)
+		} else {
+			ref = p.redactor.WorkspaceRef(rawWS.TenantID, rawWS.WorkspaceID)
+		}
+		handle := strings.TrimSpace(rawWS.WorkspaceHandle)
+		// M01: Only check cross-tenant reverse-handle collisions for explicit
+		// WorkspaceHandle or scoped multi-cluster sources; in unscoped Solo mode,
+		// distinct tenants may legitimately own identical raw WorkspaceIDs.
+		if handle == "" {
+			if st.scopedRefs {
+				handle = rawWS.WorkspaceID
+			} else {
+				handle = fmt.Sprintf("%d:%s:%s", len(rawWS.TenantID), rawWS.TenantID, rawWS.WorkspaceID)
+			}
+		}
+		refCounts[ref]++
+		if handle != "" {
+			handleCounts[handle]++
+		}
+		// M01: Scan slot-level collisions across ALL pre-truncation workspaces
+		// so conflicts beyond MaxWorkspaces still degrade the source.
+		if hasDuplicateSlotInRawWorkspace(rawWS) {
+			sourceDegraded = true
+		}
 		ranked[i] = wsRankKey{
-			rank: StateRank(wsState),
-			ref:  p.redactor.WorkspaceRef(rawWS.TenantID, rawWS.WorkspaceID),
-			idx:  i,
+			rank:   StateRank(wsState),
+			ref:    ref,
+			handle: handle,
+			idx:    i,
+		}
+	}
+	conflictingWSRefs := make(map[string]struct{})
+	for _, rk := range ranked {
+		if refCounts[rk.ref] > 1 || (rk.handle != "" && handleCounts[rk.handle] > 1) {
+			sourceDegraded = true
+			conflictingWSRefs[rk.ref] = struct{}{}
 		}
 	}
 	slices.SortFunc(ranked, func(a, b wsRankKey) int {
@@ -124,10 +183,10 @@ func (p *Projection) syncSource(ctx context.Context, st *sourceState, now time.T
 		wsTruncated = true
 	}
 
-	retainedKeyHashes := make(map[string]struct{}, len(ranked))
+	retainedKeyHashes := make(map[string]string, len(ranked))
 	for _, rk := range ranked {
 		if kh := rawSnap.Workspaces[rk.idx].WorkspaceKeyHash; kh != "" {
-			retainedKeyHashes[kh] = struct{}{}
+			retainedKeyHashes[kh] = rk.ref
 		}
 	}
 
@@ -135,45 +194,89 @@ func (p *Projection) syncSource(ctx context.Context, st *sourceState, now time.T
 	qTotal := len(rawSnap.Quarantined)
 	qRunning := 0
 	qTruncated := qTotal > p.cfg.MaxQuarantined
-	for _, q := range rawSnap.Quarantined {
+	qLimit := qTotal
+	if qLimit > p.cfg.MaxQuarantined {
+		qLimit = p.cfg.MaxQuarantined
+	}
+	qItems := make([]SanitizedQuarantinedSlot, 0, qLimit)
+	for i, q := range rawSnap.Quarantined {
 		if q.Running {
 			qRunning++
 		}
+		var wsRef string
 		if q.WorkspaceKeyHash != "" {
-			if _, relevant := retainedKeyHashes[q.WorkspaceKeyHash]; relevant {
+			if mappedRef, relevant := retainedKeyHashes[q.WorkspaceKeyHash]; relevant {
 				qHashes[q.WorkspaceKeyHash] = struct{}{}
+				wsRef = mappedRef
 			}
+		}
+		if i < qLimit && strings.TrimSpace(q.SlotID) != "" {
+			qItems = append(qItems, SanitizedQuarantinedSlot{
+				SlotRef:        p.redactor.QuarantinedRef(q.SlotID),
+				WorkspaceRef:   wsRef,
+				Running:        q.Running,
+				CapabilityType: NormalizeCapabilityType(q.CapabilityID),
+				ObservedAt:     q.ObservedAt.UTC(),
+			})
 		}
 	}
 
 	details := make([]WorkspaceDetail, 0, len(ranked))
+	wsRoutes := make(map[string]ResourceBinding, len(ranked))
+	slotRoutes := make(map[string]ResourceBinding, len(ranked)*2)
+	seenWSRefs := make(map[string]struct{}, len(ranked))
 	for _, rk := range ranked {
-		details = append(details, p.sanitizeWorkspace(rawSnap.Workspaces[rk.idx], rk.ref, obsAt, qHashes))
+		if _, dup := seenWSRefs[rk.ref]; dup {
+			sourceDegraded = true
+			continue
+		}
+		seenWSRefs[rk.ref] = struct{}{}
+		rawWS := rawSnap.Workspaces[rk.idx]
+		detail, wsBind, slotBinds, slotConflict := p.sanitizeWorkspace(st, rawWS, rk.ref, rawSnap.SourceEpoch, obsAt, qHashes)
+		if slotConflict {
+			sourceDegraded = true
+		}
+		details = append(details, detail)
+		if _, conflicted := conflictingWSRefs[rk.ref]; !conflicted {
+			wsRoutes[rk.ref] = wsBind
+			for k, sb := range slotBinds {
+				slotRoutes[k] = sb
+			}
+		}
 	}
 	slices.SortFunc(details, compareWorkspaceDetail)
 
 	st.dataMu.Lock()
 	st.workspaces = details
+	st.wsRoutes = wsRoutes
+	st.slotRoutes = slotRoutes
+	st.sourceEpoch = strings.TrimSpace(rawSnap.SourceEpoch)
 	st.qTotal = qTotal
 	st.qRunning = qRunning
+	st.qItems = qItems
 	st.warmPool = cloneWarmPoolSnapshot(rawSnap.WarmPool)
 	st.quota = rawSnap.Quota
 	st.hibernation = rawSnap.Hibernation
 	st.erasure = rawSnap.Erasure
 	st.asOf = obsAt
 	st.truncated = wsTruncated || qTruncated
-	if rawSnap.Degraded {
+	if sourceDegraded {
 		st.status = SourceDegraded
 	} else {
 		st.status = SourceAvailable
 	}
 	st.dataMu.Unlock()
-	p.metrics.ObserveSync(!rawSnap.Degraded)
-	return !rawSnap.Degraded
+	p.metrics.ObserveSync(!sourceDegraded)
+	return !sourceDegraded
 }
 
-func (p *Projection) sanitizeWorkspace(raw RawWorkspace, wsRef string, asOf time.Time, qHashes map[string]struct{}) WorkspaceDetail {
-	tenantAlias := p.redactor.TenantAlias(raw.TenantID)
+func (p *Projection) sanitizeWorkspace(st *sourceState, raw RawWorkspace, wsRef, sourceEpoch string, asOf time.Time, qHashes map[string]struct{}) (WorkspaceDetail, ResourceBinding, map[string]ResourceBinding, bool) {
+	var tenantAlias string
+	if st.scopedRefs {
+		tenantAlias = p.redactor.TenantAliasScoped(st.sourceID, raw.TenantID)
+	} else {
+		tenantAlias = p.redactor.TenantAlias(raw.TenantID)
+	}
 	wsState := NormalizeWorkspaceState(raw.State)
 	iso := raw.IsolationProfile
 	if !IsValidIsolationProfile(iso) {
@@ -181,7 +284,33 @@ func (p *Projection) sanitizeWorkspace(raw RawWorkspace, wsRef string, asOf time
 	}
 	egressAlias := NormalizeEgressPolicyAlias(raw.NetworkPolicyRef)
 
+	wsHandle := strings.TrimSpace(raw.WorkspaceHandle)
+	if wsHandle == "" {
+		wsHandle = raw.WorkspaceID
+	}
+
 	slots := make([]SlotSummary, 0, len(raw.Slots))
+	slotBinds := make(map[string]ResourceBinding, len(raw.Slots))
+	slotRefCounts := make(map[string]int, len(raw.Slots))
+	slotHandleCounts := make(map[string]int, len(raw.Slots))
+	for _, rs := range raw.Slots {
+		var sr string
+		if st.scopedRefs {
+			sr = p.redactor.SlotRefScoped(st.sourceID, raw.WorkspaceID, rs.SlotID)
+		} else {
+			sr = p.redactor.SlotRef(rs.SlotID)
+		}
+		slotRefCounts[sr]++
+		sh := strings.TrimSpace(rs.SlotHandle)
+		if sh == "" {
+			sh = rs.SlotID
+		}
+		if sh != "" {
+			slotHandleCounts[sh]++
+		}
+	}
+	seenSlotRefs := make(map[string]struct{}, len(raw.Slots))
+	slotConflict := false
 	capSet := make(map[string]struct{}, len(raw.Slots))
 	readySlots := 0
 	var maxIdle int64
@@ -189,6 +318,27 @@ func (p *Projection) sanitizeWorkspace(raw RawWorkspace, wsRef string, asOf time
 	slotAnomaly := false
 
 	for _, rs := range raw.Slots {
+		var slotRef string
+		if st.scopedRefs {
+			slotRef = p.redactor.SlotRefScoped(st.sourceID, raw.WorkspaceID, rs.SlotID)
+		} else {
+			slotRef = p.redactor.SlotRef(rs.SlotID)
+		}
+		if _, dup := seenSlotRefs[slotRef]; dup {
+			slotConflict = true
+			continue
+		}
+		seenSlotRefs[slotRef] = struct{}{}
+
+		slotHandle := strings.TrimSpace(rs.SlotHandle)
+		if slotHandle == "" {
+			slotHandle = rs.SlotID
+		}
+		thisSlotConflicted := slotRefCounts[slotRef] > 1 || (slotHandle != "" && slotHandleCounts[slotHandle] > 1)
+		if thisSlotConflicted {
+			slotConflict = true
+		}
+
 		sState := NormalizeSlotState(rs.State)
 		if sState == SlotReady {
 			readySlots++
@@ -226,7 +376,7 @@ func (p *Projection) sanitizeWorkspace(raw RawWorkspace, wsRef string, asOf time
 		}
 
 		slots = append(slots, SlotSummary{
-			SlotRef:           p.redactor.SlotRef(rs.SlotID),
+			SlotRef:           slotRef,
 			CapabilityType:    capType,
 			SlotGeneration:    rs.SlotGeneration,
 			State:             sState,
@@ -241,6 +391,20 @@ func (p *Projection) sanitizeWorkspace(raw RawWorkspace, wsRef string, asOf time
 			CreatedAt:         formatOptionalTime(rs.CreatedAt),
 			UpdatedAt:         formatOptionalTime(rs.UpdatedAt),
 		})
+		if !thisSlotConflicted {
+			slotBinds[slotRouteKey(wsRef, slotRef)] = ResourceBinding{
+				SourceID:        st.sourceID,
+				SourceEpoch:     strings.TrimSpace(sourceEpoch),
+				ClusterAlias:    st.clusterAlias,
+				WorkspaceRef:    wsRef,
+				SlotRef:         slotRef,
+				WorkspaceHandle: wsHandle,
+				SlotHandle:      slotHandle,
+				WorkspaceGen:    raw.Generation,
+				SlotGen:         rs.SlotGeneration,
+				ObservedAt:      asOf,
+			}
+		}
 	}
 	slices.SortFunc(slots, func(a, b SlotSummary) int {
 		if c := strings.Compare(a.CapabilityType, b.CapabilityType); c != 0 {
@@ -255,13 +419,25 @@ func (p *Projection) sanitizeWorkspace(raw RawWorkspace, wsRef string, asOf time
 	}
 	slices.Sort(caps)
 
-	_, quarantined := qHashes[raw.WorkspaceKeyHash]
+	_, qHashHit := qHashes[raw.WorkspaceKeyHash]
+	quarantined := raw.Quarantined || qHashHit
 	anomaly := quarantined || slotAnomaly || wsState == WorkspaceFailed || wsState == WorkspaceOutcomeUnknown
 	health := deriveHealthStatus(wsState, slotAnomaly, quarantined)
+
+	wsBind := ResourceBinding{
+		SourceID:        st.sourceID,
+		SourceEpoch:     strings.TrimSpace(sourceEpoch),
+		ClusterAlias:    st.clusterAlias,
+		WorkspaceRef:    wsRef,
+		WorkspaceHandle: wsHandle,
+		WorkspaceGen:    raw.Generation,
+		ObservedAt:      asOf,
+	}
 
 	return WorkspaceDetail{
 		WorkspaceSummary: WorkspaceSummary{
 			ResourceRef:           wsRef,
+			ClusterAlias:          st.clusterAlias,
 			TenantAlias:           tenantAlias,
 			WorkspaceGeneration:   raw.Generation,
 			State:                 wsState,
@@ -279,7 +455,7 @@ func (p *Projection) sanitizeWorkspace(raw RawWorkspace, wsRef string, asOf time
 			UpdatedAt:             formatOptionalTime(raw.UpdatedAt),
 		},
 		Slots: slots,
-	}
+	}, wsBind, slotBinds, slotConflict
 }
 
 func deriveHealthStatus(wsState WorkspaceState, slotAnomaly, quarantined bool) HealthStatus {
@@ -301,12 +477,16 @@ func deriveHealthStatus(wsState WorkspaceState, slotAnomaly, quarantined bool) H
 func (p *Projection) rebuildAggregate(now time.Time, anyFailed bool) {
 	type sourceCopy struct {
 		name        string
+		sourceID    string
 		status      SourceStatus
 		asOf        time.Time
 		truncated   bool
 		workspaces  []WorkspaceDetail
+		wsRoutes    map[string]ResourceBinding
+		slotRoutes  map[string]ResourceBinding
 		qTotal      int
 		qRunning    int
+		qItems      []SanitizedQuarantinedSlot
 		warmPool    WarmPoolSnapshot
 		quota       QuotaSummary
 		hibernation HibernationSummary
@@ -317,14 +497,28 @@ func (p *Projection) rebuildAggregate(now time.Time, anyFailed bool) {
 		st.dataMu.Lock()
 		wsCopy := make([]WorkspaceDetail, len(st.workspaces))
 		copy(wsCopy, st.workspaces)
+		wsRouteCopy := make(map[string]ResourceBinding, len(st.wsRoutes))
+		for k, v := range st.wsRoutes {
+			wsRouteCopy[k] = v
+		}
+		slotRouteCopy := make(map[string]ResourceBinding, len(st.slotRoutes))
+		for k, v := range st.slotRoutes {
+			slotRouteCopy[k] = v
+		}
+		qItemsCopy := make([]SanitizedQuarantinedSlot, len(st.qItems))
+		copy(qItemsCopy, st.qItems)
 		copies = append(copies, sourceCopy{
 			name:        st.name,
+			sourceID:    st.sourceID,
 			status:      st.status,
 			asOf:        st.asOf,
 			truncated:   st.truncated,
 			workspaces:  wsCopy,
+			wsRoutes:    wsRouteCopy,
+			slotRoutes:  slotRouteCopy,
 			qTotal:      st.qTotal,
 			qRunning:    st.qRunning,
+			qItems:      qItemsCopy,
 			warmPool:    cloneWarmPoolSnapshot(st.warmPool),
 			quota:       st.quota,
 			hibernation: st.hibernation,
@@ -338,11 +532,17 @@ func (p *Projection) rebuildAggregate(now time.Time, anyFailed bool) {
 
 	nextRev := p.snap.revision + 1
 	dedupByRef := make(map[string]WorkspaceDetail)
+	candidateWSRoutes := make(map[string]ResourceBinding)
+	candidateSlotRoutes := make(map[string]ResourceBinding)
+	conflictedWSRefs := make(map[string]struct{})
+	sourceStatusMap := make(map[string]SourceStatus, len(copies))
+	sourceAsOfMap := make(map[string]time.Time, len(copies))
 	covSources := make([]SourceCoverage, 0, len(copies))
 	availCount := 0
 	anyTruncated := false
 	qTotal := 0
 	qRunning := 0
+	var qItemsAgg []SanitizedQuarantinedSlot
 	var quotaAgg QuotaSummary
 	quotaHealthyAll := true
 	var hibAgg HibernationSummary
@@ -358,6 +558,8 @@ func (p *Projection) rebuildAggregate(now time.Time, anyFailed bool) {
 	allSourcesHaveAsOf := len(copies) > 0
 
 	for _, st := range copies {
+		sourceStatusMap[st.sourceID] = st.status
+		sourceAsOfMap[st.sourceID] = st.asOf
 		if st.status == SourceAvailable {
 			availCount++
 		}
@@ -384,12 +586,36 @@ func (p *Projection) rebuildAggregate(now time.Time, anyFailed bool) {
 		if !st.asOf.IsZero() {
 			for _, ws := range st.workspaces {
 				ws.Revision = nextRev
+				if prevBind, hasBind := candidateWSRoutes[ws.ResourceRef]; hasBind && prevBind.SourceID != st.sourceID {
+					// Fail closed on cross-source ResourceRef collision: never bind route to either source!
+					conflictedWSRefs[ws.ResourceRef] = struct{}{}
+					anyFailed = true
+				}
 				if existing, dup := dedupByRef[ws.ResourceRef]; !dup || ws.WorkspaceGeneration > existing.WorkspaceGeneration {
 					dedupByRef[ws.ResourceRef] = ws
+				}
+				if _, conflicted := conflictedWSRefs[ws.ResourceRef]; !conflicted {
+					if bind, ok := st.wsRoutes[ws.ResourceRef]; ok {
+						candidateWSRoutes[ws.ResourceRef] = bind
+					}
+					for _, sl := range ws.Slots {
+						rk := slotRouteKey(ws.ResourceRef, sl.SlotRef)
+						if sb, ok := st.slotRoutes[rk]; ok {
+							candidateSlotRoutes[rk] = sb
+						}
+					}
 				}
 			}
 			qTotal += st.qTotal
 			qRunning += st.qRunning
+			for _, qi := range st.qItems {
+				if len(qItemsAgg) < p.cfg.MaxQuarantined {
+					qItemsAgg = append(qItemsAgg, qi)
+				} else {
+					// M06: Mark truncated when cross-source quarantined aggregation hits ceiling.
+					anyTruncated = true
+				}
+			}
 			if st.warmPool.Available {
 				warmAvailable = true
 				for prof, count := range st.warmPool.ReadyByProfile {
@@ -512,8 +738,22 @@ func (p *Projection) rebuildAggregate(now time.Time, anyFailed bool) {
 	}
 
 	byRef := make(map[string]WorkspaceDetail, len(merged))
+	publishedWSRoutes := make(map[string]ResourceBinding, len(merged))
+	publishedSlotRoutes := make(map[string]ResourceBinding, len(merged)*2)
 	for _, ws := range merged {
 		byRef[ws.ResourceRef] = ws
+		if _, conflicted := conflictedWSRefs[ws.ResourceRef]; conflicted {
+			continue
+		}
+		if bind, ok := candidateWSRoutes[ws.ResourceRef]; ok {
+			publishedWSRoutes[ws.ResourceRef] = bind
+		}
+		for _, sl := range ws.Slots {
+			rk := slotRouteKey(ws.ResourceRef, sl.SlotRef)
+			if sb, ok := candidateSlotRoutes[rk]; ok {
+				publishedSlotRoutes[rk] = sb
+			}
+		}
 	}
 
 	canConfirmDeletions := !anyFailed && availCount == len(copies) && !anyTruncated
@@ -549,8 +789,13 @@ func (p *Projection) rebuildAggregate(now time.Time, anyFailed bool) {
 		},
 		workspaces:         merged,
 		byRef:              byRef,
+		wsRoutes:           publishedWSRoutes,
+		slotRoutes:         publishedSlotRoutes,
+		sourceStatus:       sourceStatusMap,
+		sourceAsOf:         sourceAsOfMap,
 		quarantinedTotal:   qTotal,
 		quarantinedRunning: qRunning,
+		quarantinedItems:   qItemsAgg,
 		warmPool: WarmPoolSummary{
 			Available:         warmAvailable,
 			ReadyByCapability: warmReady,
@@ -637,4 +882,29 @@ func addSatUint64(a, b uint64) uint64 {
 		return math.MaxUint64
 	}
 	return a + b
+}
+
+func hasDuplicateSlotInRawWorkspace(raw RawWorkspace) bool {
+	if len(raw.Slots) <= 1 {
+		return false
+	}
+	seenIDs := make(map[string]struct{}, len(raw.Slots))
+	seenHandles := make(map[string]struct{}, len(raw.Slots))
+	for _, s := range raw.Slots {
+		if _, dup := seenIDs[s.SlotID]; dup {
+			return true
+		}
+		seenIDs[s.SlotID] = struct{}{}
+		h := strings.TrimSpace(s.SlotHandle)
+		if h == "" {
+			h = s.SlotID
+		}
+		if h != "" {
+			if _, dup := seenHandles[h]; dup {
+				return true
+			}
+			seenHandles[h] = struct{}{}
+		}
+	}
+	return false
 }

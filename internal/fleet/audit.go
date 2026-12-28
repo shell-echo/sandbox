@@ -45,6 +45,7 @@ type AuditEntry struct {
 	Sequence            uint64        `json:"sequence"`
 	PrevHash            string        `json:"prev_hash"`
 	EntryHash           string        `json:"entry_hash"`
+	ReplicaID           string        `json:"replica_id,omitempty"`
 	OpID                string        `json:"op_id"`
 	Timestamp           time.Time     `json:"timestamp"`
 	ActorSubject        string        `json:"actor_subject"`
@@ -89,6 +90,7 @@ type auditCheckpointDoc struct {
 type AuditLedger struct {
 	mu         sync.Mutex
 	maxEntries int
+	replicaID  string
 	clock      func() time.Time
 	onError    func(category string)
 	entries    []AuditEntry
@@ -108,6 +110,7 @@ type AuditLedger struct {
 // AuditLedgerConfig configures an AuditLedger.
 type AuditLedgerConfig struct {
 	MaxEntries int
+	ReplicaID  string // optional replica identifier for HA per-replica audit chains (ADR 0065)
 	FilePath   string
 	SyncWrites bool // calls f.Sync() and updates atomic .head checkpoint on every append (ADR 0064)
 	Clock      func() time.Time
@@ -415,6 +418,7 @@ func NewAuditLedger(cfg AuditLedgerConfig) (*AuditLedger, error) {
 	}
 	l := &AuditLedger{
 		maxEntries:     maxEntries,
+		replicaID:      strings.TrimSpace(cfg.ReplicaID),
 		clock:          clock,
 		onError:        cfg.OnError,
 		entries:        initialLog,
@@ -555,6 +559,9 @@ func (l *AuditLedger) RecordStrict(entry AuditEntry) (AuditEntry, error) {
 	}
 	if entry.OpID == "" {
 		entry.OpID = newAuditOpID()
+	}
+	if entry.ReplicaID == "" && l.replicaID != "" {
+		entry.ReplicaID = l.replicaID
 	}
 	if entry.Timestamp.IsZero() {
 		entry.Timestamp = l.clock().UTC()

@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -137,10 +138,12 @@ type OpsController interface {
 
 // FramePreviewRequest requests one on-demand keyframe for a single graphical slot.
 type FramePreviewRequest struct {
-	WorkspaceRef string
-	SlotRef      string
-	Format       string // "png" | "webp" (default "png")
-	MaxWidth     int    // 64..1920 (0 uses runtime default)
+	WorkspaceRef         string
+	SlotRef              string
+	ExpectedWorkspaceGen uint64 // optional generation fence enforced when non-zero (H11)
+	ExpectedSlotGen      uint64 // optional generation fence enforced when non-zero (H11)
+	Format               string // "png" | "webp" (default "png")
+	MaxWidth             int    // 64..1920 (0 uses runtime default)
 }
 
 // FramePreviewResult holds one sanitized binary frame payload.
@@ -267,4 +270,48 @@ type RecordingController interface {
 	StartSlotRecording(ctx context.Context, wsRef, slotRef string, expectedWSGen, expectedSlotGen uint64) (RecordingSummary, error)
 	FinalizeRecording(ctx context.Context, recordingRef string) (RecordingSummary, bool, error)
 	OpenRecordingVideo(ctx context.Context, recordingRef string) (RecordingVideoStream, error)
+}
+
+// VersionedRecordingFinalizer is an optional capability interface implemented
+// by RecordingControllers that can atomically verify an expected recording
+// version before finalizing (ADR 0065 H04).
+type VersionedRecordingFinalizer interface {
+	FinalizeRecordingIfVersion(ctx context.Context, recordingRef, expectedVersion string) (RecordingSummary, bool, error)
+}
+
+// RecordingInvalidationNotifier is optionally implemented by RecordingControllers
+// (such as federation.Router) to push immediate revocation of cached playback
+// grants when a remote peer is removed or its catalog is invalidated (ADR 0065 M13).
+type RecordingInvalidationNotifier interface {
+	OnRecordingInvalidated(fn func(recordingRef string)) func()
+}
+
+// RecordingRefValidator is optionally implemented by RecordingControllers
+// (such as federation.Router) so Server can pin a recording reference against
+// LRU eviction during playback-grant issuance and check lock-free atomic
+// invalidation right before activating the grant (ADR 0065 M13).
+type RecordingRefValidator interface {
+	HasRecordingRef(recordingRef string) bool
+	PinRecordingRef(recordingRef string) (isValid func() bool, unpin func(), ok bool)
+}
+
+// CanonicalRecordingModTime returns the canonical modification timestamp shared
+// by List, Finalize, and OpenRecordingVideo for version/ETag derivation (M11).
+func CanonicalRecordingModTime(createdAt time.Time, finalizedAt *time.Time) time.Time {
+	if finalizedAt != nil && !finalizedAt.IsZero() {
+		return finalizedAt.UTC()
+	}
+	return createdAt.UTC()
+}
+
+// RecordingVersion returns the canonical version token for a recording's size
+// and modification timestamp (M11).
+func RecordingVersion(sizeBytes int64, modTime time.Time) string {
+	return fmt.Sprintf("v1-%d-%d", sizeBytes, modTime.UTC().UnixNano())
+}
+
+// SummaryRecordingVersion returns the canonical version token derived from a
+// RecordingSummary, matching OpenRecordingVideo's ModTime and SizeBytes (M11).
+func SummaryRecordingVersion(rec RecordingSummary) string {
+	return RecordingVersion(rec.BytesTotal, CanonicalRecordingModTime(rec.CreatedAt, rec.FinalizedAt))
 }
