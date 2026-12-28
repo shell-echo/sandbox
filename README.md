@@ -175,7 +175,8 @@ Further reading:
 | `sandbox provider serve` | Contract-locked Provider execution process |
 | `sandbox gateway serve` | Public/private streaming gateway (terminal, browser, desktop) |
 | `sandbox guest serve` | In-sandbox guest agent (files, development) |
-| `sandbox fleet serve` | Independent Enterprise production HTTPS Fleet Console & low-cardinality `/metrics` process ([ADR 0064](docs/adr/0064-enterprise-production-fleet-console.md)) |
+| `sandbox fleet serve` | Independent Enterprise production HTTPS Fleet Console & low-cardinality `/metrics` process ([ADR 0064](docs/adr/0064-enterprise-production-fleet-console.md), [ADR 0065](docs/adr/0065-distributed-fleet-federation-and-ha-sessions.md)) |
+| `sandbox fleet peer` | Regional Spoke mTLS Peer exposing sanitized cluster inventory and Ed25519-delegated remote control to a central Fleet Hub ([ADR 0065](docs/adr/0065-distributed-fleet-federation-and-ha-sessions.md)) |
 
 Additional operational daemons (PKI/certificate controller, workload credential controller, egress policy authority, break-glass controller, ingress relay) are documented in [Roles & Processes](docs/roles-and-processes.md).
 
@@ -190,7 +191,7 @@ Additional operational daemons (PKI/certificate controller, workload credential 
 | **1. Sandbox Core** | `driver/`, `podruntime/`, `guestagent/`, `storage/`, `capabilities/`, `blocks/`, `instance/`, `internal/composable/`, `internal/egresscore/`, `internal/warmpool/`, `server/api/` | Run standalone via `sandbox serve` (default `fleet.enabled = false`, zero Fleet listeners/routes/goroutines) or strip Fleet Console packages and Fleet UI assets at compile time with `go build -tags nofleet .`. |
 | **Shared Foundation** | `config/`, `logger/`, `option/`, `profiles/`, `internal/secretfile/`, `internal/telemetry/` | Cross-cutting configuration, logging, low-cardinality metrics, and profile specs shared by Core and Enterprise entrypoints (never imports Optional Addons). |
 | **2. Enterprise Control Plane** | `provider/`, `providerapi/`, `product/`, `productapi/`, `gateway/`, `roleprocess/`, `internal/workloadpki/`, `internal/secretref/`, `internal/breakglass/` | Run contract-locked multi-tenant roles (`sandbox provider serve`, `sandbox product serve`, `sandbox gateway serve`, `sandbox guest serve`). |
-| **3. Optional Addons** | `productweb/` (Enterprise Product BFF), `internal/fleet/`, `server/fleet/` ([Fleet Console Guide](docs/fleet-console.md)) | Strictly opt-in, default-off modules following unified `shadcn/ui` Zinc Neutral design. Enable Solo Fleet Console (`fleet.enabled = true`, optional Ops/Frame/Live-RFB/Playback), run Enterprise HTTPS `sandbox fleet serve` (`fleet.mode = "enterprise"`), or strip completely with `-tags nofleet`. |
+| **3. Optional Addons** | `productweb/` (Enterprise Product BFF), `internal/fleet/`, `server/fleet/` ([Fleet Console Guide](docs/fleet-console.md)) | Strictly opt-in, default-off modules following unified `shadcn/ui` Zinc Neutral design. Enable Solo Fleet Console (`fleet.enabled = true`, optional Ops/Frame/Live-RFB/Playback), deploy multi-cluster Enterprise Hub + Spoke federation & HA Redis sessions (`sandbox fleet serve` / `sandbox fleet peer`), or strip completely with `-tags nofleet`. |
 | **4. Verification & Gates** | `contract/`, `product-contract/`, `compatibility/`, `internal/archguard/`, `internal/contractlock/`, `internal/conformance/`, `productphase*gate/`, `benchmarks/`, `e2e/` | Locked contracts, conformance runners, CI import-guard tests, and reproducible benchmarks. |
 
 ### Live Preview: Optional Fleet Console

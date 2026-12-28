@@ -232,5 +232,6 @@ credentials_file = "/absolute/path/to/fleet-admins.json"
 - **Redis / Valkey 共享浏览器会话（`[fleet.session_store]`）**：配置 `mode = "redis"` 并强制启用 TLS（`redis_tls_required = true`）。基于 Redis 服务端 `TIME` 的原子 Lua 脚本统一强制全局 `max_sessions` 与滑动空闲过期；会话吊销通过 Redis Pub/Sub 实时广播至全部副本（断线重连自动全量复核，WebSocket 连接在底层套接字级强制 `<= 500ms` 断开）。
 - **跨副本一致身份与脱敏映射**：配置共享 32 字节 `fleet.redaction_key_file`、显式 `fleet.replica_id`（写入每条持久化审计记录）以及共享单调递增 `fleet.policy_revision >= 1`，确保跨副本引用与凭据代际完全一致，且删除并重新添加凭据不会复活旧会话。
 - **分布式 Break-Glass 校验要求**：当 `ha_replica_mode = true` 且开启敏感能力（`frame_preview`、`live`、`playback`）时，启动期自动拒绝单机文件防重放账本，强制注入 `fleet.DistributedBreakGlassVerifier`（例如 ADR 0054 的独立 `break-glass-controller` 适配器）。
+- **真实 Redis / Valkey TLS 集成验收**：可通过设置 `SANDBOX_TEST_REDIS_ADDR`（及可选 `SANDBOX_TEST_REDIS_CA`、`SANDBOX_TEST_REDIS_CERT`、`SANDBOX_TEST_REDIS_KEY`、`SANDBOX_TEST_REDIS_PASSWORD_FILE`）运行 `go test -v -race -tags redisintegration ./server/fleet/redissession`，直接对着目标 TLS Redis/Valkey 集群验证多副本 Lua 脚本、服务端 `TIME` 过期与 Pub/Sub 跨副本吊销。
 
 完整架构设计与配置示例请参阅 [ADR 0065](adr/0065-distributed-fleet-federation-and-ha-sessions.md) 与 [`examples/fleet-console/enterprise.example.toml`](../examples/fleet-console/enterprise.example.toml)。

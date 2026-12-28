@@ -175,7 +175,8 @@ docker compose -f deploy/docker-compose.yml up -d
 | `sandbox provider serve` | 契约锁定的 Provider 执行进程 |
 | `sandbox gateway serve` | 流式网关（终端、浏览器、桌面） |
 | `sandbox guest serve` | 沙箱内 Guest Agent（文件与开发环境） |
-| `sandbox fleet serve` | 独立 Enterprise 生产态 HTTPS Fleet Console 与低基数 `/metrics` 进程（[ADR 0064](docs/adr/0064-enterprise-production-fleet-console.md)） |
+| `sandbox fleet serve` | 独立 Enterprise 生产态 HTTPS Fleet Console 与低基数 `/metrics` 进程（[ADR 0064](docs/adr/0064-enterprise-production-fleet-console.md)、[ADR 0065](docs/adr/0065-distributed-fleet-federation-and-ha-sessions.md)） |
+| `sandbox fleet peer` | 区域 Spoke mTLS 联邦节点，向中心 Fleet Hub 提供脱敏库存汇总与 Ed25519 委托远程控制（[ADR 0065](docs/adr/0065-distributed-fleet-federation-and-ha-sessions.md)） |
 
 更多基础设施控制角色（证书控制器、工作负载凭据控制器、出口策略权威、应急 Break-Glass 控制器等）请参阅 [角色与进程说明](docs/roles-and-processes.zh-CN.md)。
 
@@ -190,7 +191,7 @@ docker compose -f deploy/docker-compose.yml up -d
 | **1. Sandbox Core** | `driver/`、`podruntime/`、`guestagent/`、`storage/`、`capabilities/`、`blocks/`、`instance/`、`internal/composable/`、`internal/egresscore/`、`internal/warmpool/`、`server/api/` | 默认 `fleet.enabled = false` 直接运行 `sandbox serve`（零 Fleet 监听/路由/协程），或使用 `go build -tags nofleet .` 在编译期彻底剥离 Fleet Console 代码与 Fleet 静态资源。 |
 | **共享基础原语** | `config/`、`logger/`、`option/`、`profiles/`、`internal/secretfile/`、`internal/telemetry/` | 供 Core 与 Enterprise 角色共用的配置、日志、低基数指标与运行时 Profile 定义（绝不反向依赖可选附加模块）。 |
 | **2. Enterprise Control Plane** | `provider/`、`providerapi/`、`product/`、`productapi/`、`gateway/`、`roleprocess/`、`internal/workloadpki/`、`internal/secretref/`、`internal/breakglass/` | 运行契约锁定的多租户生产角色（`sandbox provider serve`、`sandbox product serve`、`sandbox gateway serve`、`sandbox guest serve`）。 |
-| **3. Optional Addons** | `productweb/`（Enterprise Product BFF）、`internal/fleet/`、`server/fleet/`（[Fleet Console 指南](docs/fleet-console.zh-CN.md)） | 严格可选、默认关闭的外围模块，统一遵循 `shadcn/ui` Zinc Neutral 设计体系。支持 Solo 模式按需开启（含可选 Ops/帧预览/实时 RFB 接管/录屏回放）、Enterprise 生产态独立 `sandbox fleet serve`，或使用 `-tags nofleet` 编译期裁剪。 |
+| **3. Optional Addons** | `productweb/`（Enterprise Product BFF）、`internal/fleet/`、`server/fleet/`（[Fleet Console 指南](docs/fleet-console.zh-CN.md)） | 严格可选、默认关闭的外围模块，统一遵循 `shadcn/ui` Zinc Neutral 设计体系。支持 Solo 模式按需开启（含可选 Ops/帧预览/实时 RFB 接管/录屏回放）、Enterprise 多集群联邦与高可用 Redis 共享会话（`sandbox fleet serve` / `sandbox fleet peer`），或使用 `-tags nofleet` 编译期裁剪。 |
 | **4. Verification & Gates** | `contract/`、`product-contract/`、`compatibility/`、`internal/archguard/`、`internal/contractlock/`、`internal/conformance/`、`productphase*gate/`、`benchmarks/`、`e2e/` | 锁定契约、一致性套件、CI 架构依赖守卫与可复现基准测试。 |
 
 ### 实拍预览：可选 Fleet Console 运维台
