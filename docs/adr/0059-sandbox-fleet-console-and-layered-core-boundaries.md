@@ -207,8 +207,8 @@ on any violation of:
 #### Minimal Login / Session Exchange & Uniform Protected Surface
 
 - **Public Auth-Exchange Entrypoint (Minimal Shell Only)**:
-  - `GET /login`, `GET /auth/login.js`, `GET /auth/login.css`: minimal static
-    sign-in form with zero inline `<script>` or `<style>` (strict CSP
+  - `GET /login`, `GET /auth/login.js`, `GET /auth/login.css`, `GET /auth/logo.png`: minimal static
+    sign-in form and brand icon with zero inline `<script>` or `<style>` (strict CSP
     compliant), zero Fleet console application code, and zero inventory data.
   - `POST /auth/session`: exchanges a valid Fleet admin token supplied in a
     single `Authorization: Bearer <token>` header (`1..4096` bytes, no
@@ -280,7 +280,7 @@ on any violation of:
       - `/api/v1/*`, `/assets/*`, `/auth/session`: MUST equal `"same-origin"`
         (rejects BOTH `"cross-site"` AND `"same-site"` sibling-port attacks
         with `403`).
-      - `GET /`, `GET /login`, `GET /auth/login.js`, `GET /auth/login.css`:
+      - `GET /`, `GET /login`, `GET /auth/login.js`, `GET /auth/login.css`, `GET /auth/logo.png`:
         MUST equal `"same-origin"` or `"none"` (rejects `"cross-site"` and
         `"same-site"` with `403`).
   - **Mandatory Security Headers on Every Response**:

@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Sandbox · Interactive Workbench</title>
+<link rel="icon" type="image/png" href="/logo.png" />
 <link rel="stylesheet" href="/assets/xterm/xterm.css" />
 <style>
   /* Authentic shadcn/ui Zinc Neutral Design System (Light default + True Neutral Dark) */
@@ -122,12 +123,13 @@
   }
   .brand-group { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .logo {
-    width: 26px; height: 26px; border-radius: 7px;
-    background: var(--primary); color: var(--primary-fg);
+    width: 28px; height: 28px; border-radius: 7px;
     display: inline-flex; align-items: center; justify-content: center;
     flex-shrink: 0;
-    box-shadow: var(--shadow-xs);
+    overflow: hidden;
   }
+  [data-theme="dark"] .logo { border: 1px solid rgba(255, 255, 255, 0.14); }
+  .logo img { display: block; width: 100%; height: 100%; object-fit: contain; }
   .brand-title {
     font-weight: 600; font-size: 14px; letter-spacing: -0.025em;
     white-space: nowrap; color: var(--fg);
@@ -541,7 +543,7 @@
   <header class="header">
     <div class="brand-group">
       <div class="logo" aria-hidden="true">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 9h6v6H9z"/></svg>
+        <img src="/logo.png" alt="" width="28" height="28" />
       </div>
       <span class="brand-title">Sandbox</span>
       <span class="divider-v"></span>

@@ -48,7 +48,7 @@ go build -tags nofleet -o sandbox .
    - **绝不复用** Local `/instances` 中间件（`RequireScope` / `RequireAnyScope`），并拒绝与 `server.api_auth.credentials_file` 共用同一文件或任何相同的 `token_sha256` 摘要（同时校验路径、`EvalSymlinks`、`os.SameFile` 与启动期令牌摘要互斥；Solo 模式在初始化运行时前即强制校验 `server.api_auth.mode = "bearer_file"`）；外部认证域（Product/Provider）亦须独立签发凭据。
    - 首期 Solo 模式下 Fleet 凭据在启动时加载，修改或吊销 `fleet-admins.json` 需重启 `sandbox serve` 生效；同时在 Solo Fleet 启用期间，`SIGHUP` 重载 Local Auth 会执行提交前互斥校验，拒绝任何与活跃 Fleet 管理员重叠的 `token_sha256`（失败时保留原 Local 凭据）。
 2. **页面、静态资源与 API 统一强制会话校验**：
-   - `GET /login`（含 `/auth/login.js`、`/auth/login.css`）仅为最小化登录壳，不包含控制台业务前端或任何清单数据。密码框不设置 `name` 属性，提交按钮默认 `disabled` 直至 `login.js` 绑定 `fetch` 处理函数，且 CSP 强制 `form-action 'none'`，彻底杜绝脚本未加载时令牌回退进入 GET URL。
+   - `GET /login`（含 `/auth/login.js`、`/auth/login.css` 与 `/auth/logo.png`）仅为最小化登录壳，不包含控制台业务前端或任何清单数据。密码框不设置 `name` 属性，提交按钮默认 `disabled` 直至 `login.js` 绑定 `fetch` 处理函数，且 CSP 强制 `form-action 'none'`，彻底杜绝脚本未加载时令牌回退进入 GET URL。
    - `POST /auth/session` 将专用 Fleet 管理员凭据（`Authorization: Bearer <token>` 或 Enterprise mTLS 客户端证书）兑换为短期、服务端可撤销的 `HttpOnly; SameSite=Strict` 会话 Cookie（Solo 回环 HTTP 下为 `sandbox_fleet_session`；Enterprise HTTPS 下自动升级为 `__Host-sandbox_fleet_session` + `Secure` + HSTS）。
    - 受保护首页（`GET /`）、控制台静态资源（`GET /assets/*`）与所有只读 API（`GET`/`HEAD /api/v1/*`）共用同一 fail-closed 会话拦截门禁（未认证返回 `401`，缺少 `fleet_admin` 或 `fleet:read` 返回 `403`）。
    - 管理员令牌绝不出现在 URL、查询参数、浏览器存储、HTML、日志或错误响应中。

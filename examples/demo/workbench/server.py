@@ -1256,6 +1256,21 @@ def make_handler(ctrl: WorkbenchController):
                     self.wfile.write(data)
                     return
 
+                if path == "/logo.png":
+                    logo_path = WORKBENCH_DIR / "logo.png"
+                    if not logo_path.is_file():
+                        self.send_error(404)
+                        return
+                    data = logo_path.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/png")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+
                 if path in XTERM_ASSETS:
                     asset = ctrl.get_xterm_asset(path)
                     if asset is None:

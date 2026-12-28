@@ -21,6 +21,7 @@ SDK_DIST_DIR = REPO_ROOT / "sdk" / "typescript" / "dist"
 ALLOWED_FILES: dict[str, tuple[Path, str]] = {
     "/": (VIEWER_DIR / "index.html", "text/html; charset=utf-8"),
     "/index.html": (VIEWER_DIR / "index.html", "text/html; charset=utf-8"),
+    "/logo.png": (REPO_ROOT / "docs" / "assets" / "logo.png", "image/png"),
     "/sdk/index.js": (SDK_DIST_DIR / "index.js", "application/javascript; charset=utf-8"),
     "/sdk/client.js": (SDK_DIST_DIR / "client.js", "application/javascript; charset=utf-8"),
     "/sdk/viewer.js": (SDK_DIST_DIR / "viewer.js", "application/javascript; charset=utf-8"),

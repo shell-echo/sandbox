@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>SandboxViewer — RFB &amp; WebRTC Live Player, Terminal &amp; .webm Recording Demo</title>
+  <link rel="icon" type="image/png" href="/logo.png" />
   <style>
     /* Authentic shadcn/ui Zinc Neutral Design System (Light default + True Neutral Dark) */
     :root {
@@ -98,11 +99,13 @@
     }
     .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .logo {
-      width: 26px; height: 26px; border-radius: 7px;
-      background: var(--primary); color: var(--primary-fg);
+      width: 28px; height: 28px; border-radius: 7px;
       display: inline-flex; align-items: center; justify-content: center;
       flex-shrink: 0;
+      overflow: hidden;
     }
+    [data-theme="dark"] .logo { border: 1px solid rgba(255, 255, 255, 0.14); }
+    .logo img { display: block; width: 100%; height: 100%; object-fit: contain; }
     .brand h1 {
       margin: 0; font-size: 14px; font-weight: 600;
       letter-spacing: -0.025em; white-space: nowrap;
@@ -263,7 +266,7 @@
   <header class="topbar">
     <div class="brand">
       <div class="logo" aria-hidden="true">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 9h6v6H9z"/></svg>
+        <img src="/logo.png" alt="" width="28" height="28" />
       </div>
       <h1>SandboxViewer</h1>
       <span class="brand-sub">Native RFB · WebRTC · Terminal WS · <code>.webm</code> Recording</span>

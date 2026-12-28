@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -205,6 +206,18 @@ func TestStaticUIHasStrictSecurityAndAccessibilityLandmarks(t *testing.T) {
 	}
 	if strings.Contains(html, "<script>") || strings.Contains(html, "style=") {
 		t.Fatal("static UI contains inline executable/style content")
+	}
+	logoResp := httptest.NewRecorder()
+	server.ServeHTTP(logoResp, webRequest(http.MethodGet, "/assets/logo.png", ""))
+	if logoResp.Code != http.StatusOK || !strings.HasPrefix(logoResp.Header().Get("Content-Type"), "image/png") {
+		t.Fatalf("GET /assets/logo.png status=%d ct=%q", logoResp.Code, logoResp.Header().Get("Content-Type"))
+	}
+	logoCfg, err := png.DecodeConfig(bytes.NewReader(logoResp.Body.Bytes()))
+	if err != nil || logoCfg.Width != 128 || logoCfg.Height != 128 {
+		t.Fatalf("GET /assets/logo.png invalid PNG config=(%dx%d, err=%v)", logoCfg.Width, logoCfg.Height, err)
+	}
+	if _, err := png.Decode(bytes.NewReader(logoResp.Body.Bytes())); err != nil {
+		t.Fatalf("GET /assets/logo.png full PNG decode failed: %v", err)
 	}
 }
 

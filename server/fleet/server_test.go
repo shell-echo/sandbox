@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
@@ -203,10 +204,32 @@ func TestFleetServerFailClosedAuthStaticAssetsHostOriginCSRFAndSanitization(t *t
 		}
 	}
 	logoRec := doReq(srv, http.MethodGet, "/auth/logo.png", host, map[string]string{"Sec-Fetch-Site": "same-origin"}, nil, "")
-	if logoRec.Code != http.StatusOK || logoRec.Header().Get("Content-Type") != "image/png" || !bytes.HasPrefix(logoRec.Body.Bytes(), []byte{0x89, 'P', 'N', 'G'}) {
+	if logoRec.Code != http.StatusOK || logoRec.Header().Get("Content-Type") != "image/png" {
 		t.Fatalf("GET /auth/logo.png got status=%d ct=%q len=%d", logoRec.Code, logoRec.Header().Get("Content-Type"), logoRec.Body.Len())
 	}
+	logoCfg, err := png.DecodeConfig(bytes.NewReader(logoRec.Body.Bytes()))
+	if err != nil || logoCfg.Width != 128 || logoCfg.Height != 128 {
+		t.Fatalf("GET /auth/logo.png invalid PNG config=(%dx%d, err=%v)", logoCfg.Width, logoCfg.Height, err)
+	}
+	if _, err := png.Decode(bytes.NewReader(logoRec.Body.Bytes())); err != nil {
+		t.Fatalf("GET /auth/logo.png full PNG decode failed: %v", err)
+	}
 	assertSecurityHeaders(t, logoRec.Header())
+	if headLogo := doReq(srv, http.MethodHead, "/auth/logo.png", host, map[string]string{"Sec-Fetch-Site": "none"}, nil, ""); headLogo.Code != http.StatusOK || headLogo.Body.Len() != 0 {
+		t.Fatalf("HEAD /auth/logo.png got status=%d bodyLen=%d want 200/0", headLogo.Code, headLogo.Body.Len())
+	}
+	if postLogo := doReq(srv, http.MethodPost, "/auth/logo.png", host, map[string]string{"Origin": origin}, nil, ""); postLogo.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /auth/logo.png got %d want 405", postLogo.Code)
+	}
+	if badHostLogo := doReq(srv, http.MethodGet, "/auth/logo.png", "evil.example:8088", nil, nil, ""); badHostLogo.Code != http.StatusForbidden {
+		t.Fatalf("bad Host /auth/logo.png got %d want 403", badHostLogo.Code)
+	}
+	if crossSiteLogo := doReq(srv, http.MethodGet, "/auth/logo.png", host, map[string]string{"Sec-Fetch-Site": "cross-site"}, nil, ""); crossSiteLogo.Code != http.StatusForbidden {
+		t.Fatalf("cross-site /auth/logo.png got %d want 403", crossSiteLogo.Code)
+	}
+	if authHdrLogo := doReq(srv, http.MethodGet, "/auth/logo.png", host, map[string]string{"Authorization": "Bearer " + adminToken}, nil, ""); authHdrLogo.Code != http.StatusBadRequest {
+		t.Fatalf("Authorization header on /auth/logo.png got %d want 400", authHdrLogo.Code)
+	}
 	if badLogoQ := doReq(srv, http.MethodGet, "/auth/logo.png?v=1", host, nil, nil, ""); badLogoQ.Code != http.StatusBadRequest {
 		t.Fatalf("GET /auth/logo.png?v=1 got %d want 400", badLogoQ.Code)
 	}
@@ -673,6 +696,13 @@ func TestEmbeddedAssetsZeroCDNZeroXSSZeroStorage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if strings.HasSuffix(entry.Name(), ".png") {
+			cfg, err := png.DecodeConfig(bytes.NewReader(raw))
+			if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 512 || cfg.Height > 512 {
+				t.Errorf("embedded PNG %q invalid or out-of-bounds: %dx%d err=%v", entry.Name(), cfg.Width, cfg.Height, err)
+			}
+			continue
+		}
 		text := string(raw)
 		for _, bad := range forbiddenSnippets {
 			if strings.Contains(text, bad) {
@@ -683,15 +713,34 @@ func TestEmbeddedAssetsZeroCDNZeroXSSZeroStorage(t *testing.T) {
 			t.Errorf("embedded HTML %q contains inline <script>", entry.Name())
 		}
 	}
+	for _, bad := range forbiddenSnippets {
+		if strings.Contains(unauthenticatedRootHTML, bad) {
+			t.Errorf("unauthenticatedRootHTML contains forbidden snippet %q", bad)
+		}
+	}
+	if strings.Contains(strings.ToLower(unauthenticatedRootHTML), "<script") {
+		t.Errorf("unauthenticatedRootHTML contains <script> tag")
+	}
 }
 
 func assertSecurityHeaders(t *testing.T, h http.Header) {
 	t.Helper()
 	csp := h.Get("Content-Security-Policy")
-	for _, required := range []string{"script-src 'self'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"} {
-		if !strings.Contains(csp, required) {
-			t.Errorf("CSP %q missing required directive %q", csp, required)
+	directives := make(map[string]struct{})
+	for _, part := range strings.Split(csp, ";") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			directives[trimmed] = struct{}{}
 		}
+	}
+	for _, required := range []string{"default-src 'none'", "script-src 'self'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"} {
+		if _, ok := directives[required]; !ok {
+			t.Errorf("CSP %q missing exact directive %q", csp, required)
+		}
+	}
+	_, hasImgSelf := directives["img-src 'self'"]
+	_, hasImgSelfBlob := directives["img-src 'self' blob:"]
+	if !hasImgSelf && !hasImgSelfBlob {
+		t.Errorf("CSP %q missing exact img-src directive ('self' or 'self' blob:)", csp)
 	}
 	if h.Get("Cache-Control") != "no-store" {
 		t.Errorf("Cache-Control = %q, want no-store", h.Get("Cache-Control"))
@@ -701,5 +750,8 @@ func assertSecurityHeaders(t *testing.T, h http.Header) {
 	}
 	if h.Get("X-Content-Type-Options") != "nosniff" {
 		t.Errorf("X-Content-Type-Options = %q, want nosniff", h.Get("X-Content-Type-Options"))
+	}
+	if h.Get("Cross-Origin-Resource-Policy") != "same-origin" {
+		t.Errorf("Cross-Origin-Resource-Policy = %q, want same-origin", h.Get("Cross-Origin-Resource-Policy"))
 	}
 }
