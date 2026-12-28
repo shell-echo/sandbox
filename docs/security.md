@@ -48,6 +48,7 @@ Every hardened runtime container follows least-privilege defaults:
 - **Reproducible Multi-Platform Builds**: The root `Dockerfile` builds static Go binaries (`CGO_ENABLED=0 -trimpath -buildvcs=false`) on digest-pinned base images for `linux/amd64` and `linux/arm64/v8`.
 - **SBOM, Provenance & Signing**: Release publication generates CycloneDX SBOMs, SLSA provenance, license compliance reports, and signed supply-chain bundles verified independently before promotion.
 - **Startup Preflight**: Production roles support fail-closed startup artifact verification (`internal/artifactverify`) prior to serving traffic.
+- **Deterministic Security Posture Gate**: `go run ./cmd/verify-posture` structurally validates plugin manifests, Kyverno admission lockdown rules (covering Kata runtime classes and `isolation-profile=microvm` pods), namespace-scoped Tetragon kprobe policies, and default-deny NetworkPolicies with structural IMDS (`169.254.169.254`) CIDR exclusion.
 
 ---
 

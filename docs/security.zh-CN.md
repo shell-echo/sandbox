@@ -46,6 +46,7 @@
 
 - **双架构可复现构建**：根目录 `Dockerfile` 基于固定摘要的基础镜像构建静态 Go 二进制（`linux/amd64`、`linux/arm64/v8`）。
 - **SBOM、溯源与启动自检**：发布流水线生成 CycloneDX SBOM、SLSA 溯源、许可证合规清单与签名证据包；生产角色支持启动期 fail-closed 制品预检（`internal/artifactverify`）。
+- **确定性安全姿态校验**：`go run ./cmd/verify-posture` 对插件清单、Kyverno 准入锁定策略（同时覆盖 Kata RuntimeClass 与 `isolation-profile=microvm` 标签）、命名空间级 Tetragon kprobe 策略以及默认拒绝 + 云元数据（`169.254.169.254`）CIDR 结构化排除 NetworkPolicy 执行确定性 YAML 结构校验。
 
 ---
 

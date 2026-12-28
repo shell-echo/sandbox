@@ -40,6 +40,7 @@ go vet ./...
 ```bash
 go run ./cmd/verify-contract
 go run ./cmd/verify-product-contract
+go run ./cmd/verify-posture
 tmp="$(mktemp -d)" && go build -buildvcs=true -o "$tmp/run-conformance" ./cmd/run-conformance && "$tmp/run-conformance" -source-root . -race -shuffle
 ```
 
@@ -70,10 +71,13 @@ go test -tags integration -race -shuffle=on -count=1 ./product/adapter/postgres 
 ./scripts/bench-startup.sh
 ```
 
-### Python SDK 单测与 `e2e/` 模块
+### 多语言 SDK、Workbench 与 `e2e/` 模块
 
 ```bash
-PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -v
+PYTHONPATH=sdk/python python3 -W error -m unittest discover -s sdk/python/tests -v
+(cd sdk/typescript && npm run typecheck && npm run build && npm test)
+(cd sdk/viewer && npm run typecheck && npm run build && npm test)
+python3 -W error -m unittest discover -s examples/demo/workbench -p 'test_*.py' -v
 (cd e2e && go vet ./...)
 ```
 
@@ -86,4 +90,4 @@ PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -v
 - 测试与脚本中禁止硬编码个人路径（统一使用 `t.TempDir()` 或显式环境变量）。
 - 禁止提交私钥、凭据、原始证据包或临时构建产物。
 - 文档保持面向人类可读：不在 Markdown 正文中堆砌原始 SHA-256 哈希、Commit SHA 或会话流水账（机器校验摘要统一保存在锁文件与清单中）。
-- **统一 Web UI 设计规范（`shadcn/ui`）**：仓库内所有面向浏览器的 Web UI（`server/fleet/assets/`、`examples/demo/workbench/`、`examples/streaming-viewer/` 及后续所有控制台/工作台页面）统一采用 **[shadcn/ui](https://ui.shadcn.com)** Zinc Neutral 设计体系——默认浅色（`#fafafa` / `#ffffff` / `#e4e4e7` / `#18181b`）+ 纯净深色切换（`#09090b` / `#0c0c0e` / `#27272a` / `#fafafa`）、克制的 `1px` 细线边框、`Geist`/`Inter` + `Geist Mono`/`JetBrains Mono` 字体栈以及 Card / Badge / Button / Input / Select / DataTable / Alert / Sheet 组件语义，同时严格保持零外部 CDN 请求、严格 CSP 与零 `innerHTML` 拼接。
+- **统一 Web UI 设计规范（`shadcn/ui`）**：仓库内所有面向浏览器的 Web UI（`server/fleet/assets/`、`productweb/assets/`、`examples/demo/workbench/`、`examples/streaming-viewer/` 及后续所有控制台/工作台页面）统一采用 **[shadcn/ui](https://ui.shadcn.com)** Zinc Neutral 设计体系——默认浅色（`#fafafa` / `#ffffff` / `#e4e4e7` / `#18181b`）+ 纯净深色切换（`#09090b` / `#0c0c0e` / `#27272a` / `#fafafa`）、克制的 `1px` 细线边框、`Geist`/`Inter` + `Geist Mono`/`JetBrains Mono` 字体栈以及 Card / Badge / Button / Input / Select / DataTable / Alert / Sheet 组件语义，同时严格保持零外部 CDN 请求、严格 CSP 与零 `innerHTML` 拼接。
