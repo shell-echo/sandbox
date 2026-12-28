@@ -33,6 +33,12 @@ type CreateWorkspaceRequest struct {
 	PrimarySlot     SlotSpec `json:"primary_slot"`
 }
 
+type SetWorkspaceDesiredStateRequest struct {
+	ExpectedVersion int64  `json:"expected_version"`
+	DesiredState    string `json:"desired_state"`
+	Reason          string `json:"reason"`
+}
+
 type WorkspaceSlot struct {
 	SlotKey              string                  `json:"slot_key"`
 	Kind                 string                  `json:"kind"`

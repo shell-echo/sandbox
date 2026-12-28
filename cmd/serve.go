@@ -297,7 +297,20 @@ func newProviderServer(ctx context.Context, providerConfig config.ProviderConfig
 		RetainedEvidence:     artifactApp != nil && usageReader != nil,
 		OperationAggregation: operationReader != nil,
 	}
-	source, err := newProviderCapabilitySource(providerConfig.Capability, readiness)
+	capabilityConfig := providerConfig.Capability
+	if providerConfig.Lifecycle.Driver == config.ProviderLifecycleDockerDriver {
+		capabilityConfig.CodingArchitecture = config.EffectiveCodingArchitecture(providerConfig.Lifecycle.Docker.Architecture)
+		if protected != nil {
+			protected.CodingCreateSpecPin = &providerapi.CodingCreateSpecPin{
+				ImageReference: providerConfig.Lifecycle.Docker.Image,
+				Architecture:   capabilityConfig.CodingArchitecture,
+				NanoCPUs:       providerConfig.Lifecycle.Docker.NanoCPUs,
+				MemoryBytes:    providerConfig.Lifecycle.Docker.MemoryBytes,
+				PIDsLimit:      providerConfig.Lifecycle.Docker.PidsLimit,
+			}
+		}
+	}
+	source, err := newProviderCapabilitySource(capabilityConfig, readiness)
 	if err != nil {
 		return nil, noOpProviderClose, errors.Join(err, closeBrowser(), closeArtifact(), closeTerminal(), closeExec(), closeUsage(), closeProtected(), closeLifecycle())
 	}
@@ -399,8 +412,10 @@ func newProviderLifecycleRuntimeWithDriver(ctx context.Context, lifecycleConfig 
 	case config.ProviderLifecycleDockerDriver:
 		cfg := lifecycleConfig.Docker
 		dockerDriver, err := lifecycledocker.New(ctx, lifecycledocker.Options{
-			Host: cfg.Host, Image: cfg.Image, PullPolicy: lifecycledocker.PullPolicy(cfg.PullPolicy),
-			MemoryBytes: cfg.MemoryBytes, NanoCPUs: cfg.NanoCPUs, PidsLimit: cfg.PidsLimit,
+			Host: cfg.Host, Image: cfg.Image,
+			Architecture: config.EffectiveCodingArchitecture(cfg.Architecture),
+			PullPolicy:   lifecycledocker.PullPolicy(cfg.PullPolicy),
+			MemoryBytes:  cfg.MemoryBytes, NanoCPUs: cfg.NanoCPUs, PidsLimit: cfg.PidsLimit,
 			TmpfsBytes: cfg.TmpfsBytes, OperationTimeoutSeconds: cfg.OperationTimeoutSeconds,
 			PullTimeoutSeconds: cfg.PullTimeoutSeconds, StopTimeoutSeconds: cfg.StopTimeoutSeconds,
 			User: cfg.User, Command: append([]string(nil), cfg.Command...), DataRoot: cfg.DataRoot,
@@ -1247,7 +1262,7 @@ func newProviderCapabilitySource(capability config.ProviderCapabilityConfig, gra
 			ID:                   config.ProviderCodingShellRuntimeProfileID,
 			IsolationClass:       "container",
 			RuntimeClassName:     config.ProviderCodingShellRuntimeClassName,
-			Architecture:         []string{"amd64"},
+			Architecture:         []string{config.EffectiveCodingArchitecture(capability.CodingArchitecture)},
 			CapabilityProfileIDs: capabilityProfiles,
 		}}
 	}

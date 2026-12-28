@@ -12,9 +12,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gowebpki/jcs"
@@ -96,17 +99,78 @@ type Config struct {
 	Clock                Clock
 	RequestTimeout       time.Duration
 	AllowHTTPForTests    bool
+	ReadyCheck           func(context.Context) error
 }
 
 type Client struct {
-	origin       *url.URL
-	httpClient   *http.Client
-	revisionID   string
-	tree         string
-	resolutionID string
-	profiles     map[string]Profile
-	authority    Authority
-	clock        Clock
+	origin            *url.URL
+	httpClient        *http.Client
+	revisionID        string
+	tree              string
+	resolutionID      string
+	profiles          map[string]Profile
+	authority         Authority
+	clock             Clock
+	readyCheck        func(context.Context) error
+	signMu            sync.RWMutex
+	closed            bool
+	onSignHold        func() // package-internal test hook exercised only in white-box concurrency tests
+	onCloseBeforeLock func() // package-internal test hook exercised only in white-box concurrency tests
+}
+
+// SetReadyCheck binds a live material/dependency readiness gate that blocks
+// signing and capability readiness whenever material dependencies degrade.
+func (c *Client) SetReadyCheck(check func(context.Context) error) {
+	if c == nil {
+		return
+	}
+	c.signMu.Lock()
+	c.readyCheck = check
+	c.signMu.Unlock()
+}
+
+func (c *Client) ensureMaterialReady(ctx context.Context) error {
+	if c == nil {
+		return product.ErrStoreUnavailable
+	}
+	c.signMu.RLock()
+	check := c.readyCheck
+	closed := c.closed
+	c.signMu.RUnlock()
+	if closed {
+		return product.ErrStoreUnavailable
+	}
+	if check == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := check(ctx); err != nil {
+		return product.ErrStoreUnavailable
+	}
+	return nil
+}
+
+// Close zeroizes the Client's owned Ed25519 signing key and releases idle HTTP
+// connections without racing against in-flight signing calls.
+func (c *Client) Close() error {
+	if c == nil {
+		return nil
+	}
+	if c.onCloseBeforeLock != nil {
+		c.onCloseBeforeLock()
+	}
+	c.signMu.Lock()
+	if !c.closed {
+		c.closed = true
+		clear(c.authority.PrivateKey)
+	}
+	c.signMu.Unlock()
+	if c.httpClient != nil {
+		c.httpClient.CloseIdleConnections()
+	}
+	return nil
 }
 
 func New(config Config) (*Client, error) {
@@ -126,7 +190,7 @@ func newClient(config Config, desktopOnly bool) (*Client, error) {
 	if desktopOnly {
 		wantRevision, wantTree = LockedDesktopProviderRevision, LockedDesktopProviderTree
 	}
-	if err != nil || origin.Host == "" || origin.RawQuery != "" || origin.Fragment != "" || origin.Path != "" ||
+	if err != nil || origin.User != nil || !validClientOriginHostPort(origin.Host) || origin.RawQuery != "" || origin.Fragment != "" || origin.Path != "" ||
 		(origin.Scheme != "https" && !(config.AllowHTTPForTests && origin.Scheme == "http")) || config.HTTPClient == nil ||
 		config.ExpectedRevisionID != wantRevision || config.ExpectedTree != wantTree ||
 		config.ProviderResolutionID == "" || config.Authority.Issuer == "" || config.Authority.Subject == "" ||
@@ -174,8 +238,10 @@ func newClient(config Config, desktopOnly bool) (*Client, error) {
 	if clock == nil {
 		clock = systemClock{}
 	}
+	authorityCopy := config.Authority
+	authorityCopy.PrivateKey = append(ed25519.PrivateKey(nil), config.Authority.PrivateKey...)
 	return &Client{origin: origin, httpClient: &clientCopy, revisionID: config.ExpectedRevisionID, tree: config.ExpectedTree,
-		resolutionID: config.ProviderResolutionID, profiles: profiles, authority: config.Authority, clock: clock}, nil
+		resolutionID: config.ProviderResolutionID, profiles: profiles, authority: authorityCopy, clock: clock, readyCheck: config.ReadyCheck}, nil
 }
 
 func validDesktopIsolationProfile(profile Profile) bool {
@@ -215,8 +281,18 @@ func validSHA256(value string) bool {
 }
 
 func (c *Client) AuthorizePrimarySlot(ctx context.Context, slot product.SlotSpec) error {
-	if ctx == nil || ctx.Err() != nil {
-		return context.Canceled
+	return c.AuthorizePrimarySlotWithLifetime(ctx, slot, 60*time.Second)
+}
+
+func (c *Client) AuthorizePrimarySlotWithLifetime(ctx context.Context, slot product.SlotSpec, lifetime time.Duration) error {
+	if ctx == nil {
+		return product.ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := c.ensureMaterialReady(ctx); err != nil {
+		return err
 	}
 	profile, ok := c.profiles[slot.ProfileID]
 	if !ok {
@@ -225,6 +301,12 @@ func (c *Client) AuthorizePrimarySlot(ctx context.Context, slot product.SlotSpec
 	snapshot, err := c.discover(ctx)
 	if err != nil {
 		return err
+	}
+	if profile.RuntimeProfileID == product.PrimaryCodingRuntimeProfile {
+		if _, ok := resolveCodingShellCapabilities(snapshot, c.revisionID, profile, slot.RequiredCapabilities, lifetime); !ok {
+			return product.ErrCapabilityUnsupported
+		}
+		return nil
 	}
 	if !profileReady(snapshot, profile, slot.RequiredCapabilities) {
 		return product.ErrCapabilityUnsupported
@@ -247,6 +329,9 @@ func (c *Client) AuthorizeSlot(ctx context.Context, slot product.SlotSpec) error
 		CapabilityID: product.BrowserCapabilityID, Version: product.BrowserCapabilityVersion, ProfileID: product.BrowserCapabilityProfile,
 	}) {
 		return product.ErrCapabilityUnsupported
+	}
+	if err := c.ensureMaterialReady(ctx); err != nil {
+		return err
 	}
 	profile, ok := c.profiles[slot.ProfileID]
 	if !ok || profile.RuntimeProfileID != product.BrowserSlotProfile || !providerIdentifier(profile.NetworkPolicyReference) {
@@ -276,9 +361,31 @@ func (c *Client) discover(ctx context.Context) (providerv1.Capabilities, error) 
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxProviderBody))
 		return providerv1.Capabilities{}, product.ErrStoreUnavailable
 	}
-	var snapshot providerv1.Capabilities
-	if err := decodeBounded(resp.Body, &snapshot); err != nil || snapshot.ProviderRevisionID != c.revisionID || snapshot.APIVersion != providerv1.APIVersionV1 {
+	raw, err := readBoundedJSON(resp.Body)
+	if err != nil {
 		return providerv1.Capabilities{}, product.ErrStoreUnavailable
+	}
+	// M5: Inspect api_version & provider_revision_id before enum unmarshaling so
+	// explicit version or revision mismatch deterministically returns ErrCapabilityUnsupported.
+	var meta struct {
+		APIVersion         string `json:"api_version"`
+		ProviderRevisionID string `json:"provider_revision_id"`
+	}
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return providerv1.Capabilities{}, product.ErrStoreUnavailable
+	}
+	if meta.APIVersion != "" && meta.APIVersion != string(providerv1.APIVersionV1) {
+		return providerv1.Capabilities{}, product.ErrCapabilityUnsupported
+	}
+	if meta.ProviderRevisionID != "" && meta.ProviderRevisionID != c.revisionID {
+		return providerv1.Capabilities{}, product.ErrCapabilityUnsupported
+	}
+	var snapshot providerv1.Capabilities
+	if err := decodeBounded(bytes.NewReader(raw), &snapshot); err != nil {
+		return providerv1.Capabilities{}, product.ErrStoreUnavailable
+	}
+	if snapshot.ProviderRevisionID != c.revisionID || snapshot.APIVersion != providerv1.APIVersionV1 {
+		return providerv1.Capabilities{}, product.ErrCapabilityUnsupported
 	}
 	return snapshot, nil
 }
@@ -415,6 +522,9 @@ func (c *Client) AuthorizeDesktopSlot(ctx context.Context, slot product.SlotSpec
 	}) {
 		return product.ErrCapabilityUnsupported
 	}
+	if err := c.ensureMaterialReady(ctx); err != nil {
+		return err
+	}
 	profile, ok := c.profiles[slot.ProfileID]
 	if !ok || !validDesktopIsolationProfile(profile) {
 		return product.ErrCapabilityUnsupported
@@ -529,7 +639,7 @@ func (c *Client) provisionSlot(ctx context.Context, work product.ReconcileWork, 
 	if err != nil {
 		observed = c.clock.Now().UTC()
 	}
-	evidence := product.ProviderOperationEvidence{ProviderRevisionID: c.revisionID, SandboxID: sandboxID,
+	evidence := product.ProviderOperationEvidence{ProviderRevisionID: c.revisionID, RuntimeProfileID: profile.RuntimeProfileID, SandboxID: sandboxID,
 		ProviderOperationID: operation.ProviderOperationID, RequestDigest: digest, State: string(operation.Status), ObservedAt: observed}
 	if operation.Error != nil {
 		evidence.ErrorCode = strings.ToLower(strings.ReplaceAll(operation.Error.Code, "_", "-"))
@@ -589,8 +699,15 @@ func (c *Client) ObserveOperation(ctx context.Context, work product.ProviderObse
 	now := c.clock.Now().UTC()
 	deadline := now.Add(time.Minute)
 	path := "/v1/operations/" + url.PathEscape(work.OperationID)
+	workOrderID := work.WorkOrderID
+	if workOrderID == "" {
+		workOrderID = work.OperationID
+	}
+	if err := c.ensureMaterialReady(ctx); err != nil {
+		return product.ProviderOperationEvidence{}, err
+	}
 	headers, err := c.signAdmission(now, admissionSigningInput{PolicyDigest: profile.PolicyDigest, TenantID: work.TenantID,
-		WorkOrderID: work.OperationID, Operation: "read_operation", SandboxID: work.SandboxID, OperationID: work.OperationID,
+		WorkOrderID: workOrderID, Operation: "read_operation", SandboxID: work.SandboxID, OperationID: work.OperationID,
 		AttemptID: work.AttemptID, FencingToken: work.FencingToken, Deadline: deadline,
 		RequestContractID: "urn:shell-echo:sandbox:descriptor:operation:v1", RequestDigestProfile: "rfc8785-full-document-v1",
 		RequestDigest: digest, Method: http.MethodGet, Path: path})
@@ -608,12 +725,19 @@ func (c *Client) ObserveOperation(ctx context.Context, work product.ProviderObse
 		return product.ProviderOperationEvidence{}, errors.Join(product.ErrStoreUnavailable, err)
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound {
+		standard, err := decodeStrictStandardError(response.Body)
+		if err == nil && standard.Code == "SANDBOX_NOT_FOUND" {
+			return product.ProviderOperationEvidence{}, product.ErrProviderNotFound
+		}
+		return product.ProviderOperationEvidence{}, product.ErrStoreUnavailable
+	}
 	if response.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maxProviderBody))
 		return product.ProviderOperationEvidence{}, product.ErrStoreUnavailable
 	}
-	var operation providerv1.Operation
-	if err := decodeBounded(response.Body, &operation); err != nil || operation.OperationID != work.OperationID || operation.AttemptID != work.AttemptID ||
+	operation, err := decodeStrictProviderOperation(response.Body)
+	if err != nil || operation.OperationID != work.OperationID || operation.AttemptID != work.AttemptID ||
 		operation.FencingToken != work.FencingToken || operation.SandboxID != work.SandboxID || operation.Type != expectedProviderOperationType(work) {
 		return product.ProviderOperationEvidence{}, product.ErrStoreUnavailable
 	}
@@ -769,7 +893,7 @@ type admissionContext struct {
 func (c *Client) sign(now time.Time, policyDigest string, work product.ReconcileWork, sandboxID string, deadline time.Time, path, requestDigest string) (signedHeaders, error) {
 	return c.signAdmission(now, admissionSigningInput{PolicyDigest: policyDigest, TenantID: work.TenantID, WorkOrderID: work.OperationID,
 		Operation: "create", SandboxID: sandboxID, OperationID: work.OperationID, AttemptID: work.AttemptID, FencingToken: work.SlotGeneration,
-		Deadline: deadline, RequestContractID: "urn:shell-echo:sandbox:request:create-sandbox:v1",
+		Deadline: deadline, RequestContractID: "urn:shell-echo:sandbox:request:create:v1",
 		RequestDigestProfile: "rfc8785-request-excluding-request-digest-v1", RequestDigest: requestDigest,
 		Method: http.MethodPost, Path: path})
 }
@@ -784,11 +908,19 @@ type admissionSigningInput struct {
 }
 
 func (c *Client) signAdmission(now time.Time, input admissionSigningInput) (signedHeaders, error) {
+	decidedAt := now.UTC().Truncate(time.Second)
+	deadlineUTC := input.Deadline.UTC()
+	expTime := minTime(deadlineUTC, decidedAt.Add(time.Minute)).Truncate(time.Second)
+	if expTime.After(deadlineUTC) || !expTime.After(decidedAt) {
+		return signedHeaders{}, product.ErrInvalid
+	}
+	policyDecidedAt := decidedAt.Format(time.RFC3339)
+	deadlineFormatted := deadlineUTC.Format(time.RFC3339Nano)
 	contextValue := admissionContext{ContextContractID: "urn:shell-echo:sandbox:admission-context:v1", ContextDigestProfile: "rfc8785-full-document-excluding-context-digest-v1",
 		ControllerSubject: c.authority.Subject, ProviderRevisionID: c.revisionID, ProviderInstanceAudience: c.authority.Audience,
-		TenantID: input.TenantID, WorkOrderID: input.WorkOrderID, PolicyDigest: input.PolicyDigest, PolicyDecidedAt: now.Format(time.RFC3339Nano),
+		TenantID: input.TenantID, WorkOrderID: input.WorkOrderID, PolicyDigest: input.PolicyDigest, PolicyDecidedAt: policyDecidedAt,
 		Operation: input.Operation, SandboxID: input.SandboxID, OperationID: input.OperationID, AttemptID: input.AttemptID, FencingToken: input.FencingToken,
-		DeadlineAt: input.Deadline.Format(time.RFC3339Nano), RequestContractID: input.RequestContractID,
+		DeadlineAt: deadlineFormatted, RequestContractID: input.RequestContractID,
 		RequestDigestProfile: input.RequestDigestProfile, RequestDigest: input.RequestDigest,
 		HTTPTarget: admissionTarget{Method: input.Method, Path: input.Path, NormalizedQuery: []string{}}}
 	digest, err := canonicalDigestExcluding(contextValue, "context_digest")
@@ -829,9 +961,9 @@ func (c *Client) signAdmission(now time.Time, input admissionSigningInput) (sign
 		AdmissionContextContractID    string `json:"admission_context_contract_id"`
 		AdmissionContextDigestProfile string `json:"admission_context_digest_profile"`
 		AdmissionContextDigest        string `json:"admission_context_digest"`
-	}{base64.RawURLEncoding.EncodeToString(jtiBytes), c.authority.Issuer, c.authority.Subject, c.authority.Audience, now.Unix(), now.Unix(), minTime(input.Deadline, now.Add(time.Minute)).Unix(),
-		input.Operation, c.revisionID, input.SandboxID, input.OperationID, input.AttemptID, input.FencingToken, input.TenantID, input.WorkOrderID, input.PolicyDigest, now.Format(time.RFC3339Nano),
-		input.RequestContractID, input.RequestDigestProfile, input.RequestDigest, input.Deadline.Format(time.RFC3339Nano),
+	}{base64.RawURLEncoding.EncodeToString(jtiBytes), c.authority.Issuer, c.authority.Subject, c.authority.Audience, decidedAt.Unix(), decidedAt.Unix(), expTime.Unix(),
+		input.Operation, c.revisionID, input.SandboxID, input.OperationID, input.AttemptID, input.FencingToken, input.TenantID, input.WorkOrderID, input.PolicyDigest, policyDecidedAt,
+		input.RequestContractID, input.RequestDigestProfile, input.RequestDigest, deadlineFormatted,
 		contextValue.ContextContractID, contextValue.ContextDigestProfile, digest}
 	header := struct {
 		Algorithm string `json:"alg"`
@@ -843,7 +975,19 @@ func (c *Client) signAdmission(now time.Time, input admissionSigningInput) (sign
 	encodedHeader := base64.RawURLEncoding.EncodeToString(headerJSON)
 	encodedClaims := base64.RawURLEncoding.EncodeToString(claimsJSON)
 	signingInput := encodedHeader + "." + encodedClaims
+	if err := c.ensureMaterialReady(context.Background()); err != nil {
+		return signedHeaders{}, err
+	}
+	c.signMu.RLock()
+	if c.onSignHold != nil {
+		c.onSignHold()
+	}
+	if c.closed || len(c.authority.PrivateKey) != ed25519.PrivateKeySize {
+		c.signMu.RUnlock()
+		return signedHeaders{}, product.ErrStoreUnavailable
+	}
 	signature := ed25519.Sign(c.authority.PrivateKey, []byte(signingInput))
+	c.signMu.RUnlock()
 	return signedHeaders{Bearer: signingInput + "." + base64.RawURLEncoding.EncodeToString(signature), Context: base64.RawURLEncoding.EncodeToString(contextJSON)}, nil
 }
 
@@ -874,6 +1018,15 @@ func minTime(left, right time.Time) time.Time {
 		return left
 	}
 	return right
+}
+
+func validClientOriginHostPort(hostPort string) bool {
+	host, portText, err := net.SplitHostPort(hostPort)
+	if err != nil || strings.TrimSpace(host) == "" || portText == "" {
+		return false
+	}
+	port, err := strconv.Atoi(portText)
+	return err == nil && port >= 1 && port <= 65535 && strconv.Itoa(port) == portText
 }
 
 func decodeBounded(reader io.Reader, destination any) error {

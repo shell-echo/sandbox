@@ -40,6 +40,17 @@ var admissionTraceCounter atomic.Uint64
 // ProtectedTransportOptions supplies the already-composed application gate.
 // The composition root must construct it from frozen operator trust material;
 // a nil value keeps the Provider listener discovery-only.
+// CodingCreateSpecPin pins the signed Create spec for sandbox-coding-shell-v1
+// against the Provider's actual Docker lifecycle execution options so Product
+// and Provider cannot silently drift on image digest, architecture, or limits.
+type CodingCreateSpecPin struct {
+	ImageReference string
+	Architecture   string
+	NanoCPUs       int64
+	MemoryBytes    int64
+	PIDsLimit      int64
+}
+
 type ProtectedTransportOptions struct {
 	Gate                *admission.ProtectedOperationGate
 	Ready               func(context.Context) error
@@ -52,6 +63,7 @@ type ProtectedTransportOptions struct {
 	ExecApplication     ExecApplication
 	UsageEvidenceReader usage.EvidenceReader
 	OperationReader     provideroperation.Reader
+	CodingCreateSpecPin *CodingCreateSpecPin
 	Now                 func() time.Time
 	capabilitySnapshot  provider.CapabilitySnapshot
 }
@@ -138,6 +150,7 @@ type protectedHandler struct {
 	execApp          ExecApplication
 	usageReader      usage.EvidenceReader
 	operationReader  provideroperation.Reader
+	codingSpecPin    *CodingCreateSpecPin
 	capabilities     provider.CapabilitySnapshot
 	now              func() time.Time
 }
@@ -166,7 +179,8 @@ func newProtectedHandler(identity *clientIdentityAdmission, options ProtectedTra
 		sessionApp: options.SessionApplication, sessionConnector: options.SessionConnector, artifactApp: options.ArtifactApplication,
 		browserApp: options.BrowserApplication, desktopApp: options.DesktopApplication, execApp: options.ExecApplication,
 		usageReader: options.UsageEvidenceReader, operationReader: options.OperationReader,
-		capabilities: options.capabilitySnapshot, now: now,
+		codingSpecPin: options.CodingCreateSpecPin,
+		capabilities:  options.capabilitySnapshot, now: now,
 	}, nil
 }
 

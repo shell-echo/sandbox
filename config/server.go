@@ -117,6 +117,7 @@ type ProviderLifecycleRepositoryConfig struct {
 type ProviderLifecycleDockerConfig struct {
 	Host                    string   `mapstructure:"host"`
 	Image                   string   `mapstructure:"image"`
+	Architecture            string   `mapstructure:"architecture"`
 	PullPolicy              string   `mapstructure:"pull_policy"`
 	MemoryBytes             int64    `mapstructure:"memory_bytes"`
 	NanoCPUs                int64    `mapstructure:"nano_cpus"`
@@ -316,9 +317,21 @@ type ProviderCapabilityConfig struct {
 	// composition readiness graph; this flag must never be treated as proof
 	// that the dependency graph is complete.
 	CodingShellEnabled      bool                           `mapstructure:"coding_shell_enabled"`
+	CodingArchitecture      string                         `mapstructure:"-"`
 	ProviderRevisionID      string                         `mapstructure:"provider_revision_id"`
 	Limits                  ProviderLimitsConfig           `mapstructure:"limits"`
 	SnapshotRestoreProfiles []ProviderCompatibilityProfile `mapstructure:"snapshot_restore_profiles"`
+}
+
+// EffectiveCodingArchitecture returns the validated CodingShell target
+// architecture, defaulting to amd64 when unset for backward compatibility.
+func EffectiveCodingArchitecture(raw string) string {
+	switch strings.TrimSpace(raw) {
+	case "arm64":
+		return "arm64"
+	default:
+		return "amd64"
+	}
 }
 
 // Provider coding/shell identifiers are locked by the repository-owned
@@ -816,6 +829,9 @@ func (c *ProviderLifecycleConfig) validateEnabled() error {
 func (c ProviderLifecycleDockerConfig) validate() error {
 	if !providerPinnedImagePattern.MatchString(c.Image) {
 		return errors.New("image must be pinned by sha256 digest")
+	}
+	if c.Architecture != "" && c.Architecture != "amd64" && c.Architecture != "arm64" {
+		return fmt.Errorf("architecture %q is unsupported (amd64|arm64)", c.Architecture)
 	}
 	if c.PullPolicy != "never" && c.PullPolicy != "if_not_present" && c.PullPolicy != "always" {
 		return fmt.Errorf("pull policy %q is unsupported", c.PullPolicy)

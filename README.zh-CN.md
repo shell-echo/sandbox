@@ -58,7 +58,7 @@
 | :--- | :--- | :--- | :--- |
 | **1. 本地单机与快速集成** | `sandbox serve`（`/instances`、`/composable/*`） | 本地开发、按需插拔能力槽位（`coding`、`browser`、`desktop`、`vscode`、`jupyter`）、Linux UDS Web IDE 网关与可选 Solo Fleet 运维台。 | 支持 Docker（或 `fake`）驱动。在 `application.mode = "production"` 下，满足 `@sha256:` 镜像与加密 Docker 传输约束的 `/instances` 可启动，但 `fake` 驱动、`/composable/*`、UDS Web 网关、Local Live、Solo Fleet 及残留本地 Composable 状态/容器均**启动即拒绝（fail-closed）**。 |
 | **2. Provider 执行面** | `sandbox provider serve`（`contract/`） | 已有自身业务系统、用户鉴权与计费规则的平台方；`sandbox` 只负责隔离执行（`coding` / `browser` / `desktop`）与可验证证据。 | 锁定 OpenAPI 与一致性套件（`compatibility/`）。强制生产模式运行（`cmd/provider_serve.go`），由 Docker 生命周期驱动承载，要求 mTLS + 签名 JWS 准入。 |
-| **3. Product 多租户控制面** | `sandbox product serve` + `gateway serve` + `guest serve`（`product-contract/`） | 组合 Provider、Gateway、PostgreSQL 与 S3 兼容对象存储的一体化多租户控制面（工作区、会话、授权、人工接管与吊销）。 | `product-contract/` 属于接口契约，不代表全能力均已完成生产装配：`cmd/product_storage.go` 对未装配的 `development` 与 `recording` 在启动期直接 fail-closed 拒绝，`files` 需配套 V3 Guest Hub 与对象存储。 |
+| **3. Product 多租户控制面** | `sandbox product serve` + `gateway serve` + `guest serve`（`product-contract/`） | 组合 Provider、Gateway、PostgreSQL 与 S3 兼容对象存储的一体化多租户控制面（工作区、会话、授权、人工接管与吊销）。 | `product-contract/` 属于接口契约，不代表全能力均已完成生产装配：`sandbox product serve` 默认保持 fail-closed 未装配（`product.workspace = unavailable`）；生产 Schema v2 提供显式按需开启的 `[product_process.provider_execution]` 路径，对接 `sandbox provider serve`（v2 `coding_shell`）完成创建、对账与安全销毁闭环；未装配的 `development` 与 `recording` 在启动期 fail-closed 拒绝，`files` 需配套 V3 Guest Hub 与对象存储。 |
 
 > **首次上手验收标准**：先运行 `./sandbox init --profile dev --out ./local-dev && ./sandbox doctor --config ./local-dev/config.toml`（或零 Docker 执行 `python3 examples/sdk-quickstart/python_quickstart.py --mock`）确认本地链路跑通，再考虑接入生产角色。
 

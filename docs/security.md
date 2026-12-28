@@ -59,7 +59,7 @@ Every hardened runtime container follows least-privilege defaults:
 - **Application Image Supply-Chain Pipeline (`.github/workflows/application-image.yml`, manual trigger)**: Generates CycloneDX SBOMs, SLSA provenance, license compliance reports, signed supply-chain evidence bundles, and tamper-negative verification checks; production roles support fail-closed startup preflight (`internal/artifactverify`).
 - **Profile Image Publication (`.github/workflows/dockerhub.yml`, tag push / manual validation)**: Builds and verifies multi-arch profile images (`full`, `coding-dev`, `egress-gateway`, `vscode`, `jupyter`); manual dispatch validates builds locally while matching tag pushes publish to Docker Hub with digest verification and smoke checks, configured with `provenance: false` (does **not** claim the same SLSA provenance bundle as `application-image.yml`).
 - **Automated CI vs Manual E2E Workflows**:
-  - **Automatic on PR / `main` push**: `.github/workflows/ci.yml` (locked Provider/Product contracts & conformance, `go test -race -shuffle=on`, `go vet`, `go run ./cmd/verify-posture -root .`, SDK/example tests, PostgreSQL & Docker integration tests) and `.github/workflows/composable-e2e.yml` (`scripts/linux-composable-smoke.sh` on Linux).
+  - **Automatic on PR / `main` push**: `.github/workflows/ci.yml` (locked Provider/Product contracts & conformance, `go test -race -shuffle=on`, `go vet`, `go run ./cmd/verify-posture -root .`, SDK/example tests, PostgreSQL, Docker, and real-binary `product-execution-integration` E2E tests) and `.github/workflows/composable-e2e.yml` (`scripts/linux-composable-smoke.sh` on Linux).
   - **Manual-dispatch E2E workflows**: `browser-e2e.yml`, `reference-e2e.yml`, `platform-candidate-e2e.yml`, `shared-capacity-e2e.yml`, `durable-revocation-e2e.yml`, `downstream-fencing-e2e.yml`, `downstream-fencing-v2-e2e.yml`, `postgres-controlled-restore-e2e.yml`, and `application-image.yml`. Having a workflow definition does not imply every PR executed that suite.
 
 ---
@@ -80,6 +80,7 @@ Evidence levels are strictly separated so unit tests are never conflated with re
 | **E-05 · Egress Credential Rotation & Revocation Drain** | Credential/witness drift or lease revocation latches and drains active tunnels fail-closed | **L1** | [E-05](#verify-e05) | L1 in-process guard/controller tests only; cross-process egress credential-rotation & live tunnel-drain L3 verification is not yet automated (`durable-revocation-e2e` covers Browser Gateway revocation, not egress credential rotation) |
 | **T-01 / T-03 / T-04 · Cross-Tenant Isolation, Five-Tuple Fencing & Snapshot Integrity** | Identical workspace IDs across tenants map to distinct physical paths; cross-tenant/stale mutations & tampered snapshots fail closed | **L1** | [T-01 / T-03 / T-04](#verify-t01-t04) | Local Composable is dev-only (fail-closed in prod); real Docker volume/mount enforcement needs L2/L4 |
 | **T-02 / S-05 · Provider & Product Auth Order, Replay Guard & Public Listener Cap** | mTLS/JWS & Product Ed25519 auth before body parsing; mutation JTI replay blocked; Product public listener enforces bounded concurrency (plaintext & TLS 1.3) | **L1** | [T-02 / S-05](#verify-t02-s05) | `/livez` and `/readyz` share the public Product listener cap; production ingress should still enforce edge rate limits |
+| **P-01 · Opt-In Product -> Provider Coding Execution & Bounded Reconciliation** | Opt-in v2 `provider_execution` enforces TLS 1.3 mTLS + Ed25519 admission, single-binding retirement, prepared-dispatch idempotency, closed `(status, code, retryable)` error classification, schema-validated termination, and verified zero-container teardown | **L1 / L2** | [P-01](#verify-p01) | Covers the opt-in v2 `coding_shell` execution vertical (native `amd64` in CI `product-execution-integration`, native `arm64` locally); Browser/Desktop execution and multi-node K8s cluster scheduling remain separate scopes |
 | **G-01..G-09 / T-05 · Browser CDP Fencing, Mid-Session Revocation & Edge TLS** | Old upstream closes before higher activation dials; every CDP action re-checks authority; active streams drop on revocation or authority loss | **L1 / L3** | [G-01..G-09 / T-05](#verify-g01-g09) | Full L3 suites run via manual workflows and require external Docker/Valkey/PostgreSQL + clean locked checkout (`e2e/internal/lock`) |
 | **L-01..L-10 · Fail-Closed Production Gates, Shutdown Ordering & Verifiable Erasure** | Production mode rejects fake runtime, Local Composable, and uncomposed Product capabilities; crash-idempotent verifiable erasure receipts | **L1 / L2 / L3** | [L-01..L-10](#verify-l01-l10) | Docker daemon crash/restart recovery and 100+ concurrent cluster fault injection remain L4 |
 | **K-05..K-09 · Kubernetes `RuntimeClass` Handler Allowlist, Pod Security & Static Posture** | Verifies `gvisor`/`kata-clh` handler allowlist, `preconditions.uid` atomic replacement, PVC ownership, plus Kyverno/Tetragon/NetworkPolicy YAML posture | **L1** | [K-05..K-09](#verify-k05-k09) | Static YAML & fake-client validation only; live CNI `NetworkPolicy`, Kyverno admission, and node microVM runtime execution require an L4 cluster |
@@ -133,6 +134,23 @@ go test -race -v -count=1 ./provider/admission -run '^TestProtectedOperationGate
 go test -race -v -count=1 ./productapi/tokenidentity -run '^TestProductionIdentity'
 go test -race -v -count=1 ./productapi/v1 -run '^TestHandler(AuthenticatesBeforeBodyAuthority|RejectsDuplicateSecurityHeaders|AcceptsStrictBrowserSessionAuthorityRequest)$'
 go test -race -v -count=1 ./productapi/process -run '^Test(PublicListenerCapacityRecoveryAndCancel|PublicListenerGracefulShutdownWhileOccupied|PrivateGuestServerCapacityClosesExcessAndReopensAfterClose)$'
+```
+
+<a id="verify-p01"></a>
+#### P-01 · Opt-In Product -> Provider Coding Execution & Bounded Reconciliation
+
+> **Material Revocation & Reload Policy (v2)**: At startup, the Product execution assembly pins each Provider execution binding's digest, revision, and version. When any required Provider execution material binding fails, expires, is revoked, or rotates to a different digest/revision at runtime, the Product dependency monitor flips `/readyz` to `503` and gates both Provider admission signing and background execution workers fail-closed. Transient agent unavailability recovers automatically when the identical pinned binding returns healthy; rotated static v2 keys remain blocked until process restart reloads the updated bindings.
+
+```bash
+# L1: Real providerapi + admission.Gate interop, coding create spec pin, strict DTO schema decoding, closed error classification, bounded reconciler matrix, schema-validated desired-state & /readyz material fault gate
+go test -race -v -count=1 ./product -run '^Test(PrimaryReconcilerCompleteObservationMatrix|ApplicationCreateIdempotencyBeforePolicyAndDesiredState)$'
+go test -race -v -count=1 ./product/adapter/provider -run '^TestPrimaryClient'
+go test -race -v -count=1 ./productapi/v1 -run '^TestDesiredStateRoute'
+go test -race -v -count=1 ./cmd -run '^TestProviderExecution'
+
+# L2: Real PostgreSQL CTE isolation, strict lease/row-count writebacks & prepared-attempt state machine + real-binary Provider/Product/Docker E2E (amd64 in CI, arm64 locally)
+SANDBOX_PRODUCT_POSTGRES_URL="<postgres-dsn>" go test -tags=integration -race -v -count=1 ./product/adapter/postgres -run '^TestIntegrationPrimary'
+SANDBOX_PRODUCT_EXECUTION_INTEGRATION=1 go test -tags=integration -race -v -count=1 ./cmd -run '^TestProductProductionCodingExecutionEndToEnd$'
 ```
 
 <a id="verify-g01-g09"></a>

@@ -43,6 +43,14 @@ curl http://127.0.0.1:8080/health
 docker compose -f deploy/docker-compose.prod.yml --env-file ./prod-runtime/.env up -d
 ```
 
+默认情况下，`sandbox product serve` 保持 fail-closed（`/api/v1/capabilities` 上报 `product.workspace = unavailable`，`POST /api/v1/workspaces` 返回 `422 PRODUCT_CAPABILITY_UNSUPPORTED`）。如需在生产 Schema v2（`sandbox.product-process.v2`）上开启真实的 Coding 工作区执行闭环，请配合独立运行的 `sandbox provider serve`（v2 `coding_shell` 形态），显式配置 `[product_process.provider_execution] enabled = true` 及额外的 4 项角色私有材料绑定（Provider CA、唯一 URI SAN 匹配 `subject` 的 mTLS 客户端证书/私钥与 Ed25519 准入签名私钥，共 8 项绑定；其中 `expected_tree` 为本地契约树锁定值，远端 Discovery 实时校验 `api_version = "v1"` 与 `provider_revision_id`），并通过 `POST /api/v1/workspaces/{id}/desired-state`（`desired_state = "terminated"`）安全回收容器。
+
+如需在本地运行真实双进程二进制 + PostgreSQL + Docker 垂直端到端验证：
+
+```bash
+SANDBOX_PRODUCT_EXECUTION_INTEGRATION=1 go test -tags=integration -race -v -count=1 ./cmd -run '^TestProductProductionCodingExecutionEndToEnd$'
+```
+
 ---
 
 ## 4. 通过原生 MCP Server 接入 AI Agent

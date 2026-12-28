@@ -60,6 +60,7 @@ const (
 type Options struct {
 	Host                    string
 	Image                   string
+	Architecture            string
 	PullPolicy              PullPolicy
 	MemoryBytes             int64
 	NanoCPUs                int64
@@ -78,6 +79,9 @@ type Options struct {
 func (o Options) validate() (int, int, error) {
 	if !isSHA256PinnedImage(o.Image) {
 		return 0, 0, fmt.Errorf("%w: image must be pinned by sha256 digest", ErrInvalidOptions)
+	}
+	if o.Architecture != "" && o.Architecture != "amd64" && o.Architecture != "arm64" {
+		return 0, 0, fmt.Errorf("%w: unsupported architecture %q", ErrInvalidOptions, o.Architecture)
 	}
 	switch o.PullPolicy {
 	case PullNever, PullIfNotPresent, PullAlways:
@@ -126,19 +130,55 @@ func New(ctx context.Context, options Options) (*Driver, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create Provider Docker client: %w", ErrInvalidDriver)
 	}
-	driver, err := newDriver(backend, options)
+	driver, err := newDriverWithStartupVerify(ctx, backend, options)
 	if err != nil {
 		_ = backend.close()
+		return nil, err
+	}
+	return driver, nil
+}
+
+func newDriverWithStartupVerify(ctx context.Context, backend engine, options Options) (*Driver, error) {
+	driver, err := newDriver(backend, options)
+	if err != nil {
 		return nil, err
 	}
 	pingCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	err = backend.ping(pingCtx)
 	cancel()
 	if err != nil {
-		_ = backend.close()
 		return nil, fmt.Errorf("connect to Provider Docker engine: %w", ErrInvalidDriver)
 	}
+	if options.PullPolicy == PullNever && options.Architecture != "" {
+		verifyCtx, verifyCancel := context.WithTimeout(ctx, connectTimeout)
+		err = driver.verifyImageArchitecture(verifyCtx)
+		verifyCancel()
+		if err != nil {
+			return nil, fmt.Errorf("verify Provider runtime image architecture: %w", err)
+		}
+	}
 	return driver, nil
+}
+
+func (d *Driver) verifyImageArchitecture(ctx context.Context) error {
+	if d == nil || d.options.Architecture == "" {
+		return nil
+	}
+	inspector, ok := d.engine.(imageArchitectureEngine)
+	if !ok {
+		return fmt.Errorf("%w: runtime engine cannot verify image architecture", ErrInvalidDriver)
+	}
+	arch, err := inspector.imageArchitecture(ctx, d.options.Image)
+	if err != nil {
+		if cerrdefs.IsNotFound(err) || cerrdefs.IsInvalidArgument(err) {
+			return fmt.Errorf("%w: runtime image unavailable for architecture verification", ErrInvalidRuntime)
+		}
+		return err
+	}
+	if arch != d.options.Architecture {
+		return fmt.Errorf("%w: runtime image architecture %q does not match configured %q", ErrInvalidRuntime, arch, d.options.Architecture)
+	}
+	return nil
 }
 
 func newDriver(backend engine, options Options) (*Driver, error) {
@@ -177,6 +217,10 @@ func (d *Driver) Create(ctx context.Context, sandbox lifecycle.Sandbox) error {
 		return err
 	}
 	if found {
+		if err := d.verifyImageArchitecture(inspectCtx); err != nil {
+			inspectCancel()
+			return fmt.Errorf("verify Provider runtime image: %w", err)
+		}
 		err := d.startAndConfirm(inspectCtx, sandbox, info)
 		inspectCancel()
 		return err
@@ -185,6 +229,9 @@ func (d *Driver) Create(ctx context.Context, sandbox lifecycle.Sandbox) error {
 
 	pullCtx, pullCancel := context.WithTimeout(ctx, time.Duration(d.options.PullTimeoutSeconds)*time.Second)
 	err = d.engine.ensureImage(pullCtx, d.options.Image, d.options.PullPolicy)
+	if err == nil {
+		err = d.verifyImageArchitecture(pullCtx)
+	}
 	pullCancel()
 	if err != nil {
 		return fmt.Errorf("prepare Provider runtime image: %w", err)
@@ -490,14 +537,18 @@ func (d *Driver) inspectOwned(ctx context.Context, sandbox lifecycle.Sandbox) (c
 	if err != nil {
 		return containerInfo{}, false, err
 	}
-	return d.inspectOwnedWithDigest(ctx, sandbox.ID, digest)
+	legacyDigest, err := d.legacySpecDigest(sandbox)
+	if err != nil {
+		return containerInfo{}, false, err
+	}
+	return d.inspectOwnedWithDigests(ctx, sandbox.ID, digest, legacyDigest)
 }
 
 func (d *Driver) inspectOwnedID(ctx context.Context, sandboxID string) (containerInfo, bool, error) {
-	return d.inspectOwnedWithDigest(ctx, sandboxID, "")
+	return d.inspectOwnedWithDigests(ctx, sandboxID)
 }
 
-func (d *Driver) inspectOwnedWithDigest(ctx context.Context, sandboxID, expectedDigest string) (containerInfo, bool, error) {
+func (d *Driver) inspectOwnedWithDigests(ctx context.Context, sandboxID string, allowedDigests ...string) (containerInfo, bool, error) {
 	info, err := d.engine.inspect(ctx, containerName(sandboxID))
 	if cerrdefs.IsNotFound(err) {
 		return containerInfo{}, false, nil
@@ -509,14 +560,28 @@ func (d *Driver) inspectOwnedWithDigest(ctx context.Context, sandboxID, expected
 	if labels[managedLabel] != "true" || labels[ownerLabel] != providerOwner ||
 		labels[sandboxLabel] != sandboxID || labels[namespaceLabel] != d.options.Namespace ||
 		labels[controllerLabel] != d.options.ControllerID || labels[runtimeProfileLabel] != CodingShellRuntimeProfile ||
-		lifecycle.ValidateDigest(labels[specDigestLabel]) != nil ||
-		(expectedDigest != "" && labels[specDigestLabel] != expectedDigest) {
+		lifecycle.ValidateDigest(labels[specDigestLabel]) != nil {
 		return containerInfo{}, false, ErrOwnershipConflict
+	}
+	if len(allowedDigests) > 0 {
+		matched := false
+		for _, expected := range allowedDigests {
+			if expected != "" && labels[specDigestLabel] == expected {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return containerInfo{}, false, ErrOwnershipConflict
+		}
 	}
 	return info, true, nil
 }
 
-func (d *Driver) specDigest(sandbox lifecycle.Sandbox) (string, error) {
+// legacySpecDigest preserves compatibility with containers created before
+// Architecture was included in specDigest; Create still runs
+// verifyImageArchitecture on matched containers before starting.
+func (d *Driver) legacySpecDigest(sandbox lifecycle.Sandbox) (string, error) {
 	value := struct {
 		SandboxID          string
 		TenantID           string
@@ -537,6 +602,39 @@ func (d *Driver) specDigest(sandbox lifecycle.Sandbox) (string, error) {
 		WorkspaceID: sandbox.WorkspaceID, ProviderRevisionID: sandbox.ProviderRevisionID,
 		RuntimeProfile: sandbox.RuntimeProfile, SandboxSlotKey: sandbox.SandboxSlotKey,
 		Image: d.options.Image, User: d.options.User, Command: d.options.Command,
+		Memory: d.options.MemoryBytes, CPU: d.options.NanoCPUs,
+		PIDs: d.options.PidsLimit, Tmpfs: d.options.TmpfsBytes,
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return "", fmt.Errorf("encode Provider legacy runtime identity: %w", err)
+	}
+	sum := sha256.Sum256(encoded)
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
+}
+
+func (d *Driver) specDigest(sandbox lifecycle.Sandbox) (string, error) {
+	value := struct {
+		SandboxID          string
+		TenantID           string
+		WorkOrderID        string
+		WorkspaceID        string
+		ProviderRevisionID string
+		RuntimeProfile     string
+		SandboxSlotKey     string
+		Image              string
+		Architecture       string
+		User               string
+		Command            []string
+		Memory             int64
+		CPU                int64
+		PIDs               int64
+		Tmpfs              int64
+	}{
+		SandboxID: sandbox.ID, TenantID: sandbox.TenantID, WorkOrderID: sandbox.WorkOrderID,
+		WorkspaceID: sandbox.WorkspaceID, ProviderRevisionID: sandbox.ProviderRevisionID,
+		RuntimeProfile: sandbox.RuntimeProfile, SandboxSlotKey: sandbox.SandboxSlotKey,
+		Image: d.options.Image, Architecture: d.options.Architecture, User: d.options.User, Command: d.options.Command,
 		Memory: d.options.MemoryBytes, CPU: d.options.NanoCPUs,
 		PIDs: d.options.PidsLimit, Tmpfs: d.options.TmpfsBytes,
 	}

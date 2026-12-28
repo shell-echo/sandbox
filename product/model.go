@@ -8,17 +8,18 @@ import (
 )
 
 const (
-	PrimarySlotKey           = "primary-code"
-	BrowserSlotProfile       = "sandbox-browser-v1"
-	BrowserSlotKind          = "browser"
-	BrowserCapabilityID      = "sandbox.browser"
-	BrowserCapabilityVersion = "1.0.0"
-	BrowserCapabilityProfile = "browser-v1"
-	DesktopSlotProfile       = "sandbox-desktop-v1"
-	DesktopSlotKind          = "desktop"
-	DesktopCapabilityID      = "sandbox.desktop"
-	DesktopCapabilityVersion = "1.0.0"
-	DesktopCapabilityProfile = "desktop-v1"
+	PrimarySlotKey              = "primary-code"
+	PrimaryCodingRuntimeProfile = "sandbox-coding-shell-v1"
+	BrowserSlotProfile          = "sandbox-browser-v1"
+	BrowserSlotKind             = "browser"
+	BrowserCapabilityID         = "sandbox.browser"
+	BrowserCapabilityVersion    = "1.0.0"
+	BrowserCapabilityProfile    = "browser-v1"
+	DesktopSlotProfile          = "sandbox-desktop-v1"
+	DesktopSlotKind             = "desktop"
+	DesktopCapabilityID         = "sandbox.desktop"
+	DesktopCapabilityVersion    = "1.0.0"
+	DesktopCapabilityProfile    = "desktop-v1"
 
 	SessionKindTerminal          = "terminal"
 	SessionKindBrowserAutomation = "browser_automation"
@@ -42,24 +43,29 @@ const (
 	SessionStateExpired      = "expired"
 	SessionStateFailed       = "failed"
 
-	CreateWorkspaceMethod = "POST"
-	CreateWorkspacePath   = "/api/v1/workspaces"
+	CreateWorkspaceMethod          = "POST"
+	CreateWorkspacePath            = "/api/v1/workspaces"
+	SetWorkspaceDesiredStateMethod = "POST"
 )
 
 var (
-	ErrInvalid               = errors.New("invalid product request")
-	ErrCapabilityUnsupported = errors.New("product capability is unsupported")
-	ErrIdempotencyConflict   = errors.New("product idempotency conflict")
-	ErrStoreUnavailable      = errors.New("product store is unavailable")
-	ErrStoreOutcomeUnknown   = errors.New("product store outcome is unknown")
-	ErrGuestConnectedBusy    = errors.New("product Guest connection is still locally owned")
-	ErrNotFound              = errors.New("product resource not found")
-	ErrForbidden             = errors.New("product action is forbidden")
-	ErrVersionConflict       = errors.New("product version conflict")
-	ErrControlConflict       = errors.New("product control conflict")
-	ErrControlStale          = errors.New("product control authority is stale")
-	ErrQuotaExceeded         = errors.New("product quota exceeded")
-	ErrCursorExpired         = errors.New("product cursor has expired")
+	ErrInvalid                    = errors.New("invalid product request")
+	ErrCapabilityUnsupported      = errors.New("product capability is unsupported")
+	ErrIdempotencyConflict        = errors.New("product idempotency conflict")
+	ErrStoreUnavailable           = errors.New("product store is unavailable")
+	ErrStoreOutcomeUnknown        = errors.New("product store outcome is unknown")
+	ErrGuestConnectedBusy         = errors.New("product Guest connection is still locally owned")
+	ErrNotFound                   = errors.New("product resource not found")
+	ErrForbidden                  = errors.New("product action is forbidden")
+	ErrVersionConflict            = errors.New("product version conflict")
+	ErrControlConflict            = errors.New("product control conflict")
+	ErrControlStale               = errors.New("product control authority is stale")
+	ErrQuotaExceeded              = errors.New("product quota exceeded")
+	ErrCursorExpired              = errors.New("product cursor has expired")
+	ErrWorkspaceStateConflict     = errors.New("product workspace state conflict")
+	ErrProviderNotFound           = errors.New("provider resource not found")
+	ErrProviderGenerationConflict = errors.New("provider generation conflict")
+	ErrProviderFencingConflict    = errors.New("provider fencing token conflict")
 
 	identifierPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$`)
 	versionPattern    = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
@@ -136,6 +142,33 @@ func (r CreateWorkspaceRequest) validate() error {
 		return ErrInvalid
 	}
 	return r.PrimarySlot.validatePrimary()
+}
+
+type SetWorkspaceDesiredStateRequest struct {
+	ExpectedVersion int64
+	DesiredState    string
+	Reason          string
+}
+
+func (r SetWorkspaceDesiredStateRequest) validate() error {
+	if r.ExpectedVersion < 1 || r.DesiredState != "terminated" ||
+		!utf8.ValidString(r.Reason) || utf8.RuneCountInString(r.Reason) < 1 ||
+		utf8.RuneCountInString(r.Reason) > 256 || len(stringsTrimSpace(r.Reason)) == 0 {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func stringsTrimSpace(value string) string {
+	start := 0
+	for start < len(value) && (value[start] == ' ' || value[start] == '\t' || value[start] == '\n' || value[start] == '\r') {
+		start++
+	}
+	end := len(value)
+	for end > start && (value[end-1] == ' ' || value[end-1] == '\t' || value[end-1] == '\n' || value[end-1] == '\r') {
+		end--
+	}
+	return value[start:end]
 }
 
 type Operation struct {

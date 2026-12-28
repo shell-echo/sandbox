@@ -173,7 +173,7 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 			secretref.RoleProduct, []secretref.Purpose{secretref.PurposePostgresRuntimeDSN, secretref.PurposeIdentityKeyRing}, true, time.Now)
 	} else {
 		materialRegistry, err = newProductRuntimeMaterialRegistry(productConfig.Materials,
-			productConfig.SchemaVersion, securityProfile)
+			productConfig.SchemaVersion, securityProfile, productConfig.ProviderExecution.Enabled)
 	}
 	if err != nil {
 		return err
@@ -242,13 +242,32 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 		return fmt.Errorf("construct Product store: %w", err)
 	}
 	ids := product.CryptoIDGenerator{}
-	application, err := product.NewApplication(store, unavailablePrimarySlotPolicy{}, ids)
+	var primaryPolicy product.PrimarySlotPolicy = unavailablePrimarySlotPolicy{}
+	var capabilitySource productapiv1.CapabilitySource = productionKernelCapabilities{}
+	var executionAssembly *productExecutionAssembly
+	if productConfig.SchemaVersion == config.ProductProductionSchemaV2 && productConfig.ProviderExecution.Enabled {
+		assembly, execErr := buildProductProviderExecution(startupContext, productConfig.ProviderExecution, materialRegistry, store, ids, time.Now)
+		if execErr != nil {
+			return execErr
+		}
+		executionAssembly = assembly
+		defer func() { _ = executionAssembly.Close() }()
+		primaryPolicy = executionAssembly.Client()
+		capabilitySource = executionAssembly.Capabilities()
+	}
+	application, err := product.NewApplication(store, primaryPolicy, ids)
 	if err != nil {
 		return fmt.Errorf("construct Product application: %w", err)
 	}
-	apiHandler, err := productapiv1.NewHandlerWithCapabilities(application, nil, nil, nil, nil, productionKernelCapabilities{}, authenticator, ids)
+	if executionAssembly != nil {
+		application.EnablePrePolicyIdempotencyLookup()
+	}
+	apiHandler, err := productapiv1.NewHandlerWithCapabilities(application, nil, nil, nil, nil, capabilitySource, authenticator, ids)
 	if err != nil {
 		return fmt.Errorf("construct Product API: %w", err)
+	}
+	if executionAssembly != nil {
+		apiHandler.EnableWorkspaceDesiredState()
 	}
 	var privateGuest *productprocess.PrivateGuestServer
 	var privateGuestProbe func(context.Context) error
@@ -349,6 +368,11 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 		if err := verifyProductMaterialDependencies(checkContext, materialRegistry, productConfig); err != nil {
 			return err
 		}
+		if executionAssembly != nil {
+			if err := executionAssembly.VerifyPinnedMaterials(checkContext, materialRegistry); err != nil {
+				return err
+			}
+		}
 		if guestHub != nil && !guestHub.RetirementReady() {
 			return errors.New("Product Guest cleanup or capacity is unavailable")
 		}
@@ -356,6 +380,9 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 	}, time.Second, monitorTimeout)
 	if err != nil {
 		return err
+	}
+	if executionAssembly != nil {
+		executionAssembly.SetReadyGate(monitor.Ready)
 	}
 	readiness := productprocess.ReadinessFunc(func(checkContext context.Context) error {
 		return productGuestReadiness(checkContext, monitor, guestHub)
@@ -406,6 +433,9 @@ func runProductionProduct(ctx context.Context, productConfig *config.ProductProc
 		return err
 	}
 	components := map[string]server.Server{"product": productServer, "product-dependencies": monitor}
+	if executionAssembly != nil {
+		components["product-execution-workers"] = executionAssembly.Workers()
+	}
 	if privateGuest != nil {
 		var receiptFinalizer guestReceiptFinalizer
 		if guestReceipt != nil {
@@ -524,10 +554,18 @@ func openProductPostgresMaterial(ctx context.Context, raw []byte, maxConnections
 }
 
 func newProductRuntimeMaterialRegistry(materials config.ProductMaterialsConfig, schema string,
-	profile securityprofile.Profile) (*secretref.Registry, error) {
+	profile securityprofile.Profile, providerExecutionEnabled ...bool) (*secretref.Registry, error) {
 	purposes := []secretref.Purpose{secretref.PurposePostgresRuntimeDSN, secretref.PurposeIdentityKeyRing}
 	if schema == config.ProductProductionSchemaV2 {
 		purposes = append(purposes, secretref.PurposeTLSCertificate, secretref.PurposeTLSPrivateKey)
+		if len(providerExecutionEnabled) > 0 && providerExecutionEnabled[0] {
+			purposes = append(purposes,
+				secretref.PurposeCABundle,
+				secretref.PurposeProviderClientCert,
+				secretref.PurposeProviderClientKey,
+				secretref.PurposeAdmissionSigning,
+			)
+		}
 	} else if schema == config.ProductProductionSchemaV3 {
 		return rolematerials.NewSlice6ForDeployment(materials, "product-runtime", profile,
 			secretref.RoleProduct, purposes, true, time.Now)
@@ -562,6 +600,14 @@ func verifyProductMaterialDependencies(ctx context.Context, registry *secretref.
 		checks = append(checks,
 			materialCheck{productConfig.TLS.CertificateBindingID, secretref.PurposeTLSCertificate},
 			materialCheck{productConfig.TLS.PrivateKeyBindingID, secretref.PurposeTLSPrivateKey})
+		if productConfig.ProviderExecution.Enabled {
+			checks = append(checks,
+				materialCheck{productConfig.ProviderExecution.CABundleBindingID, secretref.PurposeCABundle},
+				materialCheck{productConfig.ProviderExecution.ClientCertBindingID, secretref.PurposeProviderClientCert},
+				materialCheck{productConfig.ProviderExecution.ClientKeyBindingID, secretref.PurposeProviderClientKey},
+				materialCheck{productConfig.ProviderExecution.SigningKeyBindingID, secretref.PurposeAdmissionSigning},
+			)
+		}
 	}
 	for _, check := range checks {
 		material, err := registry.Resolve(ctx, check.bindingID, check.purpose, secretref.SystemTenant)

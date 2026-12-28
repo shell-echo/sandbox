@@ -37,20 +37,21 @@ const (
 // configure the Provider, Gateway, Guest process, Browser, Desktop, or local
 // /instances listeners. Its Guest-control listener is Product-owned.
 type ProductProcessConfig struct {
-	SchemaVersion              string                     `mapstructure:"schema_version"`
-	Enabled                    bool                       `mapstructure:"enabled"`
-	DeploymentLevel            ProductDeploymentLevel     `mapstructure:"deployment_level"`
-	API                        option.HTTP                `mapstructure:"api"`
-	GuestControl               option.HTTP                `mapstructure:"guest_control"`
-	GuestControlMaxConnections int                        `mapstructure:"guest_control_max_connections"`
-	TLS                        ProductTLSConfig           `mapstructure:"tls"`
-	Postgres                   ProductPostgresConfig      `mapstructure:"postgres"`
-	Identity                   ProductIdentityConfig      `mapstructure:"identity"`
-	Materials                  ProductMaterialsConfig     `mapstructure:"materials"`
-	ObjectStorage              ProductObjectStorageConfig `mapstructure:"object_storage"`
-	Capabilities               ProductCapabilitiesConfig  `mapstructure:"capabilities"`
-	Web                        ProductWebConfig           `mapstructure:"web"`
-	PrivateGuestReceipt        bool                       `mapstructure:"private_guest_receipt"`
+	SchemaVersion              string                         `mapstructure:"schema_version"`
+	Enabled                    bool                           `mapstructure:"enabled"`
+	DeploymentLevel            ProductDeploymentLevel         `mapstructure:"deployment_level"`
+	API                        option.HTTP                    `mapstructure:"api"`
+	GuestControl               option.HTTP                    `mapstructure:"guest_control"`
+	GuestControlMaxConnections int                            `mapstructure:"guest_control_max_connections"`
+	TLS                        ProductTLSConfig               `mapstructure:"tls"`
+	Postgres                   ProductPostgresConfig          `mapstructure:"postgres"`
+	Identity                   ProductIdentityConfig          `mapstructure:"identity"`
+	Materials                  ProductMaterialsConfig         `mapstructure:"materials"`
+	ObjectStorage              ProductObjectStorageConfig     `mapstructure:"object_storage"`
+	Capabilities               ProductCapabilitiesConfig      `mapstructure:"capabilities"`
+	Web                        ProductWebConfig               `mapstructure:"web"`
+	ProviderExecution          ProductProviderExecutionConfig `mapstructure:"provider_execution"`
+	PrivateGuestReceipt        bool                           `mapstructure:"private_guest_receipt"`
 }
 
 // ProductTLSConfig selects either explicit historical v2 material bindings or
@@ -133,6 +134,9 @@ func (c *ProductProcessConfig) Validate() error {
 		return errors.New("Product private Guest receipt requires the explicit v3 production role")
 	}
 	if !c.Enabled {
+		if !c.ProviderExecution.isZero() {
+			return errors.New("product_process.provider_execution requires product_process.enabled=true")
+		}
 		return nil
 	}
 	if err := c.API.Validate(); err != nil {
@@ -184,7 +188,8 @@ func (c *ProductProcessConfig) validateDevelopment() error {
 	if c.GuestControl != (option.HTTP{}) || c.GuestControlMaxConnections != 0 || c.TLS != (ProductTLSConfig{}) || c.Postgres.RuntimeRole != "" ||
 		c.Postgres.ClientAgentSocket != "" || c.Postgres.ClientAgentUID != 0 || c.Postgres.ClientAgentGID != 0 || c.Identity.Issuer != "" ||
 		c.Postgres.PeerCRLRoleFile != "" || c.Postgres.PeerCRLRoleDigest != "" || c.Postgres.PeerCRLSourceMappingDigest != "" ||
-		c.Identity.Audience != "" || c.Postgres.RuntimeDSNBindingID != "" || c.Identity.KeyRingBindingID != "" || !c.Materials.IsZero() {
+		c.Identity.Audience != "" || c.Postgres.RuntimeDSNBindingID != "" || c.Identity.KeyRingBindingID != "" || !c.Materials.IsZero() ||
+		!c.ProviderExecution.isZero() {
 		return errors.New("production Product authority is not accepted in development mode")
 	}
 	return nil
@@ -225,7 +230,20 @@ func (c *ProductProcessConfig) validateProduction() error {
 		selections = append(selections,
 			materialSelection{"TLS certificate", c.TLS.CertificateBindingID, secretref.PurposeTLSCertificate},
 			materialSelection{"TLS private key", c.TLS.PrivateKeyBindingID, secretref.PurposeTLSPrivateKey})
+		if err := c.ProviderExecution.validate(c.Postgres.OperationTimeoutSeconds); err != nil {
+			return err
+		}
+		if c.ProviderExecution.Enabled {
+			selections = append(selections,
+				materialSelection{"Provider CA bundle", c.ProviderExecution.CABundleBindingID, secretref.PurposeCABundle},
+				materialSelection{"Provider client certificate", c.ProviderExecution.ClientCertBindingID, secretref.PurposeProviderClientCert},
+				materialSelection{"Provider client private key", c.ProviderExecution.ClientKeyBindingID, secretref.PurposeProviderClientKey},
+				materialSelection{"Provider admission signing key", c.ProviderExecution.SigningKeyBindingID, secretref.PurposeAdmissionSigning})
+		}
 	} else {
+		if !c.ProviderExecution.isZero() {
+			return errors.New("product_process.provider_execution is only supported on Product production schema v2")
+		}
 		if validateAbsoluteSecretPath("Product PostgreSQL client agent socket", c.Postgres.ClientAgentSocket) != nil ||
 			validateAbsoluteSecretPath("Product PostgreSQL peer CRL role", c.Postgres.PeerCRLRoleFile) != nil ||
 			!providerSHA256Pattern.MatchString(c.Postgres.PeerCRLRoleDigest) ||
@@ -277,6 +295,10 @@ func (c *ProductProcessConfig) validateProduction() error {
 	if c.SchemaVersion == ProductProductionSchemaV2 {
 		if bindings[c.TLS.CertificateBindingID].Version != bindings[c.TLS.PrivateKeyBindingID].Version {
 			return errors.New("production Product TLS bindings must select one version")
+		}
+		if c.ProviderExecution.Enabled &&
+			bindings[c.ProviderExecution.ClientCertBindingID].Version != bindings[c.ProviderExecution.ClientKeyBindingID].Version {
+			return errors.New("production Product Provider mTLS bindings must select one version")
 		}
 		if !validProductServerName(c.TLS.ExpectedServerName) {
 			return errors.New("production Product TLS expected_server_name is invalid")

@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math/big"
 	"mime"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/shell-echo/sandbox/product"
 	"github.com/shell-echo/sandbox/productapi"
@@ -19,16 +21,17 @@ import (
 const maxCreateWorkspaceBytes int64 = 65536
 
 type Handler struct {
-	application   *product.Application
-	authenticator productapi.Authenticator
-	requestIDs    product.IDGenerator
-	controls      *product.ControlService
-	sessions      *product.SessionService
-	grants        *product.GrantService
-	catalog       *product.CatalogService
-	recordings    atomic.Pointer[product.RecordingService]
-	slots         *product.SlotService
-	capabilities  CapabilitySource
+	application         *product.Application
+	authenticator       productapi.Authenticator
+	requestIDs          product.IDGenerator
+	controls            *product.ControlService
+	sessions            *product.SessionService
+	grants              *product.GrantService
+	catalog             *product.CatalogService
+	recordings          atomic.Pointer[product.RecordingService]
+	slots               *product.SlotService
+	capabilities        CapabilitySource
+	desiredStateEnabled atomic.Bool
 }
 
 // CapabilitySource returns one request-frozen, tenant-aware readiness
@@ -91,6 +94,15 @@ func (h *Handler) BindRecordings(recordings *product.RecordingService) {
 	h.recordings.Store(recordings)
 }
 
+// EnableWorkspaceDesiredState opts into POST /api/v1/workspaces/{id}/desired-state
+// when Product primary coding execution is explicitly composed and enabled.
+func (h *Handler) EnableWorkspaceDesiredState() {
+	if h == nil {
+		return
+	}
+	h.desiredStateEnabled.Store(true)
+}
+
 func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	requestID, err := h.requestIDs.NewID("req")
 	if err != nil {
@@ -130,6 +142,17 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		h.createWorkspace(writer, request, principal, requestID)
 	case request.Method == http.MethodGet && request.URL.Path == "/api/v1/workspaces":
 		h.listWorkspaces(writer, request, principal, requestID)
+	case request.Method == http.MethodPost && isDesiredStateCandidate(request.URL.Path):
+		if !h.desiredStateEnabled.Load() {
+			writeError(writer, http.StatusNotFound, "PRODUCT_NOT_FOUND", "resource not found", false, requestID)
+			return
+		}
+		workspaceID, ok := desiredStatePath(request.URL.Path)
+		if !ok {
+			writeError(writer, http.StatusNotFound, "PRODUCT_NOT_FOUND", "resource not found", false, requestID)
+			return
+		}
+		h.setWorkspaceDesiredState(writer, request, principal, requestID, workspaceID)
 	case request.Method == http.MethodPost && strings.Contains(request.URL.Path, "/control-leases"):
 		h.controlLease(writer, request, principal, requestID)
 	case (request.Method == http.MethodGet || request.Method == http.MethodPost) && strings.Contains(request.URL.Path, "/sessions"):
@@ -691,6 +714,210 @@ func (h *Handler) getOperation(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	writeJSON(writer, http.StatusOK, toOperation(operation))
+}
+
+func (h *Handler) setWorkspaceDesiredState(writer http.ResponseWriter, request *http.Request, principal productapi.Principal, requestID, workspaceID string) {
+	if principal.Role != productapi.RoleOwner {
+		writeError(writer, http.StatusForbidden, "PRODUCT_FORBIDDEN", "action is forbidden", false, requestID)
+		return
+	}
+	if request.URL.RawQuery != "" || request.URL.ForceQuery {
+		writeError(writer, http.StatusBadRequest, "PRODUCT_INVALID_REQUEST", "query parameters are not allowed", false, requestID)
+		return
+	}
+	if !jsonContentType(request.Header.Get("Content-Type")) {
+		writeError(writer, http.StatusBadRequest, "PRODUCT_INVALID_REQUEST", "content type must be application/json", false, requestID)
+		return
+	}
+	keys := request.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || !validIdempotencyKeyHeader(keys[0]) {
+		writeError(writer, http.StatusBadRequest, "PRODUCT_INVALID_REQUEST", "exactly one valid idempotency key is required", false, requestID)
+		return
+	}
+	input, err := decodeStrictDesiredState(request.Context(), writer, request.Body)
+	if err != nil {
+		writeError(writer, http.StatusBadRequest, "PRODUCT_INVALID_REQUEST", "invalid request body", false, requestID)
+		return
+	}
+	result, err := h.application.SetWorkspaceDesiredState(request.Context(), principal.TenantID, principal.Actor, workspaceID, keys[0], product.SetWorkspaceDesiredStateRequest{
+		ExpectedVersion: input.ExpectedVersion,
+		DesiredState:    input.DesiredState,
+		Reason:          input.Reason,
+	})
+	if err != nil {
+		writeDesiredStateError(writer, err, requestID)
+		return
+	}
+	writeJSON(writer, http.StatusAccepted, toOperation(result.Operation))
+}
+
+func decodeStrictDesiredState(ctx context.Context, writer http.ResponseWriter, source io.ReadCloser) (SetWorkspaceDesiredStateRequest, error) {
+	if ctx == nil || source == nil {
+		return SetWorkspaceDesiredStateRequest{}, product.ErrInvalid
+	}
+	defer source.Close()
+	data, err := io.ReadAll(http.MaxBytesReader(writer, source, maxCreateWorkspaceBytes))
+	if err != nil || !utf8.Valid(data) {
+		return SetWorkspaceDesiredStateRequest{}, product.ErrInvalid
+	}
+	if err := rejectDuplicateMembers(data); err != nil {
+		return SetWorkspaceDesiredStateRequest{}, product.ErrInvalid
+	}
+	// Verify single top-level JSON object with no trailing tokens.
+	dec := json.NewDecoder(bytes.NewReader(data))
+	var top json.RawMessage
+	if err := dec.Decode(&top); err != nil {
+		return SetWorkspaceDesiredStateRequest{}, product.ErrInvalid
+	}
+	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return SetWorkspaceDesiredStateRequest{}, product.ErrInvalid
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(top, &raw); err != nil || len(raw) != 3 {
+		return SetWorkspaceDesiredStateRequest{}, product.ErrInvalid
+	}
+	for _, key := range []string{"expected_version", "desired_state", "reason"} {
+		val, ok := raw[key]
+		if !ok || bytes.Equal(bytes.TrimSpace(val), []byte("null")) {
+			return SetWorkspaceDesiredStateRequest{}, product.ErrInvalid
+		}
+	}
+	// N4: Parse expected_version using JSON Schema mathematical integer semantics
+	// (accepting 1, 1.0, 2e0 while rejecting 1.5, "1", booleans, or overflow).
+	expectedVersion, ok := parseStrictDesiredStateInt64(raw["expected_version"])
+	if !ok {
+		return SetWorkspaceDesiredStateRequest{}, product.ErrInvalid
+	}
+	desiredState, ok := parseStrictJSONString(raw["desired_state"])
+	if !ok {
+		return SetWorkspaceDesiredStateRequest{}, product.ErrInvalid
+	}
+	reason, ok := parseStrictJSONString(raw["reason"])
+	if !ok {
+		return SetWorkspaceDesiredStateRequest{}, product.ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return SetWorkspaceDesiredStateRequest{}, err
+	}
+	return SetWorkspaceDesiredStateRequest{
+		ExpectedVersion: expectedVersion,
+		DesiredState:    desiredState,
+		Reason:          reason,
+	}, nil
+}
+
+func parseStrictJSONString(raw json.RawMessage) (string, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) < 2 || trimmed[0] != '"' {
+		return "", false
+	}
+	var out string
+	if err := json.Unmarshal(trimmed, &out); err != nil {
+		return "", false
+	}
+	return out, true
+}
+
+func parseStrictDesiredStateInt64(raw json.RawMessage) (int64, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] == '"' {
+		return 0, false
+	}
+	s := string(trimmed)
+	if v, err := strconv.ParseInt(s, 10, 64); err == nil {
+		return v, true
+	}
+	if !isStrictDesiredStateJSONNumber(s) {
+		return 0, false
+	}
+	rat, ok := new(big.Rat).SetString(s)
+	if !ok || !rat.IsInt() || !rat.Num().IsInt64() {
+		return 0, false
+	}
+	return rat.Num().Int64(), true
+}
+
+func isStrictDesiredStateJSONNumber(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	i := 0
+	if s[i] == '-' {
+		i++
+		if i == len(s) {
+			return false
+		}
+	}
+	if s[i] == '0' {
+		i++
+	} else if s[i] >= '1' && s[i] <= '9' {
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+	} else {
+		return false
+	}
+	if i < len(s) && s[i] == '.' {
+		i++
+		if i == len(s) || s[i] < '0' || s[i] > '9' {
+			return false
+		}
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+	}
+	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
+		i++
+		if i < len(s) && (s[i] == '+' || s[i] == '-') {
+			i++
+		}
+		if i == len(s) || s[i] < '0' || s[i] > '9' {
+			return false
+		}
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+	}
+	return i == len(s)
+}
+
+// writeDesiredStateError enforces the exact locked OpenAPI status codes
+// (400/401/403/404/409/503 — never 422) and the exact 8 Design v6 §4.5 error
+// codes for POST /api/v1/workspaces/{workspace_id}/desired-state.
+func writeDesiredStateError(writer http.ResponseWriter, err error, requestID string) {
+	switch {
+	case errors.Is(err, product.ErrInvalid):
+		writeError(writer, http.StatusBadRequest, "PRODUCT_INVALID_REQUEST", "invalid request", false, requestID)
+	case errors.Is(err, product.ErrNotFound):
+		writeError(writer, http.StatusNotFound, "PRODUCT_NOT_FOUND", "resource not found", false, requestID)
+	case errors.Is(err, product.ErrForbidden):
+		writeError(writer, http.StatusForbidden, "PRODUCT_FORBIDDEN", "action is forbidden", false, requestID)
+	case errors.Is(err, product.ErrVersionConflict):
+		writeError(writer, http.StatusConflict, "PRODUCT_VERSION_CONFLICT", "resource version conflicts with retained state", false, requestID)
+	case errors.Is(err, product.ErrIdempotencyConflict):
+		writeError(writer, http.StatusConflict, "PRODUCT_IDEMPOTENCY_CONFLICT", "idempotency key conflicts with retained request", false, requestID)
+	case errors.Is(err, product.ErrWorkspaceStateConflict), errors.Is(err, product.ErrControlConflict):
+		writeError(writer, http.StatusConflict, "PRODUCT_CONTROL_CONFLICT", "workspace state conflicts with requested transition", false, requestID)
+	default:
+		writeError(writer, http.StatusServiceUnavailable, "PRODUCT_DEPENDENCY_UNAVAILABLE", "product dependency is unavailable", true, requestID)
+	}
+}
+
+func isDesiredStateCandidate(path string) bool {
+	return strings.HasPrefix(path, "/api/v1/workspaces/") && strings.HasSuffix(path, "/desired-state")
+}
+
+func desiredStatePath(path string) (string, bool) {
+	const prefix = "/api/v1/workspaces/"
+	const suffix = "/desired-state"
+	if !strings.HasPrefix(path, prefix) || !strings.HasSuffix(path, suffix) {
+		return "", false
+	}
+	inner := strings.TrimSuffix(strings.TrimPrefix(path, prefix), suffix)
+	if inner == "" || strings.Contains(inner, "/") || strings.ContainsAny(inner, "?#") {
+		return "", false
+	}
+	return inner, true
 }
 
 func writeApplicationError(writer http.ResponseWriter, err error, requestID string) {

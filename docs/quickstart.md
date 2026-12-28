@@ -43,6 +43,14 @@ For small-to-medium production clusters without the full per-role sidecar footpr
 docker compose -f deploy/docker-compose.prod.yml --env-file ./prod-runtime/.env up -d
 ```
 
+By default, `sandbox product serve` starts fail-closed with `product.workspace = unavailable` (`POST /api/v1/workspaces` returns `422 PRODUCT_CAPABILITY_UNSUPPORTED`). To enable real Coding workspace execution on Production Schema v2 (`sandbox.product-process.v2`), pair it with an independent `sandbox provider serve` (v2 `coding_shell` profile), set `[product_process.provider_execution] enabled = true` with 4 additional role-private material bindings (Provider CA bundle, mTLS client cert/key with sole URI SAN matching `subject`, and Ed25519 admission signing key — 8 bindings total; `expected_tree` pins the local contract tree while live Provider Discovery verifies `api_version = "v1"` and `provider_revision_id`), and use `POST /api/v1/workspaces/{id}/desired-state` (`desired_state = "terminated"`) for verified container teardown.
+
+To run the real-binary PostgreSQL + Docker vertical verification locally:
+
+```bash
+SANDBOX_PRODUCT_EXECUTION_INTEGRATION=1 go test -tags=integration -race -v -count=1 ./cmd -run '^TestProductProductionCodingExecutionEndToEnd$'
+```
+
 ---
 
 ## 4. Connect AI Agents via MCP

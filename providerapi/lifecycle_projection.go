@@ -22,7 +22,7 @@ import (
 var errUnsupportedCreateCapability = errors.New("requested Provider capability is unsupported")
 
 func (h *protectedHandler) serveCreate(response http.ResponseWriter, request *http.Request, admitted admission.AdmissionContext, document []byte, _ protectedRoute) {
-	create, err := decodeCreateRequest(document, admitted, h.now().UTC(), h.capabilities)
+	create, err := decodeCreateRequest(document, admitted, h.now().UTC(), h.capabilities, h.codingSpecPin)
 	if err != nil {
 		status, code := http.StatusBadRequest, "SANDBOX_INVALID_REQUEST"
 		if errors.Is(err, errUnsupportedCreateCapability) {
@@ -279,7 +279,7 @@ func mapOperationReaderError(err error) (int, string, bool) {
 	}
 }
 
-func decodeCreateRequest(document []byte, admitted admission.AdmissionContext, now time.Time, capabilities provider.CapabilitySnapshot) (lifecycle.CreateRequest, error) {
+func decodeCreateRequest(document []byte, admitted admission.AdmissionContext, now time.Time, capabilities provider.CapabilitySnapshot, codingPin ...*CodingCreateSpecPin) (lifecycle.CreateRequest, error) {
 	var request providerv1.CreateRequest
 	if err := providerv1.DecodeStrict(bytes.NewReader(document), providerv1.MaxCreateRequestBytes, &request); err != nil {
 		return lifecycle.CreateRequest{}, err
@@ -299,6 +299,11 @@ func decodeCreateRequest(document []byte, admitted admission.AdmissionContext, n
 	}
 	if err := validateCreateCapabilityRequirements(request.Spec, capabilities); err != nil {
 		return lifecycle.CreateRequest{}, errUnsupportedCreateCapability
+	}
+	if len(codingPin) > 0 && codingPin[0] != nil && request.Spec.RuntimeProfile == "sandbox-coding-shell-v1" {
+		if err := validateCodingCreateSpecPin(request.Spec, *codingPin[0]); err != nil {
+			return lifecycle.CreateRequest{}, errUnsupportedCreateCapability
+		}
 	}
 	networkPolicy, err := projectCreateNetworkPolicy(request.Spec)
 	if err != nil {
@@ -359,6 +364,26 @@ func decodeCreateRequest(document []byte, admitted admission.AdmissionContext, n
 		return lifecycle.CreateRequest{}, err
 	}
 	return create, nil
+}
+
+func validateCodingCreateSpecPin(spec providerv1.SandboxSpec, pin CodingCreateSpecPin) error {
+	if pin.ImageReference == "" || spec.Image.Reference != pin.ImageReference ||
+		!strings.HasSuffix(pin.ImageReference, "@"+string(spec.Image.Digest)) {
+		return errors.New("requested image does not match Provider runtime execution image")
+	}
+	if pin.Architecture != "" && string(spec.Image.Architecture) != pin.Architecture {
+		return errors.New("requested architecture does not match Provider runtime execution architecture")
+	}
+	if pin.NanoCPUs > 0 && spec.Resources.CPUMillis*1_000_000 != pin.NanoCPUs {
+		return errors.New("requested CPU limit does not match Provider runtime execution CPU limit")
+	}
+	if pin.MemoryBytes > 0 && spec.Resources.MemoryBytes != pin.MemoryBytes {
+		return errors.New("requested memory limit does not match Provider runtime execution memory limit")
+	}
+	if pin.PIDsLimit > 0 && spec.Resources.PIDsLimit != pin.PIDsLimit {
+		return errors.New("requested PIDs limit does not match Provider runtime execution PIDs limit")
+	}
+	return nil
 }
 
 func projectCreateNetworkPolicy(spec providerv1.SandboxSpec) (lifecycle.NetworkPolicy, error) {

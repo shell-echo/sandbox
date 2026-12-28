@@ -59,7 +59,7 @@
 - **应用制品供应链流水线（`.github/workflows/application-image.yml`，手动触发）**：生成 CycloneDX SBOM、SLSA 溯源、许可证合规清单、签名证据包并执行篡改负向校验；生产角色支持启动期 fail-closed 制品预检（`internal/artifactverify`）。
 - **Profile 镜像发布流水线（`.github/workflows/dockerhub.yml`，Tag 推送 / 手动验证）**：构建并校验多架构 Profile 镜像（`full`、`coding-dev`、`egress-gateway`、`vscode`、`jupyter`）；手动触发仅执行本地构建与烟测验证，符合条件的 Tag 推送才发布至 Docker Hub 并校验摘要，配置了 `provenance: false`（**不宣称**与 `application-image.yml` 同等的 SLSA 溯源证据包）。
 - **自动 CI 与手动 E2E 区分**：
-  - **PR / `main` push 自动执行**：`.github/workflows/ci.yml`（Provider/Product 契约锁与一致性套件、`go test -race -shuffle=on`、`go vet`、`go run ./cmd/verify-posture -root .`、SDK/示例测试、PostgreSQL 与 Docker 集成测试）以及 `.github/workflows/composable-e2e.yml`（Linux `scripts/linux-composable-smoke.sh`）。
+  - **PR / `main` push 自动执行**：`.github/workflows/ci.yml`（Provider/Product 契约锁与一致性套件、`go test -race -shuffle=on`、`go vet`、`go run ./cmd/verify-posture -root .`、SDK/示例测试、PostgreSQL、Docker 与真实双进程 `product-execution-integration` 端到端测试）以及 `.github/workflows/composable-e2e.yml`（Linux `scripts/linux-composable-smoke.sh`）。
   - **手动触发 E2E 工作流**：`browser-e2e.yml`、`reference-e2e.yml`、`platform-candidate-e2e.yml`、`shared-capacity-e2e.yml`、`durable-revocation-e2e.yml`、`downstream-fencing-e2e.yml`、`downstream-fencing-v2-e2e.yml`、`postgres-controlled-restore-e2e.yml`、`application-image.yml`。存在工作流文件不代表每次 PR 均已执行对应套件。
 
 ---
@@ -80,6 +80,7 @@
 | **E-05 · 出站凭据轮换与吊销排空** | 检测到凭据/见证漂移或租约吊销后锁存并 fail-closed 排空活跃隧道 | **L1** | [E-05](#verify-e05) | 当前仅覆盖 L1 进程内守卫与策略控制器测试；跨进程出站凭据轮换与真实隧道排空的 L3 自动化尚未纳入（`durable-revocation-e2e` 仅覆盖 Browser Gateway 持久化吊销，而非出站凭据轮换） |
 | **T-01 / T-03 / T-04 · 跨租户隔离、五元组围栏与快照完整性** | 跨租户同名 Workspace 映射不同物理目录；跨租户/过期代际变更与篡改快照均被拒绝 | **L1** | [T-01 / T-03 / T-04](#verify-t01-t04) | Local Composable 仅限本地开发（生产 fail-closed）；真实宿主机挂载隔离需 L2/L4 验证 |
 | **T-02 / S-05 · Provider/Product 鉴权顺序、重放拦截与公共监听限流** | 解析 Body 前完成 mTLS/JWS 与 Ed25519 鉴权、阻断变更 JTI 重放；Product 公共监听在明文与 TLS 1.3 下均强制并发上限 | **L1** | [T-02 / S-05](#verify-t02-s05) | `/livez` 与 `/readyz` 与业务流量共享公共监听配额；生产部署仍应配合 Ingress/LB 限流 |
+| **P-01 · 按需开启的 Product -> Provider Coding 执行闭环与有界对账** | 按需开启的 v2 `provider_execution` 强制 TLS 1.3 mTLS + Ed25519 准入、单绑定退役、预序列化幂等派发、封闭 `(status, code, retryable)` 错误分类、Schema 校验销毁接口与零容器残留验证 | **L1 / L2** | [P-01](#verify-p01) | 仅覆盖按需开启的 v2 `coding_shell` 执行垂直链路（CI `product-execution-integration` 覆盖原生 `amd64`，本地验证原生 `arm64`）；Browser/Desktop 执行与多节点 K8s 调度分属独立范围 |
 | **G-01..G-09 / T-05 · Browser CDP 围栏、会话期吊销与边缘 TLS** | 旧上游关闭前禁止新激活建连；每条 CDP 动作复验授权；吊销传播到达或权威新鲜度检查失败后断开双端流 | **L1 / L3** | [G-01..G-09 / T-05](#verify-g01-g09) | 完整 L3 套件需手动触发工作流，依赖外部 Docker/Valkey/PostgreSQL 及符合 `e2e/internal/lock` 规则的锁定 checkout |
 | **L-01..L-10 · 生产 Fail-Closed 门禁、停机顺序与物理擦除** | 生产模式拒绝 fake 驱动、Local Composable 与未装配 Product 能力；崩溃幂等物理擦除回执与防孤儿守卫 | **L1 / L2 / L3** | [L-01..L-10](#verify-l01-l10) | Docker 守护进程异常重启与 100+ 并发集群故障注入仍属 L4 |
 | **K-05..K-09 · K8s `RuntimeClass` Handler 白名单、Pod 安全与静态姿态** | 校验 `gvisor`/`kata-clh` handler 白名单、`preconditions.uid` 原子替换、PVC 归属及 Kyverno/Tetragon/NetworkPolicy YAML 结构 | **L1** | [K-05..K-09](#verify-k05-k09) | 仅覆盖静态 YAML 与模拟客户端校验；真实 CNI NetworkPolicy、Kyverno 拦截与节点 microVM 执行需在 L4 集群验证 |
@@ -133,6 +134,23 @@ go test -race -v -count=1 ./provider/admission -run '^TestProtectedOperationGate
 go test -race -v -count=1 ./productapi/tokenidentity -run '^TestProductionIdentity'
 go test -race -v -count=1 ./productapi/v1 -run '^TestHandler(AuthenticatesBeforeBodyAuthority|RejectsDuplicateSecurityHeaders|AcceptsStrictBrowserSessionAuthorityRequest)$'
 go test -race -v -count=1 ./productapi/process -run '^Test(PublicListenerCapacityRecoveryAndCancel|PublicListenerGracefulShutdownWhileOccupied|PrivateGuestServerCapacityClosesExcessAndReopensAfterClose)$'
+```
+
+<a id="verify-p01"></a>
+#### P-01 · 按需开启的 Product -> Provider Coding 执行闭环与有界对账
+
+> **材料失效与重载策略（v2）**：Product 执行组件在启动时会固定记录全部 4 项 Provider 执行材料绑定的摘要（digest）、revision 与版本。运行期任意绑定不可用、过期、吊销或轮换为新摘要/新 revision 时，Product 依赖监控会将 `/readyz` 翻转为 `503`，并同步熔断 Provider 准入签名与后台执行 Worker（fail-closed）。若仅是材料代理短暂不可用且原固定绑定恢复健康，将自动恢复；若静态 v2 密钥已轮换，则保持阻塞直至进程重启重新加载新绑定。
+
+```bash
+# L1：真实 providerapi + admission.Gate 互操作、Coding 创建参数一致性校验、严格 DTO 解码与封闭错误分类矩阵、有界对账矩阵、Schema 校验销毁接口与 /readyz 材料熔断检测
+go test -race -v -count=1 ./product -run '^Test(PrimaryReconcilerCompleteObservationMatrix|ApplicationCreateIdempotencyBeforePolicyAndDesiredState)$'
+go test -race -v -count=1 ./product/adapter/provider -run '^TestPrimaryClient'
+go test -race -v -count=1 ./productapi/v1 -run '^TestDesiredStateRoute'
+go test -race -v -count=1 ./cmd -run '^TestProviderExecution'
+
+# L2：真实 PostgreSQL CTE 隔离、租约与行影响数校验与预序列化状态机 + 真实双进程二进制 Provider/Product/Docker 端到端测试（CI 覆盖 amd64，本地覆盖 arm64）
+SANDBOX_PRODUCT_POSTGRES_URL="<postgres-dsn>" go test -tags=integration -race -v -count=1 ./product/adapter/postgres -run '^TestIntegrationPrimary'
+SANDBOX_PRODUCT_EXECUTION_INTEGRATION=1 go test -tags=integration -race -v -count=1 ./cmd -run '^TestProductProductionCodingExecutionEndToEnd$'
 ```
 
 <a id="verify-g01-g09"></a>

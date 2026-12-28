@@ -30,6 +30,10 @@ type lifecycleControlEngine interface {
 	unpause(context.Context, string) error
 }
 
+type imageArchitectureEngine interface {
+	imageArchitecture(context.Context, string) (string, error)
+}
+
 type bindMount struct {
 	source   string
 	target   string
@@ -154,6 +158,25 @@ func (e *mobyEngine) ensureImage(ctx context.Context, image string, policy PullP
 	}
 	defer response.Close()
 	return response.Wait(ctx)
+}
+
+func (e *mobyEngine) imageArchitecture(ctx context.Context, image string) (string, error) {
+	info, err := e.client.ImageInspect(ctx, image)
+	if err != nil {
+		return "", err
+	}
+	return normalizeDockerArchitecture(info.Architecture), nil
+}
+
+func normalizeDockerArchitecture(raw string) string {
+	switch raw {
+	case "amd64", "x86_64":
+		return "amd64"
+	case "arm64", "aarch64":
+		return "arm64"
+	default:
+		return raw
+	}
 }
 
 func (e *mobyEngine) create(ctx context.Context, request createRequest) (string, error) {

@@ -403,7 +403,8 @@ func validPurpose(purpose secretref.Purpose) bool {
 		secretref.PurposeObjectStoreEndpoint, secretref.PurposeObjectStoreIdentity, secretref.PurposeKMSEndpoint,
 		secretref.PurposeKMSIdentity, secretref.PurposeWorkloadCredential, secretref.PurposeGatewayGrantKey,
 		secretref.PurposeBrowserTenantBindingKey,
-		secretref.PurposeGuestSigningKey, secretref.PurposeExecutorClientKey, secretref.PurposeExecutorBridgeKey:
+		secretref.PurposeGuestSigningKey, secretref.PurposeExecutorClientKey, secretref.PurposeExecutorBridgeKey,
+		secretref.PurposeProviderClientCert, secretref.PurposeProviderClientKey, secretref.PurposeAdmissionSigning:
 		return true
 	default:
 		return false

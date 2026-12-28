@@ -277,6 +277,10 @@ SET request_digest=EXCLUDED.request_digest, provider_revision_id=EXCLUDED.provid
 WHERE tenant_id=$2 AND workspace_id=$3 AND slot_key=$4 AND current`, now, work.TenantID, work.WorkspaceID, work.SlotKey); err != nil {
 			return storeError(ctx, opCtx, err, false)
 		}
+		runtimeProfileID := evidence.RuntimeProfileID
+		if runtimeProfileID == "" {
+			runtimeProfileID = work.Slot.ProfileID
+		}
 		if _, err := tx.Exec(opCtx, `INSERT INTO sandbox_product.provider_bindings
     (tenant_id,workspace_id,slot_key,slot_generation,binding_generation,provider_revision_id,
      runtime_profile_id,sandbox_id,create_operation_id,create_attempt_id,provider_operation_id,
@@ -285,7 +289,7 @@ VALUES ($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,NULLIF($10,''),$11,true,$12,$13,$13,1)
 ON CONFLICT (tenant_id,workspace_id,slot_key,binding_generation) DO UPDATE
 SET provider_operation_id=EXCLUDED.provider_operation_id, observed_state=EXCLUDED.observed_state,
     last_observed_at=EXCLUDED.last_observed_at, updated_at=EXCLUDED.updated_at`, work.TenantID, work.WorkspaceID,
-			work.SlotKey, work.SlotGeneration, evidence.ProviderRevisionID, work.Slot.ProfileID, evidence.SandboxID,
+			work.SlotKey, work.SlotGeneration, evidence.ProviderRevisionID, runtimeProfileID, evidence.SandboxID,
 			work.OperationID, work.AttemptID, evidence.ProviderOperationID, providerBindingState(attemptState), nullableTime(evidence.ObservedAt), now); err != nil {
 			return storeError(ctx, opCtx, err, false)
 		}

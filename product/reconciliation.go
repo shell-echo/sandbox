@@ -13,26 +13,33 @@ var (
 )
 
 type ReconcileWork struct {
-	TenantID           string
-	OutboxID           string
-	LeaseOwner         string
-	WorkspaceID        string
-	OperationID        string
-	AttemptID          string
-	SlotKey            string
-	SlotGeneration     int64
-	PreviousGeneration int64
-	FencingToken       int64
-	Action             string
-	ProviderRevisionID string
-	SandboxID          string
-	ProviderGeneration int64
-	WorkspaceExpiry    time.Time
-	Slot               SlotSpec
+	TenantID             string
+	OutboxID             string
+	LeaseOwner           string
+	WorkspaceID          string
+	OperationID          string
+	AttemptID            string
+	WorkOrderID          string
+	SlotKey              string
+	SlotGeneration       int64
+	PreviousGeneration   int64
+	FencingToken         int64
+	Action               string
+	ProviderRevisionID   string
+	RuntimeProfileID     string
+	SandboxID            string
+	ProviderGeneration   int64
+	WorkspaceExpiry      time.Time
+	DBNow                time.Time
+	Slot                 SlotSpec
+	AttemptRequestDigest string
+	AttemptDeadlineAt    time.Time
+	Prepared             *PreparedDispatch
 }
 
 type ProviderOperationEvidence struct {
 	ProviderRevisionID   string
+	RuntimeProfileID     string
 	SandboxID            string
 	ProviderOperationID  string
 	RequestDigest        string
@@ -97,26 +104,29 @@ type DesktopLifecycleController interface {
 }
 
 type ProviderObservationWork struct {
-	TenantID            string
-	WorkspaceID         string
-	OperationID         string
-	AttemptID           string
-	SlotKey             string
-	SlotGeneration      int64
-	FencingToken        int64
-	ProviderAction      string
-	RuntimeProfileID    string
-	SandboxID           string
-	ProviderOperationID string
-	ProviderRevisionID  string
-	ProviderGeneration  int64
-	SessionID           string
-	OperationType       string
-	LeaseOwner          string
-	SessionKind         string
-	ProtocolProfile     string
-	SessionExpiresAt    time.Time
-	SessionFinalState   string
+	TenantID              string
+	WorkspaceID           string
+	OperationID           string
+	AttemptID             string
+	WorkOrderID           string
+	SlotKey               string
+	SlotGeneration        int64
+	BindingSlotGeneration int64
+	FencingToken          int64
+	ProviderAction        string
+	RuntimeProfileID      string
+	SandboxID             string
+	ProviderOperationID   string
+	ProviderRevisionID    string
+	ProviderGeneration    int64
+	DeadlineAt            time.Time
+	SessionID             string
+	OperationType         string
+	LeaseOwner            string
+	SessionKind           string
+	ProtocolProfile       string
+	SessionExpiresAt      time.Time
+	SessionFinalState     string
 }
 
 type BrowserLifecycleDispatcher struct {

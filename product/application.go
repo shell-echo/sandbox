@@ -11,9 +11,21 @@ import (
 )
 
 type Application struct {
-	store  WorkspaceCommandStore
-	policy PrimarySlotPolicy
-	ids    IDGenerator
+	store                WorkspaceCommandStore
+	policy               PrimarySlotPolicy
+	ids                  IDGenerator
+	prePolicyIdempotency bool
+}
+
+// EnablePrePolicyIdempotencyLookup opts into checking retained CreateWorkspace
+// idempotency records before contacting external Provider discovery. It must
+// only be enabled when opt-in Provider execution is composed so disabled
+// deployments retain unconditional 422 PRODUCT_CAPABILITY_UNSUPPORTED responses.
+func (a *Application) EnablePrePolicyIdempotencyLookup() {
+	if a == nil {
+		return
+	}
+	a.prePolicyIdempotency = true
 }
 
 func NewApplication(store WorkspaceCommandStore, policy PrimarySlotPolicy, ids IDGenerator) (*Application, error) {
@@ -56,9 +68,41 @@ func (a *Application) CreateWorkspace(
 		request.validate() != nil {
 		return CreateWorkspaceResult{}, ErrInvalid
 	}
-	if err := a.policy.AuthorizePrimarySlot(ctx, request.PrimarySlot); err != nil {
-		if errors.Is(err, ErrCapabilityUnsupported) {
-			return CreateWorkspaceResult{}, err
+	digestDocument := struct {
+		DisplayName     string   `json:"display_name"`
+		LifetimeSeconds int64    `json:"lifetime_seconds"`
+		PrimarySlot     SlotSpec `json:"primary_slot"`
+	}{request.DisplayName, request.LifetimeSeconds, request.PrimarySlot}
+	encoded, err := json.Marshal(digestDocument)
+	if err != nil {
+		return CreateWorkspaceResult{}, ErrInvalid
+	}
+	requestDigest := sha256.Sum256(encoded)
+
+	if a.prePolicyIdempotency {
+		if lookupStore, ok := a.store.(IdempotencyLookupStore); ok {
+			replayed, found, err := lookupStore.LookupCreateWorkspaceIdempotency(
+				ctx, tenantID, actor, CreateWorkspaceMethod, CreateWorkspacePath, idempotencyKey, requestDigest,
+			)
+			if err != nil {
+				return CreateWorkspaceResult{}, err
+			}
+			if found {
+				return replayed, nil
+			}
+		}
+	}
+
+	lifetime := time.Duration(request.LifetimeSeconds) * time.Second
+	var authErr error
+	if lifetimePolicy, ok := a.policy.(PrimarySlotLifetimePolicy); ok {
+		authErr = lifetimePolicy.AuthorizePrimarySlotWithLifetime(ctx, request.PrimarySlot, lifetime)
+	} else {
+		authErr = a.policy.AuthorizePrimarySlot(ctx, request.PrimarySlot)
+	}
+	if authErr != nil {
+		if errors.Is(authErr, ErrCapabilityUnsupported) {
+			return CreateWorkspaceResult{}, authErr
 		}
 		if contextErr := ctx.Err(); contextErr != nil {
 			return CreateWorkspaceResult{}, contextErr
@@ -83,22 +127,74 @@ func (a *Application) CreateWorkspace(
 		return CreateWorkspaceResult{}, ErrStoreUnavailable
 	}
 
+	return a.store.CreateWorkspace(ctx, CreateWorkspaceCommand{
+		TenantID: tenantID, Actor: actor, Method: CreateWorkspaceMethod, Path: CreateWorkspacePath,
+		IdempotencyKey: idempotencyKey, RequestDigest: requestDigest,
+		WorkspaceID: workspaceID, OperationID: operationID, EventID: eventID, OutboxID: outboxID,
+		DisplayName: request.DisplayName, Lifetime: lifetime,
+		PrimarySlot: request.PrimarySlot,
+	})
+}
+
+func (a *Application) SetWorkspaceDesiredState(
+	ctx context.Context,
+	tenantID string,
+	actor ActorRef,
+	workspaceID string,
+	idempotencyKey string,
+	request SetWorkspaceDesiredStateRequest,
+) (CreateWorkspaceResult, error) {
+	if a == nil || a.store == nil || a.ids == nil {
+		return CreateWorkspaceResult{}, ErrStoreUnavailable
+	}
+	if ctx == nil {
+		return CreateWorkspaceResult{}, ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return CreateWorkspaceResult{}, err
+	}
+	lifecycleStore, ok := a.store.(WorkspaceLifecycleStore)
+	if !ok {
+		return CreateWorkspaceResult{}, ErrCapabilityUnsupported
+	}
+	if !validIdentifier(tenantID) || actor.Validate() != nil || !validIdentifier(workspaceID) ||
+		!validIdempotencyKey(idempotencyKey) || request.validate() != nil {
+		return CreateWorkspaceResult{}, ErrInvalid
+	}
+
+	path := "/api/v1/workspaces/" + workspaceID + "/desired-state"
 	digestDocument := struct {
-		DisplayName     string   `json:"display_name"`
-		LifetimeSeconds int64    `json:"lifetime_seconds"`
-		PrimarySlot     SlotSpec `json:"primary_slot"`
-	}{request.DisplayName, request.LifetimeSeconds, request.PrimarySlot}
+		ExpectedVersion int64  `json:"expected_version"`
+		DesiredState    string `json:"desired_state"`
+		Reason          string `json:"reason"`
+	}{request.ExpectedVersion, request.DesiredState, request.Reason}
 	encoded, err := json.Marshal(digestDocument)
 	if err != nil {
 		return CreateWorkspaceResult{}, ErrInvalid
 	}
 
-	return a.store.CreateWorkspace(ctx, CreateWorkspaceCommand{
-		TenantID: tenantID, Actor: actor, Method: CreateWorkspaceMethod, Path: CreateWorkspacePath,
+	operationID, err := a.ids.NewID("op")
+	if err != nil {
+		return CreateWorkspaceResult{}, ErrStoreUnavailable
+	}
+	eventID, err := a.ids.NewID("evt")
+	if err != nil {
+		return CreateWorkspaceResult{}, ErrStoreUnavailable
+	}
+	outboxID, err := a.ids.NewID("out")
+	if err != nil {
+		return CreateWorkspaceResult{}, ErrStoreUnavailable
+	}
+	auditID, err := a.ids.NewID("aud")
+	if err != nil {
+		return CreateWorkspaceResult{}, ErrStoreUnavailable
+	}
+
+	return lifecycleStore.SetWorkspaceDesiredState(ctx, SetWorkspaceDesiredStateCommand{
+		TenantID: tenantID, Actor: actor, Method: SetWorkspaceDesiredStateMethod, Path: path,
 		IdempotencyKey: idempotencyKey, RequestDigest: sha256.Sum256(encoded),
-		WorkspaceID: workspaceID, OperationID: operationID, EventID: eventID, OutboxID: outboxID,
-		DisplayName: request.DisplayName, Lifetime: time.Duration(request.LifetimeSeconds) * time.Second,
-		PrimarySlot: request.PrimarySlot,
+		WorkspaceID: workspaceID, OperationID: operationID, EventID: eventID, OutboxID: outboxID, AuditID: auditID,
+		ExpectedVersion: request.ExpectedVersion, DesiredState: request.DesiredState, Reason: request.Reason,
 	})
 }
 

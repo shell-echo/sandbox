@@ -74,7 +74,7 @@ func (s *Store) CreateWorkspace(ctx context.Context, command product.CreateWorks
 	}
 	var workspaceCount, workspaceLimit int
 	if err := tx.QueryRow(opCtx, `SELECT
-    (SELECT count(*) FROM sandbox_product.workspaces WHERE tenant_id=$1 AND desired_state <> 'terminated'),
+    (SELECT count(*) FROM sandbox_product.workspaces WHERE tenant_id=$1 AND observed_state <> 'terminated'),
     COALESCE((SELECT max_workspaces FROM sandbox_product.tenant_quotas WHERE tenant_id=$1),100)`, command.TenantID).Scan(&workspaceCount, &workspaceLimit); err != nil {
 		return product.CreateWorkspaceResult{}, storeError(ctx, opCtx, err, false)
 	}
@@ -298,6 +298,61 @@ FROM sandbox_product.product_operations WHERE tenant_id = $1 AND operation_id = 
 	}
 	operation.SubmittedBy.Type = product.ActorType(actorType)
 	return operation, nil
+}
+
+// LookupCreateWorkspaceIdempotency resolves a retained CreateWorkspace
+// idempotency record without starting a write transaction or calling Provider
+// discovery, so idempotent replays remain available during Provider outages.
+func (s *Store) LookupCreateWorkspaceIdempotency(
+	ctx context.Context,
+	tenantID string,
+	actor product.ActorRef,
+	method string,
+	path string,
+	idempotencyKey string,
+	requestDigest [32]byte,
+) (product.CreateWorkspaceResult, bool, error) {
+	if s == nil || s.pool == nil || s.operationTimeout == 0 {
+		return product.CreateWorkspaceResult{}, false, product.ErrStoreUnavailable
+	}
+	if ctx == nil {
+		return product.CreateWorkspaceResult{}, false, product.ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return product.CreateWorkspaceResult{}, false, err
+	}
+	opCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
+	defer cancel()
+	var digest []byte
+	var workspaceID string
+	var actorType string
+	var operation product.Operation
+	err := s.pool.QueryRow(opCtx, `SELECT i.request_digest, i.result_workspace_id,
+       o.operation_id, o.operation_type, o.workspace_id, COALESCE(o.slot_key,''), COALESCE(o.session_id,''), COALESCE(o.agent_run_id,''),
+       o.submitted_actor_type, o.submitted_actor_id, o.state, o.reconciliation_status, o.version, o.accepted_at, o.updated_at
+FROM sandbox_product.idempotency_records AS i
+JOIN sandbox_product.product_operations AS o
+  ON o.tenant_id = i.tenant_id AND o.operation_id = i.result_operation_id
+WHERE i.tenant_id = $1 AND i.actor_type = $2 AND i.actor_id = $3 AND i.method = $4
+  AND i.normalized_path = $5 AND i.idempotency_key = $6`,
+		tenantID, string(actor.Type), actor.ID, method, path, idempotencyKey).Scan(
+		&digest, &workspaceID, &operation.ID, &operation.Type, &operation.WorkspaceID,
+		&operation.SlotKey, &operation.SessionID, &operation.AgentRunID,
+		&actorType, &operation.SubmittedBy.ID, &operation.State,
+		&operation.ReconciliationStatus, &operation.Version, &operation.AcceptedAt, &operation.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return product.CreateWorkspaceResult{}, false, nil
+	}
+	if err != nil {
+		return product.CreateWorkspaceResult{}, false, storeError(ctx, opCtx, err, false)
+	}
+	if len(digest) != len(requestDigest) || subtle.ConstantTimeCompare(digest, requestDigest[:]) != 1 ||
+		workspaceID != operation.WorkspaceID {
+		return product.CreateWorkspaceResult{}, false, product.ErrIdempotencyConflict
+	}
+	operation.SubmittedBy.Type = product.ActorType(actorType)
+	return product.CreateWorkspaceResult{Operation: operation, Replay: true}, true, nil
 }
 
 func rollbackBounded(tx pgx.Tx, timeout time.Duration) {

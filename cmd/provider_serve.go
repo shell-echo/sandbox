@@ -317,9 +317,12 @@ func newProductionCodingProvider(ctx context.Context, cfg *config.ProviderProces
 		return fail(err)
 	}
 	dockerConfig := cfg.Coding.Lifecycle
+	effectiveArch := config.EffectiveCodingArchitecture(dockerConfig.Architecture)
 	runtime, err := lifecycledocker.New(ctx, lifecycledocker.Options{
-		Host: dockerConfig.Host, Image: dockerConfig.Image, PullPolicy: lifecycledocker.PullPolicy(dockerConfig.PullPolicy),
-		MemoryBytes: dockerConfig.MemoryBytes, NanoCPUs: dockerConfig.NanoCPUs, PidsLimit: dockerConfig.PidsLimit, TmpfsBytes: dockerConfig.TmpfsBytes,
+		Host: dockerConfig.Host, Image: dockerConfig.Image,
+		Architecture: effectiveArch,
+		PullPolicy:   lifecycledocker.PullPolicy(dockerConfig.PullPolicy),
+		MemoryBytes:  dockerConfig.MemoryBytes, NanoCPUs: dockerConfig.NanoCPUs, PidsLimit: dockerConfig.PidsLimit, TmpfsBytes: dockerConfig.TmpfsBytes,
 		OperationTimeoutSeconds: dockerConfig.OperationTimeoutSeconds, PullTimeoutSeconds: dockerConfig.PullTimeoutSeconds, StopTimeoutSeconds: dockerConfig.StopTimeoutSeconds,
 		User: dockerConfig.User, Command: append([]string(nil), dockerConfig.Command...), DataRoot: dockerConfig.DataRoot,
 		Namespace: dockerConfig.Namespace, ControllerID: dockerConfig.ControllerID,
@@ -388,6 +391,13 @@ func newProductionCodingProvider(ctx context.Context, cfg *config.ProviderProces
 		return fail(err)
 	}
 	protected.OperationReader = operationReader
+	protected.CodingCreateSpecPin = &providerapi.CodingCreateSpecPin{
+		ImageReference: dockerConfig.Image,
+		Architecture:   effectiveArch,
+		NanoCPUs:       dockerConfig.NanoCPUs,
+		MemoryBytes:    dockerConfig.MemoryBytes,
+		PIDsLimit:      dockerConfig.PidsLimit,
+	}
 	readiness := providerCapabilityReadiness{
 		ProtectedAdmission: true, MutationGuard: true, LifecyclePersistence: true, RuntimeLifecycle: true,
 		LifecycleControl: true, LeaseExpiry: true, LifecycleEventReads: true, StableMounts: true,
@@ -495,9 +505,13 @@ func newProductionProviderPrivateTerminalServer(ctx context.Context, cfg *config
 	if cfg.SchemaVersion == config.ProviderProductionSchemaV3 {
 		privateHandler = exactProviderPrivateTerminalRoute(handler, "/private/terminal")
 	}
+	var revocationMonitor providerapi.PeerRevocationMonitor
+	if peerMonitor != nil {
+		revocationMonitor = peerMonitor
+	}
 	result, err := providerapi.NewPrivateServer(ctx, providerapi.PrivateTransportOptions{
 		Address: private.Address, TLSConfig: tlsConfig,
-		PeerRevocationMonitor:      peerMonitor,
+		PeerRevocationMonitor:      revocationMonitor,
 		AllowedClientURIIdentities: append([]string(nil), private.AllowedClientURIIdentities...), Handler: privateHandler,
 		ReadHeaderTimeout: time.Duration(private.ReadHeaderTimeoutMillis) * time.Millisecond, ReadTimeout: time.Duration(private.ReadTimeoutMillis) * time.Millisecond,
 		WriteTimeout: time.Duration(private.WriteTimeoutMillis) * time.Millisecond, IdleTimeout: time.Duration(private.IdleTimeoutMillis) * time.Millisecond,
@@ -635,7 +649,13 @@ func newProductionProviderAdmission(ctx context.Context, cfg *config.ProviderPro
 }
 
 func providerProcessCapability(cfg *config.ProviderProcessConfig, coding bool) config.ProviderCapabilityConfig {
-	return config.ProviderCapabilityConfig{CodingShellEnabled: coding, ProviderRevisionID: cfg.Capability.ProviderRevisionID, Limits: cfg.Capability.Limits, SnapshotRestoreProfiles: append([]config.ProviderCompatibilityProfile(nil), cfg.Capability.SnapshotRestoreProfiles...)}
+	return config.ProviderCapabilityConfig{
+		CodingShellEnabled:      coding,
+		CodingArchitecture:      config.EffectiveCodingArchitecture(cfg.Coding.Lifecycle.Architecture),
+		ProviderRevisionID:      cfg.Capability.ProviderRevisionID,
+		Limits:                  cfg.Capability.Limits,
+		SnapshotRestoreProfiles: append([]config.ProviderCompatibilityProfile(nil), cfg.Capability.SnapshotRestoreProfiles...),
+	}
 }
 
 func newProductionProviderTransport(ctx context.Context, cfg *config.ProviderProcessConfig, protected *providerapi.ProtectedTransportOptions, source provider.CapabilityReader, registry *secretref.Registry) (*providerapi.Server, func(context.Context) error, error) {
@@ -712,8 +732,12 @@ func newProductionProviderTransport(ctx context.Context, cfg *config.ProviderPro
 		}
 		return nil, nil, errors.New("load Provider Contract TLS material")
 	}
+	var revocationMonitor providerapi.PeerRevocationMonitor
+	if peerMonitor != nil {
+		revocationMonitor = peerMonitor
+	}
 	result, err := providerapi.NewServer(ctx, providerapi.TransportOptions{Address: transport.Address, TLSConfig: tlsConfig,
-		PeerRevocationMonitor:      peerMonitor,
+		PeerRevocationMonitor:      revocationMonitor,
 		AllowedClientURIIdentities: append([]string(nil), transport.AllowedClientURIIdentities...), Protected: protected,
 		ConnectionMaxAge: connectionMaxAge}, source)
 	if err != nil && peerMonitor != nil {

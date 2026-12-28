@@ -66,6 +66,9 @@ const (
 	PurposeGuestSigningKey           Purpose = "guest_signing_key"
 	PurposeExecutorClientKey         Purpose = "executor_client_key"
 	PurposeExecutorBridgeKey         Purpose = "executor_bridge_signing_key"
+	PurposeProviderClientCert        Purpose = "provider_client_certificate"
+	PurposeProviderClientKey         Purpose = "provider_client_private_key"
+	PurposeAdmissionSigning          Purpose = "admission_signing_key"
 	PurposeRecordingEnvelopeKey      Purpose = "recording_envelope_key"
 	PurposeTicketEnvelopeKey         Purpose = "ticket_envelope_key"
 	PurposeDataEnvelopeKey           Purpose = "data_envelope_key"
@@ -85,6 +88,7 @@ var (
 		PurposeWorkloadCredential: {}, PurposeGatewayGrantKey: {}, PurposeGuestSigningKey: {},
 		PurposeBrowserTenantBindingKey: {},
 		PurposeExecutorClientKey:       {}, PurposeExecutorBridgeKey: {},
+		PurposeProviderClientCert: {}, PurposeProviderClientKey: {}, PurposeAdmissionSigning: {},
 	}
 	envelopePurposes = map[Purpose]struct{}{
 		PurposeRecordingEnvelopeKey: {}, PurposeTicketEnvelopeKey: {}, PurposeDataEnvelopeKey: {},
@@ -150,6 +154,10 @@ func (b Binding) Validate() error {
 		}
 		if (b.Purpose == PurposeActionHistoryWitnessDSN || b.Purpose == PurposeCapacityValkeyCredentials) &&
 			(b.TenantID != SystemTenant || b.Role != RoleGateway) {
+			return ErrInvalidReference
+		}
+		if (b.Purpose == PurposeProviderClientCert || b.Purpose == PurposeProviderClientKey || b.Purpose == PurposeAdmissionSigning) &&
+			(b.TenantID != SystemTenant || b.Role != RoleProduct) {
 			return ErrInvalidReference
 		}
 	case KindEnvelopeKey:
