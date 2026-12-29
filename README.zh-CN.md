@@ -145,6 +145,7 @@ client.destroy_workspace(ws.id, if_match=ws.etag)
 | [`streaming-viewer`](examples/streaming-viewer/README.zh-CN.md) | 零依赖 WebRTC 实时画面播放器（键鼠与中文接管、会话期吊销、`.webm` 回放） | `python3 examples/streaming-viewer/serve.py` |
 | [`mcp-client`](examples/mcp-client/README.zh-CN.md) | 原生 stdio MCP 客户端，演示动态发现已启用的沙箱能力 | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
 | [`fleet-console`](examples/fleet-console/README.zh-CN.md) | 可选 Solo / Enterprise Fleet 运维台（含实时画面接管、录屏回放与 `-tags nofleet` 裁剪） | `./examples/fleet-console/run-solo-fleet-demo.sh` |
+| [`production-coding`](examples/production-coding/README.zh-CN.md) | 生产四角色 Coding 开箱即用引导（`prod-coding`、角色感知 `doctor` 与 `--live` 端到端验证） | `./examples/production-coding/run.sh --check` |
 | [`deerflow`](examples/deerflow/) | DeerFlow 沙箱后端开箱配置模板（[接入指南](docs/deerflow-integration.zh-CN.md)） | 见 [接入指南](docs/deerflow-integration.zh-CN.md) |
 
 #### 基础设施参考基线（历史 Linux 云主机实测摘要）

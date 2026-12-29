@@ -53,28 +53,10 @@ var providerMigrateCmd = &cobra.Command{Use: "migrate", Short: "Run the one-shot
 
 func runProviderServe(cmd *cobra.Command, _ []string) (result error) {
 	providerConfig := config.ProviderProcess
-	if providerConfig == nil || !providerConfig.Enabled {
-		return errors.New("provider_process.enabled must be true for provider serve")
-	}
-	if config.Application == nil || config.Application.Mode != config.ApplicationProductionMode {
-		return errors.New("provider serve requires application.mode=production")
-	}
-	if config.ProductProcess != nil && config.ProductProcess.Enabled {
-		return errors.New("Product and Provider process authorities cannot share one command")
-	}
-	if config.ProviderMigration != nil && config.ProviderMigration.Enabled {
-		return errors.New("Provider runtime and migration authorities cannot share one command")
-	}
-	if config.Fleet != nil && config.Fleet.Enabled {
-		return errors.New("fleet.enabled is not supported on provider serve")
-	}
-	if !providerServeSchemaAllowed(providerConfig) {
-		return errors.New("provider serve requires an explicit supported production schema")
-	}
-	if config.Server != nil && config.Server.Provider.Transport.Enabled {
-		return errors.New("server.provider belongs to root serve and must be disabled for provider serve")
-	}
-	if err := providerConfig.Validate(); err != nil {
+	if err := validateProviderServeStartup(
+		config.Application, providerConfig, config.ProductProcess,
+		config.ProductMigration, config.ProviderMigration, config.Fleet, config.Server,
+	); err != nil {
 		return err
 	}
 	if providerConfig.SchemaVersion == config.ProviderProductionSchemaV3 && providerConfig.Profile == config.ProviderProcessCodingShellProfile {
@@ -590,11 +572,11 @@ func newProductionProviderArtifact(ctx context.Context, artifactConfig config.Pr
 	if err != nil {
 		return nil, err
 	}
-	activeContent, err := artifactstaging.NewCommandChecker(artifactConfig.ActiveContentCommand)
+	activeContent, err := validateProductionArtifactScanner(artifactConfig.ActiveContentCommand)
 	if err != nil {
 		return nil, err
 	}
-	malware, err := artifactstaging.NewCommandChecker(artifactConfig.MalwareCommand)
+	malware, err := validateProductionArtifactScanner(artifactConfig.MalwareCommand)
 	if err != nil {
 		return nil, err
 	}
@@ -998,19 +980,10 @@ func newProviderMigrationMaterialRegistry(materials config.RoleMaterialsConfig) 
 
 func runProviderMigrate(cmd *cobra.Command, _ []string) error {
 	migrationConfig := config.ProviderMigration
-	if migrationConfig == nil || !migrationConfig.Enabled {
-		return errors.New("provider_migration.enabled must be true for provider migrate")
-	}
-	if config.ProviderProcess != nil && config.ProviderProcess.Enabled {
-		return errors.New("Provider migration and runtime authorities cannot share one command")
-	}
-	if config.ProductProcess != nil && config.ProductProcess.Enabled {
-		return errors.New("Provider migration and Product authorities cannot share one command")
-	}
-	if config.Application == nil || config.Application.Mode != config.ApplicationProductionMode {
-		return errors.New("Provider migration requires application.mode=production")
-	}
-	if err := migrationConfig.Validate(); err != nil {
+	if err := validateProviderMigrateStartup(
+		config.Application, migrationConfig, config.ProviderProcess,
+		config.ProductProcess, config.ProductMigration, config.Fleet,
+	); err != nil {
 		return err
 	}
 	if migrationConfig.SchemaVersion == config.ProviderMigrationSchemaV2 {

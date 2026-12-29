@@ -61,6 +61,59 @@ bindings_file = ''
 clock_skew_seconds = 30
 max_token_lifetime_seconds = 900
 
+# Opt-in production Coding workspace execution on schema v2
+# (`schema_version = 'sandbox.product-process.v2'`, `deployment_level = 'production'`).
+# Default-off (fail-closed): when disabled, /api/v1/capabilities reports
+# product.workspace = unavailable and POST /api/v1/workspaces returns 422.
+# Generate a complete 4-role production starter bundle with:
+#   sandbox init --profile prod-coding --out ./prod-coding
+#
+# When enabled = true, add 4 additional RoleProduct/_system bindings to
+# [product_process.materials.bindings] (8 total):
+#   - ca_bundle_binding_id          (purpose: ca_bundle)
+#   - client_certificate_binding_id (purpose: provider_client_certificate, same version as client key, sole URI SAN matching subject)
+#   - client_private_key_binding_id (purpose: provider_client_private_key)
+#   - signing_key_binding_id        (purpose: admission_signing_key, Ed25519 private key matching Provider trusted key_id)
+# Lease budget invariant: worker_lease_seconds >= 4*request_timeout_seconds + 2*postgres.operation_timeout_seconds + 5
+# (with postgres.operation_timeout_seconds in 1..5, request_timeout_seconds in 1..10, worker_lease_seconds in 35..60).
+# expected_tree pins the local locked contract tree; live Provider Discovery verifies api_version='v1' and provider_revision_id.
+#
+# [product_process.provider_execution]
+# enabled = false
+# origin = 'https://127.0.0.1:8444'
+# expected_server_name = 'provider.example.internal'
+# ca_bundle_binding_id = 'product-provider-ca'
+# client_certificate_binding_id = 'product-provider-client-cert'
+# client_private_key_binding_id = 'product-provider-client-key'
+# signing_key_binding_id = 'product-provider-signing-key'
+# provider_resolution_id = 'prod-coding-1'
+# expected_revision_id = '<40-char locked provider revision>'
+# expected_tree = '<40-char locked provider contract tree>'
+# issuer = 'https://product.example.internal'
+# subject = 'spiffe://product.example.internal/provider-client'
+# audience = 'urn:shell-echo:sandbox:provider-instance:prod-coding-1'
+# key_id = 'product-admission-ed25519-v1'
+# request_timeout_seconds = 5   # 1..10 (default 6)
+# poll_interval_millis = 250    # 25..5000
+# worker_lease_seconds = 45     # 35..60
+# worker_retry_base_millis = 100
+# worker_max_attempts = 10
+# worker_batch_size = 1
+#
+# [product_process.provider_execution.coding_profile]
+# product_profile_id = 'coding-shell-v1'
+# runtime_profile_id = 'sandbox-coding-shell-v1'
+# image_reference = 'ghcr.io/shell-echo/sandbox-coding-shell@sha256:<64 hex>'
+# image_digest = 'sha256:<64 hex>'
+# architecture = 'amd64'        # amd64 | arm64
+# cpu_millis = 1000             # 100..16000
+# memory_bytes = 536870912      # 64 MiB..32 GiB
+# ephemeral_bytes = 1073741824  # 64 MiB..64 GiB
+# pids_limit = 128              # 16..4096
+# base_revision_id = 'base-coding-v1'
+# base_revision_digest = 'sha256:<64 hex>'
+# policy_digest = 'sha256:<64 hex>'
+
 # Production schema changes are a separate one-shot OS process:
 # `sandbox product migrate -c /absolute/migration.toml`.
 # The enabled profile accepts exactly one Product migration-DSN binding through
@@ -71,8 +124,20 @@ max_token_lifetime_seconds = 900
 schema_version = 'sandbox.product-migration.v1'
 enabled = false
 
+# Independent one-shot Provider PostgreSQL migration process:
+# `sandbox provider migrate -c /absolute/provider-migrate.toml`.
+# Accepts exactly one RoleProvider/_system postgres_migration_dsn binding with
+# cache_seconds = 0 and must finish before starting `sandbox provider serve`.
+[provider_migration]
+schema_version = 'sandbox.provider-migration.v1'
+enabled = false
+
 # Independent Provider control plane (`sandbox provider serve -c /absolute/config.toml`).
 # Production-only; selects one locked Provider profile per listener.
+# Production v2 (`schema_version = 'sandbox.provider-process.v2'`) replaces raw
+# *_file credentials with 5 RoleProvider/_system workload-material bindings
+# (TLS cert, TLS key, client CA, admission pubkey, runtime DSN) and requires
+# postgres.migration_max_connections = 0 (use `sandbox init --profile prod-coding`).
 [provider_process]
 enabled = false
 deployment_level = 'production'
@@ -175,6 +240,7 @@ timeout_seconds = 5
 [provider_process.coding.lifecycle]
 host = ''
 image = ''
+architecture = '' # amd64 | arm64 (empty defaults to amd64)
 pull_policy = 'if_not_present'
 memory_bytes = 536870912
 nano_cpus = 1000000000
@@ -199,6 +265,8 @@ max_sessions_per_controller = 64
 shutdown_cleanup_seconds = 10
 
 [provider_process.coding.artifact]
+# Production requires real fail-closed scanner executables (exit 0=pass, 1=reject).
+# Never configure unconditional-pass commands such as `true` in production.
 staging_root = ''
 active_content_command = []
 malware_command = []

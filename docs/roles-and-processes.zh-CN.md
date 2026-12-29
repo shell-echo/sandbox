@@ -6,12 +6,13 @@
 
 | 命令 | 职责 |
 | :--- | :--- |
-| `sandbox init` | 按 `dev` / `compose` / `compact-prod` 档位一键生成 `config.toml`、`.env` 与 `0700` 密钥目录。 |
-| `sandbox doctor` | 一键环境体检（Docker / Apple Container、配置合法性、端口占用）并给出修复提示。 |
+| `sandbox init` | 按 `dev` / `compose` / `compact-prod` / 四角色 `prod-coding` 档位生成严格 `0600` 配置、`.env` 与 `0700` 密钥目录。 |
+| `sandbox doctor` | 角色感知环境体检（`serve` / `product_serve` / `product_migrate` / `provider_serve` / `provider_migrate`），覆盖共享启动前置约束、材料代理套接字布局、扫描器静态可执行准入、Provider SDK 同源 Docker 镜像架构探测及 `--strict` 上线门禁。 |
 | `sandbox serve` | 本地单机 `/instances` 与声明式 `/composable/*` 管理 API（含 `/instances/:id/exec`、UDS Web Gateway 与 `/metrics`）。 |
 | `sandbox product serve` | Product API 与 Web BFF 服务（工作区、沙箱、授权、文件、传输、录制）。 |
 | `sandbox product migrate` | 执行 Product PostgreSQL 数据库表结构迁移。 |
 | `sandbox provider serve` | 契约锁定的 Provider 执行面进程（Coding / Browser / Desktop）。 |
+| `sandbox provider migrate` | 执行 Provider PostgreSQL 数据库表结构迁移。 |
 | `sandbox gateway serve` | 终端 PTY、浏览器 CDP 围栏与实时 WebRTC GUI 流式网关。 |
 | `sandbox guest serve` | 沙箱内 Guest Agent，提供防路径穿越（`O_NOFOLLOW`）文件操作与开发环境处理。 |
 

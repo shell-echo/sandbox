@@ -55,34 +55,16 @@ var productMigrateCmd = &cobra.Command{
 
 func runProductServe(cmd *cobra.Command, _ []string) error {
 	productConfig := config.ProductProcess
-	if productConfig == nil || !productConfig.Enabled {
-		return errors.New("product_process.enabled must be true for product serve")
-	}
-	if config.ProviderProcess != nil && config.ProviderProcess.Enabled {
-		return errors.New("Product and Provider process authorities cannot share one command")
-	}
-	if config.ProductMigration != nil && config.ProductMigration.Enabled {
-		return errors.New("Product runtime and migration authorities cannot share one command")
-	}
-	if config.Fleet != nil && config.Fleet.Enabled {
-		return errors.New("fleet.enabled is not supported on product serve")
-	}
-	if config.Application == nil {
-		return errors.New("application configuration is required")
-	}
-	if err := productConfig.Validate(); err != nil {
+	if err := validateProductServeStartup(
+		config.Application, productConfig, config.ProviderProcess,
+		config.ProductMigration, config.ProviderMigration, config.Fleet,
+	); err != nil {
 		return err
 	}
 	switch productConfig.DeploymentLevel {
 	case config.ProductDevelopmentLevel:
-		if config.Application.Mode != config.ApplicationDevelopmentMode {
-			return errors.New("development Product composition requires application.mode=development")
-		}
 		return runDevelopmentProduct(cmd.Context(), productConfig)
 	case config.ProductProductionLevel:
-		if config.Application.Mode != config.ApplicationProductionMode {
-			return errors.New("production Product composition requires application.mode=production")
-		}
 		return runProductionProduct(cmd.Context(), productConfig)
 	default:
 		return errors.New("unsupported Product deployment level")
@@ -621,19 +603,10 @@ func verifyProductMaterialDependencies(ctx context.Context, registry *secretref.
 
 func runProductMigrate(cmd *cobra.Command, _ []string) error {
 	migrationConfig := config.ProductMigration
-	if migrationConfig == nil || !migrationConfig.Enabled {
-		return errors.New("product_migration.enabled must be true for product migrate")
-	}
-	if config.ProductProcess != nil && config.ProductProcess.Enabled {
-		return errors.New("Product migration and runtime authorities cannot share one command")
-	}
-	if config.ProviderProcess != nil && config.ProviderProcess.Enabled {
-		return errors.New("Product migration and Provider authorities cannot share one command")
-	}
-	if config.Application == nil || config.Application.Mode != config.ApplicationProductionMode {
-		return errors.New("Product migration requires application.mode=production")
-	}
-	if err := migrationConfig.Validate(); err != nil {
+	if err := validateProductMigrateStartup(
+		config.Application, migrationConfig, config.ProductProcess,
+		config.ProviderProcess, config.ProviderMigration, config.Fleet,
+	); err != nil {
 		return err
 	}
 	if migrationConfig.SchemaVersion == config.ProductMigrationSchemaV2 {

@@ -44,10 +44,6 @@ func TestProviderProcessProductionIntegration(t *testing.T) { //nolint:maintidx
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Fatal("docker is required")
 	}
-	truePath, err := exec.LookPath("true")
-	if err != nil {
-		t.Fatal("true executable is required")
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	runID := fmt.Sprintf("phase6-provider-%d-%d", time.Now().UnixNano(), os.Getpid())
@@ -108,6 +104,10 @@ REVOKE INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON sandbox_provider.sche
 	binaryPath := filepath.Join(directory, "sandbox")
 	dataRoot := filepath.Join(directory, "runtime")
 	stagingRoot := filepath.Join(directory, "staging")
+	scannerPath := filepath.Join(directory, "provider-artifact-scanner.sh")
+	if err := os.WriteFile(scannerPath, []byte("#!/bin/sh\nif grep -q 'SANDBOX-TEST-REJECT'; then exit 1; fi\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	writePrivateIntegrationFile(t, migrationPath, migrationDSN+"\n")
 	writePrivateIntegrationFile(t, runtimePath, runtimeDSN+"\n")
 	rootPool, clientCertificate := writeProviderMTLSMaterial(t, serverCertificatePath, serverPrivateKeyPath, clientCAPath)
@@ -210,7 +210,7 @@ staging_root = %q
 active_content_command = [%q]
 malware_command = [%q]
 `, serverCertificatePath, serverPrivateKeyPath, clientCAPath, providerPort, probePort, admissionKeyPath,
-		migrationPath, runtimePath, providerProcessCodingImage, dataRoot, stagingRoot, truePath, truePath)
+		migrationPath, runtimePath, providerProcessCodingImage, dataRoot, stagingRoot, scannerPath, scannerPath)
 	writePrivateIntegrationFile(t, configPath, configuration)
 	if output, err := exec.CommandContext(ctx, "go", "build", "-o", binaryPath, "..").CombinedOutput(); err != nil {
 		t.Fatalf("build Provider process: %v: %s", err, output)

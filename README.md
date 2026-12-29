@@ -145,6 +145,7 @@ client.destroy_workspace(ws.id, if_match=ws.etag)
 | [`streaming-viewer`](examples/streaming-viewer/README.md) | Zero-dependency WebRTC live player (keyboard/mouse & UTF-8 takeover, mid-session revocation, `.webm` playback) | `python3 examples/streaming-viewer/serve.py` |
 | [`mcp-client`](examples/mcp-client/README.md) | Native stdio MCP client demonstrating dynamic discovery of enabled capabilities | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
 | [`fleet-console`](examples/fleet-console/README.md) | Optional Solo / Enterprise Fleet Console (live takeover, playback & `-tags nofleet` stripping) | `./examples/fleet-console/run-solo-fleet-demo.sh` |
+| [`production-coding`](examples/production-coding/README.md) | Turnkey 4-role production Coding onboarding (`prod-coding`, role-aware `doctor` & `--live` E2E) | `./examples/production-coding/run.sh --check` |
 | [`deerflow`](examples/deerflow/) | Drop-in DeerFlow `SandboxProvider` starter configs ([Guide](docs/deerflow-integration.md)) | See [Guide](docs/deerflow-integration.md) |
 
 #### Measured Infrastructure Reference (Historical Cloud Linux Summary)

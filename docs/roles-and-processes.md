@@ -6,12 +6,13 @@
 
 | Command | Purpose |
 | :--- | :--- |
-| `sandbox init` | Generates `config.toml`, `.env`, and `0700` secret directories for `dev`, `compose`, or `compact-prod` profiles. |
-| `sandbox doctor` | Runs preflight checks (Docker / Apple Container, config & production gate validation, port conflicts) with remediation hints. |
+| `sandbox init` | Generates hardened `0600` configs, `.env`, and `0700` secret directories for `dev`, `compose`, `compact-prod`, or 4-role `prod-coding` profiles. |
+| `sandbox doctor` | Role-aware preflight diagnostics (`serve`, `product_serve`, `product_migrate`, `provider_serve`, `provider_migrate`) covering shared startup preconditions, material-agent socket layouts, static scanner executable admission, Provider SDK Docker daemon/image arch probing, and `--strict` launch gating. |
 | `sandbox serve` | Local single-host `/instances` and declarative `/composable/*` management API (including `/instances/:id/exec`, UDS Web Gateway, and `/metrics`). |
 | `sandbox product serve` | Product API and Web BFF server (workspaces, sandboxes, grants, and composed capabilities). |
 | `sandbox product migrate` | Applies versioned PostgreSQL schema migrations for the Product store. |
 | `sandbox provider serve` | Contract-locked Provider execution server (Coding, Browser, or Desktop profile). |
+| `sandbox provider migrate` | Applies versioned PostgreSQL schema migrations for the Provider store. |
 | `sandbox gateway serve` | Streaming gateway for terminal, browser, and desktop sessions with fencing and revocation. |
 | `sandbox guest serve` | In-sandbox guest agent providing confined file operations (`O_NOFOLLOW`) and development handlers. |
 

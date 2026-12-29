@@ -51,10 +51,6 @@ func TestProductProductionCodingExecutionEndToEnd(t *testing.T) { //nolint:maint
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Fatal("docker is required (fail closed)")
 	}
-	truePath, err := exec.LookPath("true")
-	if err != nil {
-		t.Fatal("true executable is required")
-	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	t.Cleanup(cancel)
@@ -198,6 +194,10 @@ REVOKE INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON sandbox_provider.sche
 	provLogPath := filepath.Join(workDir, "provider.log")
 	provDataRoot := filepath.Join(workDir, "provider-runtime-data")
 	provStagingRoot := filepath.Join(workDir, "provider-staging")
+	provScannerPath := filepath.Join(workDir, "e2e-artifact-scanner.sh")
+	if err := os.WriteFile(provScannerPath, []byte("#!/bin/sh\nif grep -q 'SANDBOX-E2E-REJECT-MARKER'; then exit 1; fi\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(provDataRoot, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ malware_command = [%q]
 		config.UnixWorkloadMaterialProviderV1, provAgentSocket, os.Getuid(), os.Getgid(),
 		formatE2EExtraBindingsTOML(t, "provider_process", "provider-material-agent", provMaterials),
 		dockerHost, imageRef, dockerArch, userSpec, provDataRoot, namespace, controllerID,
-		provStagingRoot, truePath, truePath)
+		provStagingRoot, provScannerPath, provScannerPath)
 	writePrivateIntegrationFile(t, provConfigPath, providerTOML)
 
 	provLogFile, err := os.OpenFile(provLogPath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)

@@ -71,6 +71,8 @@ jobs:
           python-version: "3.15"
       - name: Verify Python SDK
         run: PYTHONPATH=sdk/python python3 -W error -m unittest discover -s sdk/python/tests -v
+      - name: Verify production-coding onboarding example (--check)
+        run: ./examples/production-coding/run.sh --check
       - name: Verify retained Product Phase 5 Desktop evidence
         run: go run ./cmd/verify-product-phase5-evidence -manifest docs/audits/product-phase-5-desktop-evidence.json
 
@@ -108,6 +110,7 @@ jobs:
           bash -n examples/composable/walkthrough.sh
           bash -n examples/curl-quickstart.sh
           bash -n examples/demo/run-workbench.sh
+          bash -n examples/production-coding/run.sh
           if grep -rn 'go run ./cmd/run-conformance' docs/ README*.md; then
             echo "ERROR: docs must use VCS-built run-conformance instead of 'go run ./cmd/run-conformance'" >&2
             exit 1

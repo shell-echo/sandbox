@@ -43,12 +43,24 @@ curl http://127.0.0.1:8080/health
 docker compose -f deploy/docker-compose.prod.yml --env-file ./prod-runtime/.env up -d
 ```
 
-默认情况下，`sandbox product serve` 保持 fail-closed（`/api/v1/capabilities` 上报 `product.workspace = unavailable`，`POST /api/v1/workspaces` 返回 `422 PRODUCT_CAPABILITY_UNSUPPORTED`）。如需在生产 Schema v2（`sandbox.product-process.v2`）上开启真实的 Coding 工作区执行闭环，请配合独立运行的 `sandbox provider serve`（v2 `coding_shell` 形态），显式配置 `[product_process.provider_execution] enabled = true` 及额外的 4 项角色私有材料绑定（Provider CA、唯一 URI SAN 匹配 `subject` 的 mTLS 客户端证书/私钥与 Ed25519 准入签名私钥，共 8 项绑定；其中 `expected_tree` 为本地契约树锁定值，远端 Discovery 实时校验 `api_version = "v1"` 与 `provider_revision_id`），并通过 `POST /api/v1/workspaces/{id}/desired-state`（`desired_state = "terminated"`）安全回收容器。
+默认情况下，`sandbox product serve` 保持 fail-closed（`/api/v1/capabilities` 上报 `product.workspace = unavailable`，`POST /api/v1/workspaces` 返回 `422 PRODUCT_CAPABILITY_UNSUPPORTED`）。如需开箱上手生产 Schema v2 的四角色 Coding 执行闭环（`sandbox.product-process.v2` ↔ `sandbox.provider-process.v2` `coding_shell` + 独立 `product migrate` / `provider migrate`），可直接生成配置包并运行角色感知诊断：
+
+```bash
+./sandbox init --profile prod-coding --out ./prod-coding
+./sandbox doctor --config ./prod-coding/provider-migrate.toml
+./sandbox doctor --config ./prod-coding/product-migrate.toml
+./sandbox doctor --config ./prod-coding/provider.toml
+./sandbox doctor --config ./prod-coding/product.toml
+# 或执行零 Docker 一键校验脚本（校验权限、doctor --json 角色报告与 --strict 门禁）：
+./examples/production-coding/run.sh --check
+```
+
+上线前请按提示替换占位镜像/策略/`suite_digest` 摘要、部署真实 fail-closed 制品扫描器（规范绝对路径可执行文件，`sandbox provider serve` 与 `sandbox doctor` 均拒绝 `true` 等无条件放行命令，真实检出行为仍需独立验证）、挂载四角色的 `/run/sandbox/secrets/<role>/` 材料代理套接字，并通过 `sandbox doctor --strict` 门禁检查后再依次执行迁移与启动服务。完整清单见 [`examples/production-coding/README.zh-CN.md`](../examples/production-coding/README.zh-CN.md)。
 
 如需在本地运行真实双进程二进制 + PostgreSQL + Docker 垂直端到端验证：
 
 ```bash
-SANDBOX_PRODUCT_EXECUTION_INTEGRATION=1 go test -tags=integration -race -v -count=1 ./cmd -run '^TestProductProductionCodingExecutionEndToEnd$'
+./examples/production-coding/run.sh --live
 ```
 
 ---

@@ -827,14 +827,17 @@ func (c *ProviderLifecycleConfig) validateEnabled() error {
 }
 
 func (c ProviderLifecycleDockerConfig) validate() error {
+	if strings.TrimSpace(c.Host) != c.Host {
+		return errors.New("host must not contain leading or trailing whitespace")
+	}
 	if !providerPinnedImagePattern.MatchString(c.Image) {
 		return errors.New("image must be pinned by sha256 digest")
 	}
 	if c.Architecture != "" && c.Architecture != "amd64" && c.Architecture != "arm64" {
-		return fmt.Errorf("architecture %q is unsupported (amd64|arm64)", c.Architecture)
+		return errors.New("architecture is unsupported (amd64|arm64)")
 	}
 	if c.PullPolicy != "never" && c.PullPolicy != "if_not_present" && c.PullPolicy != "always" {
-		return fmt.Errorf("pull policy %q is unsupported", c.PullPolicy)
+		return errors.New("pull policy is unsupported (never|if_not_present|always)")
 	}
 	if c.MemoryBytes <= 0 || c.NanoCPUs <= 0 || c.PidsLimit <= 0 || c.TmpfsBytes <= 0 {
 		return errors.New("resource limits must be positive")
