@@ -59,7 +59,7 @@ Starter configs are structurally valid (`healthy = true`) while remaining explic
 
 ## Real-Binary PostgreSQL + Docker Vertical Verification (`--live`)
 
-To execute the full real-binary Product v2 ↔ Provider v2 CodingShell vertical end-to-end test (PostgreSQL 16 + Docker container hardening inspection, exec, concurrent idempotency, outage replay, mid-flight restart recovery, and verified container teardown):
+To execute the full real-binary Product v2 ↔ Provider v2 CodingShell vertical end-to-end test (PostgreSQL 18 + Docker container hardening inspection, exec, concurrent idempotency, outage replay, mid-flight restart recovery, and verified container teardown):
 
 ```bash
 ./examples/production-coding/run.sh --live

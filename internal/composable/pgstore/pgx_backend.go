@@ -33,7 +33,7 @@ func ttlMicros(ttl time.Duration) int64 {
 }
 
 // PGXBackend executes Store's authoritative transactions directly against
-// PostgreSQL 16 via pgxpool.Pool.
+// PostgreSQL 18 via pgxpool.Pool.
 type PGXBackend struct {
 	pool *pgxpool.Pool
 }

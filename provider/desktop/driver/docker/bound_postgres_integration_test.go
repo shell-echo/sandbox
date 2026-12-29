@@ -34,7 +34,7 @@ import (
 	restricteddocker "github.com/shell-echo/sandbox/provider/network/restricted/docker"
 )
 
-const desktopBoundPostgresImage = "postgres:16-alpine@sha256:866efe7070b471f3a5397edac0e5edd65c23ff056587c6e47c07d008caaedd28"
+const desktopBoundPostgresImage = "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
 
 type denyDesktopMuxAuthority struct{}
 

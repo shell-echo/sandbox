@@ -181,7 +181,7 @@
     <text x="48" y="646" class="layer-label" fill="#92400E">5. Security, Persistence &amp; Observability Foundation</text>
 
     <rect x="48" y="657" width="244" height="58" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.2"/>
-    <text x="170" y="677" text-anchor="middle" class="card-title" fill="#78350F">PostgreSQL 16</text>
+    <text x="170" y="677" text-anchor="middle" class="card-title" fill="#78350F">PostgreSQL 18</text>
     <text x="170" y="693" text-anchor="middle" class="card-sub" fill="#92400E">Control State · Witness Ledger</text>
     <text x="170" y="707" text-anchor="middle" class="card-sub" fill="#92400E">Quotas · PITR Backup</text>
 

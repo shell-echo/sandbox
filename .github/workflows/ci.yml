@@ -164,7 +164,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
         env:
           POSTGRES_DB: sandbox_product
           POSTGRES_PASSWORD: postgres-test-password

@@ -1,4 +1,4 @@
-// Package pgstore implements the PostgreSQL 16 single-authority HA StateStore
+// Package pgstore implements the PostgreSQL 18 single-authority HA StateStore
 // and coordination layer for internal/composable (ADR 0066 Pillar E).
 //
 // All correctness-critical HA state lives in PostgreSQL:
@@ -12,7 +12,7 @@
 // lives separately in internal/composable/valkeynotify.
 package pgstore
 
-// SchemaSQL defines the idempotent PostgreSQL 16 schema for single-authority
+// SchemaSQL defines the idempotent PostgreSQL 18 schema for single-authority
 // multi-replica Composable orchestration.
 const SchemaSQL = `
 CREATE SCHEMA IF NOT EXISTS sandbox_composable;

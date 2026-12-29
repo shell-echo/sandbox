@@ -23,7 +23,7 @@ go build -o sandbox .
 
 ## 2. 一条命令启动全栈（Docker Compose）
 
-同时拉起 `sandbox`、PostgreSQL 16、Valkey 8 与 MinIO：
+同时拉起 `sandbox`、PostgreSQL 18、Valkey 8 与 MinIO：
 
 ```bash
 docker compose -f deploy/docker-compose.yml up -d

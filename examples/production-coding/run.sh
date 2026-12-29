@@ -26,7 +26,7 @@ Modes:
                       into <dir> and runs human-readable `sandbox doctor` on
                       all 4 role configs (does not start services).
                       Optional: pass --force after <dir> to overwrite.
-  --live              Requires Docker. Runs the real-binary PostgreSQL 16 +
+  --live              Requires Docker. Runs the real-binary PostgreSQL 18 +
                       Docker CodingShell vertical integration test
                       (TestProductProductionCodingExecutionEndToEnd), which
                       uses isolated ephemeral test fixtures rather than the
@@ -199,7 +199,7 @@ run_live() {
     echo "ERROR: --live requires a running Docker daemon." >&2
     exit 1
   fi
-  echo "==> Running real-binary PostgreSQL 16 + Docker CodingShell vertical E2E..."
+  echo "==> Running real-binary PostgreSQL 18 + Docker CodingShell vertical E2E..."
   echo "    (Uses isolated ephemeral test PKI, material agents, DB roles, and CodingShell fixtures.)"
   (
     cd "${REPO_ROOT}"

@@ -37,7 +37,7 @@ import (
 	"github.com/shell-echo/sandbox/provider/usage"
 )
 
-const providerPostgresImage = "postgres:16-alpine@sha256:866efe7070b471f3a5397edac0e5edd65c23ff056587c6e47c07d008caaedd28"
+const providerPostgresImage = "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
 const providerPostgresRunLabel = "sandbox.phase6.pg-integration"
 
 type providerPostgresOwned struct {
@@ -383,7 +383,7 @@ func inspectOwnedProviderPostgres(ctx context.Context, target, expectedName, exp
 	if observed.ID == "" || expectedID != "" && observed.ID != expectedID ||
 		observed.Name != "/"+expectedName || observed.Config.Labels[providerPostgresRunLabel] != expectedName ||
 		len(observed.Mounts) != 1 || observed.Mounts[0].Type != "volume" ||
-		observed.Mounts[0].Destination != "/var/lib/postgresql/data" || observed.Mounts[0].Name == "" {
+		observed.Mounts[0].Destination != "/var/lib/postgresql" || observed.Mounts[0].Name == "" {
 		return providerPostgresOwned{}, errors.New("Docker container, run label or anonymous data volume differs from this test run")
 	}
 	return providerPostgresOwned{ID: observed.ID, Name: expectedName, Volume: observed.Mounts[0].Name}, nil

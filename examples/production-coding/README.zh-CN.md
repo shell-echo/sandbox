@@ -59,7 +59,7 @@
 
 ## 真实双进程二进制 + PostgreSQL + Docker 端到端验证（`--live`）
 
-在具备 Docker 的环境中，可一键运行真实二进制 Product v2 ↔ Provider v2 CodingShell 端到端垂直集成测试（涵盖 PostgreSQL 16 迁移与最小权限、容器安全加固核验、命令执行、并发幂等、断网恢复、中途重启恢复与容器干净销毁）：
+在具备 Docker 的环境中，可一键运行真实二进制 Product v2 ↔ Provider v2 CodingShell 端到端垂直集成测试（涵盖 PostgreSQL 18 迁移与最小权限、容器安全加固核验、命令执行、并发幂等、断网恢复、中途重启恢复与容器干净销毁）：
 
 ```bash
 ./examples/production-coding/run.sh --live

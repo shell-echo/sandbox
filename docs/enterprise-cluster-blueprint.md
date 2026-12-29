@@ -1,10 +1,10 @@
 # Enterprise Multi-Tenant Cluster Blueprint & Capacity Planning
 
-This guide describes the production Enterprise multi-tenant deployment topology for `sandbox` on Kubernetes (`deploy/kubernetes/enterprise/`) with stateless control-plane replicas, PostgreSQL 16, Valkey 8, S3 + per-tenant KMS, hardware/kernel-hardened runtimes (`gVisor` / `Kata` microVM), four-tier hard quotas, and automated cold/hot hibernation.
+This guide describes the production Enterprise multi-tenant deployment topology for `sandbox` on Kubernetes (`deploy/kubernetes/enterprise/`) with stateless control-plane replicas, PostgreSQL 18, Valkey 8, S3 + per-tenant KMS, hardware/kernel-hardened runtimes (`gVisor` / `Kata` microVM), four-tier hard quotas, and automated cold/hot hibernation.
 
 ## 1. Reference Architecture
 
-- **Control Plane (`sandbox product serve`)**: 3+ stateless replicas behind HTTPS ingress, backed by PostgreSQL 16 (durable authority) and Valkey 8 (shared ticket/lease/revocation acceleration).
+- **Control Plane (`sandbox product serve`)**: 3+ stateless replicas behind HTTPS ingress, backed by PostgreSQL 18 (durable authority) and Valkey 8 (shared ticket/lease/revocation acceleration).
 - **Live Streaming Gateway (`sandbox gateway serve`)**: 3–24 stateless HPA replicas serving `wss://.../live/rfb`, `wss://.../live/terminal`, and WebRTC signaling, routing verified `(tenant_id, workspace_id, slot_id, slot_generation)` bindings directly to target workload Pod IPs over internal cluster networking.
 - **Controlled Egress Gateway (`deploy/kubernetes/enterprise/egress-gateway.yaml`)**: Hardened non-root multi-replica transparent DNS/HTTP/TLS gateway (`app.kubernetes.io/component: egress-gateway`, `USER 65532`, unprivileged ports `5353/8080/8443` behind ClusterIP Service `:53/:80/:443` with decoupled `listen_address` / `advertised_address` and zero unsafe sysctls). Each Deployment enforces one compiled `config.json` policy (`allowlist` or `public_web`, optional corporate `upstream_proxy`), blocking RFC1918/CGNAT/loopback/link-local and cloud metadata (`169.254.169.254`, `100.100.100.200`) egress, with **per-replica, per-policy shared** byte, connection, and DNS QPS quotas, `/metrics`, and redacted stderr audit logs. Deploy one Service+Deployment per policy tier for per-tenant/per-tier routing, or use dedicated per-slot instances (`deploy/kubernetes/egress-gateway/`) when strict per-slot quotas and blast-radius isolation are required.
 - **Dedicated Workload Node Pools** (`driver/kubernetes/`):

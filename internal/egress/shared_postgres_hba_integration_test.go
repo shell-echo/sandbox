@@ -18,7 +18,7 @@ import (
 	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
-// This opt-in diagnostic runs one real PostgreSQL 16 instance on all nine
+// This opt-in diagnostic runs one real PostgreSQL 18 instance on all nine
 // dedicated isolated service bridges. It proves the final raw HBA's source,
 // CN and SCRAM behavior, not Vault issuance, SQL grants, command startup or
 // the complete Slice 6 release gate.

@@ -86,7 +86,7 @@ func TestProductProductionCodingExecutionEndToEnd(t *testing.T) { //nolint:maint
 	t.Cleanup(removePG)
 	pgOut, err := exec.CommandContext(ctx, "docker", "run", "-d", "--name", pgContainer,
 		"-e", "POSTGRES_PASSWORD=e2e-admin-secret", "-e", "POSTGRES_DB=postgres",
-		"-p", "127.0.0.1::5432", "postgres:16-alpine").CombinedOutput()
+		"-p", "127.0.0.1::5432", "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5").CombinedOutput()
 	if err != nil {
 		t.Fatalf("start PostgreSQL: %v: %s", err, pgOut)
 	}
