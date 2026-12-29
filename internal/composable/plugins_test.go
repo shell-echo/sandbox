@@ -678,3 +678,262 @@ func TestIdleReaperHonorsPerCapabilityIdleDetachTTLAndReload(t *testing.T) {
 		t.Fatalf("protected coding slot unexpectedly removed")
 	}
 }
+
+func TestHotReloadTighteningCompositeProviderBlocksStaleControlReuse(t *testing.T) {
+	ctx := context.Background()
+	enabled := true
+	buildReg := func(superViewOnly bool) *composable.Registry {
+		t.Helper()
+		superCfg := config.CapabilityConfig{
+			Enabled:           &enabled,
+			Adapter:           "exec",
+			Image:             "alpine:3.24",
+			Command:           []string{"/bin/sh", "-c", "sleep 3600"},
+			CompositeProvides: []string{"tool"},
+		}
+		if superViewOnly {
+			superCfg.WorkspaceMountMode = "ro"
+			superCfg.SupportedAccessModes = []string{"view"}
+			superCfg.DefaultAccessMode = "view"
+		}
+		reg, err := composable.Compile(composable.CompileInput{
+			Overrides: map[string]config.CapabilityConfig{
+				"tool": {
+					Enabled:              &enabled,
+					Adapter:              "exec",
+					Image:                "alpine:3.24",
+					Command:              []string{"/bin/sh", "-c", "sleep 3600"},
+					SupportedAccessModes: []string{"control"},
+					DefaultAccessMode:    "control",
+				},
+				"super-exec": superCfg,
+				"view-comp": {
+					Enabled:              &enabled,
+					Adapter:              "exec",
+					Image:                "alpine:3.24",
+					Command:              []string{"/bin/sh", "-c", "sleep 3600"},
+					WorkspaceMountMode:   "ro",
+					SupportedAccessModes: []string{"view"},
+					DefaultAccessMode:    "view",
+					CompositeProvides:    []string{"tool"},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("Compile(superViewOnly=%v): %v", superViewOnly, err)
+		}
+		return reg
+	}
+
+	execStub := &fakeSlotExecutor{}
+	mgr, err := composable.NewManager(nil,
+		composable.WithRegistry(buildReg(false)),
+		composable.WithRichAllocator(&noopSlotAllocator{}),
+		composable.WithSlotExecutor(execStub),
+	)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+
+	// Workspace 1: super-exec starts in control mode before reload.
+	ws1, err := mgr.CreateWorkspace(ctx, composable.WorkspaceSpec{
+		ID:           "ws-tighten-1",
+		TenantID:     "tenant-a",
+		Capabilities: []composable.Capability{"super-exec"},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace ws1: %v", err)
+	}
+	superSlotID1 := ws1.Slots["super-exec"].SlotID
+
+	// Workspace 2: also starts with super-exec in control mode, used to verify Exec path.
+	ws2, err := mgr.CreateWorkspace(ctx, composable.WorkspaceSpec{
+		ID:           "ws-tighten-2",
+		TenantID:     "tenant-a",
+		Capabilities: []composable.Capability{"super-exec"},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace ws2: %v", err)
+	}
+	superSlotID2 := ws2.Slots["super-exec"].SlotID
+
+	// Workspace 3: reverse matrix — control-only target "tool" with view-only composite "view-comp".
+	ws3, err := mgr.CreateWorkspace(ctx, composable.WorkspaceSpec{
+		ID:           "ws-reverse",
+		TenantID:     "tenant-a",
+		Capabilities: []composable.Capability{"view-comp"},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace ws3: %v", err)
+	}
+
+	// Hot reload super-exec to view-only while keeping provides: [tool].
+	if err := mgr.ReloadRegistry(buildReg(true)); err != nil {
+		t.Fatalf("ReloadRegistry tighten super-exec: %v", err)
+	}
+
+	// Direct Ensure on super-exec: explicit control -> 400 ErrInvalidWorkspace; omitted mode -> 409 ErrWorkspaceBusy
+	// because the attached slot's control mode is no longer allowed by the updated Registry.
+	if _, err := mgr.EnsureCapabilityForTenant(ctx, "tenant-a", ws1.ID, ws1.Generation, "super-exec", composable.AccessModeControl); !errors.Is(err, composable.ErrInvalidWorkspace) {
+		t.Fatalf("expected ErrInvalidWorkspace on tightened super-exec control ensure, got %v", err)
+	}
+	if _, err := mgr.EnsureCapabilityForTenant(ctx, "tenant-a", ws1.ID, ws1.Generation, "super-exec", ""); !errors.Is(err, composable.ErrWorkspaceBusy) {
+		t.Fatalf("expected ErrWorkspaceBusy on tightened super-exec omitted-mode ensure, got %v", err)
+	}
+
+	// Indirect Ensure("tool", control) MUST skip stale control super-exec and cold-attach "tool" directly.
+	ensuredTool, err := mgr.EnsureCapabilityForTenant(ctx, "tenant-a", ws1.ID, ws1.Generation, "tool", composable.AccessModeControl)
+	if err != nil {
+		t.Fatalf("EnsureCapability(tool, control) after tightening super-exec: %v", err)
+	}
+	if ensuredTool.Reused || ensuredTool.ProvidedBy != "tool" || ensuredTool.Slot.SlotID == superSlotID1 {
+		t.Fatalf("expected direct cold attach of tool instead of stale super-exec (%s), got %+v", superSlotID1, ensuredTool)
+	}
+
+	// Indirect Exec("tool") on ws2 MUST skip stale control super-exec and execute on a freshly attached "tool" slot.
+	execRes, err := mgr.ExecInWorkspaceForTenant(ctx, "tenant-a", ws2.ID, ws2.Generation, "tool", instance.ExecRequest{Command: "echo hi"})
+	if err != nil {
+		t.Fatalf("ExecInWorkspaceForTenant(tool) after tightening super-exec: %v", err)
+	}
+	if execRes.ProvidedBy != "tool" || !execRes.AutoAttached || execRes.SlotID == superSlotID2 {
+		t.Fatalf("expected exec to attach tool directly instead of stale super-exec (%s), got %+v", superSlotID2, execRes)
+	}
+	execStub.mu.Lock()
+	for _, call := range execStub.calls {
+		if len(call) >= len(superSlotID2) && call[:len(superSlotID2)] == superSlotID2 {
+			t.Fatalf("command unexpectedly executed on tightened super-exec slot %s: %q", superSlotID2, call)
+		}
+	}
+	execStub.mu.Unlock()
+
+	// Reverse matrix on ws3: control-only "tool" with view-only composite "view-comp":
+	// 1. Explicit view -> ErrInvalidWorkspace (tool does not support view).
+	if _, err := mgr.EnsureCapabilityForTenant(ctx, "tenant-a", ws3.ID, ws3.Generation, "tool", composable.AccessModeView); !errors.Is(err, composable.ErrInvalidWorkspace) {
+		t.Fatalf("expected ErrInvalidWorkspace for tool view mode, got %v", err)
+	}
+	// 2. Omitted mode -> reuses view-comp (compatibility path).
+	omittedRes, err := mgr.EnsureCapabilityForTenant(ctx, "tenant-a", ws3.ID, ws3.Generation, "tool", "")
+	if err != nil || !omittedRes.Reused || omittedRes.ProvidedBy != "view-comp" {
+		t.Fatalf("expected omitted mode ensure(tool) to reuse view-comp, got res=%+v err=%v", omittedRes, err)
+	}
+	// 3. Explicit control -> skips view-comp and cold-attaches tool directly.
+	ctrlRes, err := mgr.EnsureCapabilityForTenant(ctx, "tenant-a", ws3.ID, ws3.Generation, "tool", composable.AccessModeControl)
+	if err != nil || ctrlRes.Reused || ctrlRes.ProvidedBy != "tool" {
+		t.Fatalf("expected control ensure(tool) to skip view-comp and attach tool, got res=%+v err=%v", ctrlRes, err)
+	}
+}
+
+func TestIdleReaperExactBoundaryAndDisabledRemovedTTLFallback(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	var clockMu sync.Mutex
+	clock := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return now
+	}
+	advance := func(d time.Duration) {
+		clockMu.Lock()
+		now = now.Add(d)
+		clockMu.Unlock()
+	}
+
+	enabled := true
+	disabled := false
+	ttl120 := 120
+	ttl1200 := 1200
+
+	initialReg, err := composable.Compile(composable.CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"exact-tool": {
+				Enabled:              &enabled,
+				Adapter:              "exec",
+				Image:                "alpine:3.24",
+				Command:              []string{"/bin/sh", "-c", "sleep 3600"},
+				IdleDetachTTLSeconds: &ttl120,
+			},
+			"disabled-tool": {
+				Enabled:              &enabled,
+				Adapter:              "exec",
+				Image:                "alpine:3.24",
+				Command:              []string{"/bin/sh", "-c", "sleep 3600"},
+				IdleDetachTTLSeconds: &ttl1200,
+			},
+			"removed-tool": {
+				Enabled:              &enabled,
+				Adapter:              "exec",
+				Image:                "alpine:3.24",
+				Command:              []string{"/bin/sh", "-c", "sleep 3600"},
+				IdleDetachTTLSeconds: &ttl1200,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile initial: %v", err)
+	}
+
+	mgr, err := composable.NewManager(nil,
+		composable.WithRegistry(initialReg),
+		composable.WithRichAllocator(&noopSlotAllocator{}),
+		composable.WithClock(clock),
+	)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if _, err := mgr.CreateWorkspace(ctx, composable.WorkspaceSpec{
+		ID:           "ws-boundary",
+		TenantID:     "tenant-a",
+		Capabilities: []composable.Capability{composable.CapabilityCoding, "exact-tool", "disabled-tool", "removed-tool"},
+	}); err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+
+	protected := []composable.Capability{composable.CapabilityCoding}
+
+	// 1ns before exact 120s TTL: NOT reaped.
+	advance(120*time.Second - time.Nanosecond)
+	if reaped, err := mgr.ReapIdleSlots(ctx, 10*time.Minute, protected); err != nil || len(reaped) != 0 {
+		t.Fatalf("expected 0 reaped 1ns before exact TTL, got reaped=%+v err=%v", reaped, err)
+	}
+	// At exact idleFor == effectiveTTL (120s): reaped.
+	advance(time.Nanosecond)
+	reaped, err := mgr.ReapIdleSlots(ctx, 10*time.Minute, protected)
+	if err != nil || len(reaped) != 1 || reaped[0].Capability != "exact-tool" {
+		t.Fatalf("expected exact-tool reaped at exact 120s boundary, got reaped=%+v err=%v", reaped, err)
+	}
+
+	// Hot reload: disable disabled-tool (retaining its 1200s TTL definition) and
+	// remove removed-tool completely (falling back to global 10m TTL).
+	reloadedReg, err := composable.Compile(composable.CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"disabled-tool": {
+				Enabled:              &disabled,
+				Adapter:              "exec",
+				Image:                "alpine:3.24",
+				Command:              []string{"/bin/sh", "-c", "sleep 3600"},
+				IdleDetachTTLSeconds: &ttl1200,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile reloaded: %v", err)
+	}
+	if err := mgr.ReloadRegistry(reloadedReg); err != nil {
+		t.Fatalf("ReloadRegistry: %v", err)
+	}
+
+	// At t+10m (600s): removed-tool falls back to global 10m TTL and is reaped;
+	// disabled-tool still retains its 1200s definition TTL and stays alive.
+	advance(8 * time.Minute)
+	reaped, err = mgr.ReapIdleSlots(ctx, 10*time.Minute, protected)
+	if err != nil || len(reaped) != 1 || reaped[0].Capability != "removed-tool" {
+		t.Fatalf("expected only removed-tool reaped at 10m fallback, got reaped=%+v err=%v", reaped, err)
+	}
+
+	// At t+20m (1200s): disabled-tool reaches its 1200s TTL and is reaped.
+	advance(10 * time.Minute)
+	reaped, err = mgr.ReapIdleSlots(ctx, 10*time.Minute, protected)
+	if err != nil || len(reaped) != 1 || reaped[0].Capability != "disabled-tool" {
+		t.Fatalf("expected disabled-tool reaped at 20m, got reaped=%+v err=%v", reaped, err)
+	}
+}

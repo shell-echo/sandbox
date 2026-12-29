@@ -657,8 +657,14 @@ func (m *Manager) CaptureSlotFrameForTenant(
 	}()
 
 	// Pin the slot while capturing so idle reclamation cannot tear it down mid-flight.
-	unpin := m.pinSlot(slot.SlotID)
+	unpin, ok := m.tryPinSlot(slot.SlotID)
+	if !ok {
+		return CapturedSlotFrame{}, ErrSlotMissing
+	}
 	defer unpin()
+	if !m.isSlotReadyInStore(ws.TenantID, ws.ID, ws.Generation, Capability(slot.CapabilityID), slot.SlotID, slot.SlotGeneration) {
+		return CapturedSlotFrame{}, ErrSlotMissing
+	}
 
 	display := strings.TrimSpace(spec.Env["DISPLAY"])
 	driverRes, err := m.frameCapturer.CaptureSlotFrame(captureCtx, slot.SlotID, slot.EffectiveResourceKind(), DriverFrameCaptureRequest{

@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/shell-echo/sandbox/blocks"
 	"github.com/shell-echo/sandbox/capabilities"
@@ -1697,8 +1699,36 @@ func (h composableHandler) deleteWorkspaceCodeContext(c *gonic.Context) {
 	c.Resp(map[string]any{"context_id": ctxID, "deleted": true})
 }
 
+const maxStrictComposableJSONFields = 64
+
+// canonicalFoldKey maps s to its canonical unicode.SimpleFold representative so
+// canonicalFoldKey(a) == canonicalFoldKey(b) iff strings.EqualFold(a, b),
+// enabling O(1) map duplicate detection that matches Go's encoding/json matcher.
+func canonicalFoldKey(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r < utf8.RuneSelf {
+			if 'a' <= r && r <= 'z' {
+				r -= 'a' - 'A'
+			}
+			b.WriteByte(byte(r))
+			continue
+		}
+		minR := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			if f < minR {
+				minR = f
+			}
+		}
+		b.WriteRune(minR)
+	}
+	return b.String()
+}
+
 // decodeStrictComposableJSON decodes a single JSON object rejecting unknown
-// fields, duplicate top-level keys, and explicit null expected_generation.
+// fields, duplicate top-level keys, excessive top-level keys, and explicit
+// null/blank access_mode or null expected_generation.
 func decodeStrictComposableJSON(c *gonic.Context, dst any, optional bool) error {
 	if c.Request.Body == nil {
 		if optional {
@@ -1729,6 +1759,9 @@ func decodeStrictComposableJSON(c *gonic.Context, dst any, optional bool) error 
 	}
 	seen := make(map[string]struct{}, 8)
 	for dec.More() {
+		if len(seen) >= maxStrictComposableJSONFields {
+			return fmt.Errorf("too many JSON fields (max %d)", maxStrictComposableJSONFields)
+		}
 		keyTok, err := dec.Token()
 		if err != nil {
 			return err
@@ -1737,17 +1770,32 @@ func decodeStrictComposableJSON(c *gonic.Context, dst any, optional bool) error 
 		if !ok {
 			return errors.New("expected JSON object key")
 		}
-		normKey := strings.ToLower(key)
-		if _, dup := seen[normKey]; dup {
+		// Use O(1) canonical unicode.SimpleFold key matching so duplicate
+		// aliases and strict field checks stay O(n) and match encoding/json.
+		foldKey := canonicalFoldKey(key)
+		if _, dup := seen[foldKey]; dup {
 			return fmt.Errorf("duplicate JSON field %q", key)
 		}
-		seen[normKey] = struct{}{}
+		seen[foldKey] = struct{}{}
 		var val json.RawMessage
 		if err := dec.Decode(&val); err != nil {
 			return err
 		}
-		if (normKey == "expected_generation" || normKey == "expected_workspace_generation" || normKey == "expected_slot_generation") && bytes.Equal(bytes.TrimSpace(val), []byte("null")) {
+		if (foldKey == "EXPECTED_GENERATION" || foldKey == "EXPECTED_WORKSPACE_GENERATION" || foldKey == "EXPECTED_SLOT_GENERATION") && bytes.Equal(bytes.TrimSpace(val), []byte("null")) {
 			return fmt.Errorf("%s must be a positive integer, not null", key)
+		}
+		if foldKey == "ACCESS_MODE" {
+			trimmedVal := bytes.TrimSpace(val)
+			if len(trimmedVal) == 0 || bytes.Equal(trimmedVal, []byte("null")) {
+				return errors.New(`access_mode must be "view" or "control", not null`)
+			}
+			var modeVal string
+			if err := json.Unmarshal(trimmedVal, &modeVal); err != nil {
+				return errors.New("access_mode must be a string")
+			}
+			if strings.TrimSpace(modeVal) == "" {
+				return errors.New(`access_mode must be "view" or "control"`)
+			}
 		}
 	}
 	endTok, err := dec.Token()

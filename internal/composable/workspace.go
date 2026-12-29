@@ -377,12 +377,18 @@ type Manager struct {
 	activeAlloc          map[wsAllocKey]map[*inflightAllocHandle]struct{}
 	slotActivity         map[string]time.Time
 	slotPins             map[string]int
+	reapingSlots         map[string]struct{}
+	reloadNotify         map[chan struct{}]struct{}
 	codeBindings         map[string]slotCodeBinding
 	lifecycleOwners      map[string]string
 	lifecycleShared      map[string]int
 	pendingQuotaReleases map[string]struct{}
 	sessionLocksMu       sync.Mutex
 	sessionLocks         map[string]*wsSessionLock
+
+	// Optional test-only synchronization hooks for deterministic concurrency tests.
+	testHookBeforeIdleDecision func(capID Capability)
+	testHookBeforeEnsureReuse  func(capID Capability)
 }
 
 // ManagerOption customizes Manager construction.
@@ -674,7 +680,17 @@ func (m *Manager) ReloadRegistry(next *Registry) error {
 			return err
 		}
 	}
+	// Linearize Registry publication with idle-reaper TTL/admission checks under
+	// leaf lock m.mu and wake any adaptive idle reapers to recompute sweep intervals.
+	m.mu.Lock()
 	m.registry.Store(next)
+	for ch := range m.reloadNotify {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+	m.mu.Unlock()
 
 	// Revoke active Gateway streams/sessions for any live slot whose capability
 	// was disabled or whose compiled SpecDigest/Adapter/ViewPolicy changed on

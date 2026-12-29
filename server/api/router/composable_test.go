@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -305,6 +306,7 @@ func TestComposableRouterAccessModeGrantsAndViewOnlyScope(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	reg, err := composable.Compile(composable.CompileInput{
 		Overrides: map[string]config.CapabilityConfig{
+			composable.PresetBrowser: {Enabled: boolP(true)},
 			composable.PresetVSCode:  {Enabled: boolP(true)},
 			composable.PresetJupyter: {Enabled: boolP(true)},
 		},
@@ -465,5 +467,95 @@ func TestComposableRouterAccessModeGrantsAndViewOnlyScope(t *testing.T) {
 	}
 	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/slots/jupyter/grants", adminTok, `{"auto_attach":null}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("grant null auto_attach = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+
+	// Ensure strict access_mode decoding: empty body and {} remain valid omitted-mode requests,
+	// whereas explicit empty, whitespace, or null access_mode MUST fail with 400.
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/capabilities/coding/ensure", adminTok, ``); w.Code != http.StatusOK {
+		t.Fatalf("ensure empty body = %d, want 200 body=%s", w.Code, w.Body.String())
+	}
+	for name, body := range map[string]string{
+		"empty":                  `{"access_mode":""}`,
+		"whitespace":             `{"access_mode":"   "}`,
+		"null":                   `{"access_mode":null}`,
+		"unicode_fold_empty":     "{\"acce\u017fs_mode\":\"\"}",
+		"unicode_fold_null":      "{\"acce\u017fs_mode\":null}",
+		"unicode_fold_duplicate": "{\"access_mode\":\"view\",\"acce\u017fs_mode\":\"control\"}",
+	} {
+		if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/capabilities/coding/ensure", adminTok, body); w.Code != http.StatusBadRequest {
+			t.Fatalf("ensure %s access_mode = %d, want 400 body=%s", name, w.Code, w.Body.String())
+		}
+	}
+	// Unsupported explicit mode on target returns 400 (browser is view-only).
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/capabilities/browser/ensure", adminTok, `{"access_mode":"control"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("ensure unsupported control on view-only browser = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+	// Supported explicit mode conflicting with an already-attached direct slot returns 409
+	// (jupyter is currently attached in view mode and supports control).
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/capabilities/jupyter/ensure", adminTok, `{"access_mode":"control"}`); w.Code != http.StatusConflict {
+		t.Fatalf("ensure conflicting control on view jupyter = %d, want 409 body=%s", w.Code, w.Body.String())
+	}
+	// Excessive top-level JSON fields fail fast with 400.
+	var manyFields strings.Builder
+	manyFields.WriteByte('{')
+	for i := 0; i < maxStrictComposableJSONFields+1; i++ {
+		if i > 0 {
+			manyFields.WriteByte(',')
+		}
+		fmt.Fprintf(&manyFields, `"f%d":1`, i)
+	}
+	manyFields.WriteByte('}')
+	if w := doReq(http.MethodPost, "/composable/workspaces/ws-perm/capabilities/coding/ensure", adminTok, manyFields.String()); w.Code != http.StatusBadRequest {
+		t.Fatalf("ensure excessive JSON fields = %d, want 400 body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestDecodeStrictComposableJSONFieldCapAndCanonicalFoldKey(t *testing.T) {
+	// Verify canonicalFoldKey equivalence on ASCII and Unicode SimpleFold orbits (S/s/ſ, K/k/K).
+	pairs := [][2]string{
+		{"access_mode", "ACCESS_MODE"},
+		{"access_mode", "acce\u017fs_mode"},
+		{"k_key", "\u212a_KEY"},
+		{"expected_generation", "Expected_Generation"},
+	}
+	for _, p := range pairs {
+		if canonicalFoldKey(p[0]) != canonicalFoldKey(p[1]) {
+			t.Fatalf("canonicalFoldKey(%q)=%q != canonicalFoldKey(%q)=%q", p[0], canonicalFoldKey(p[0]), p[1], canonicalFoldKey(p[1]))
+		}
+		if !strings.EqualFold(p[0], p[1]) {
+			t.Fatalf("expected strings.EqualFold(%q, %q) == true", p[0], p[1])
+		}
+	}
+
+	buildBody := func(n int) string {
+		var b strings.Builder
+		b.WriteByte('{')
+		for i := 0; i < n; i++ {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, `"f%d":1`, i)
+		}
+		b.WriteByte('}')
+		return b.String()
+	}
+
+	// Exactly 64 fields passes first-pass field cap (reaches second-pass unknown-field check).
+	w64 := httptest.NewRecorder()
+	gc64, _ := gin.CreateTestContext(w64)
+	gc64.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(buildBody(maxStrictComposableJSONFields)))
+	var dto ensureCapabilityRequestDTO
+	err64 := decodeStrictComposableJSON(&gonic.Context{Context: gc64}, &dto, false)
+	if err64 == nil || strings.Contains(err64.Error(), "too many JSON fields") {
+		t.Fatalf("64 fields should pass field cap and fail on unknown field, got %v", err64)
+	}
+
+	// 65 fields fails fast in first pass with explicit field-cap error.
+	w65 := httptest.NewRecorder()
+	gc65, _ := gin.CreateTestContext(w65)
+	gc65.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(buildBody(maxStrictComposableJSONFields+1)))
+	err65 := decodeStrictComposableJSON(&gonic.Context{Context: gc65}, &dto, false)
+	if err65 == nil || !strings.Contains(err65.Error(), "too many JSON fields") {
+		t.Fatalf("65 fields must fail with field-cap error, got %v", err65)
 	}
 }

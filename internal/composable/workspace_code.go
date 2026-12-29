@@ -69,6 +69,7 @@ type slotCodeBinding struct {
 	capability  Capability
 	providedBy  Capability
 	slotID      string
+	slotGen     uint64
 	kind        string
 }
 
@@ -245,8 +246,8 @@ func (m *Manager) CreateWorkspaceCodeContextForTenant(
 	if err != nil {
 		return WorkspaceCodeContextInfo{}, err
 	}
-	if !isExecCapableSpec(targetSpec) {
-		return WorkspaceCodeContextInfo{}, fmt.Errorf("%w: capability %q (adapter %s) does not support code interpreter contexts", ErrInvalidWorkspace, targetSpec.ID, targetSpec.Adapter)
+	if err := validateExecControlSpec(targetSpec, "code interpreter contexts"); err != nil {
+		return WorkspaceCodeContextInfo{}, err
 	}
 
 	ensured, err := m.EnsureCapabilityForTenant(ctx, tenantID, workspaceID, expectedWSGen, targetCap, AccessModeControl)
@@ -258,12 +259,18 @@ func (m *Manager) CreateWorkspaceCodeContextForTenant(
 	if err != nil {
 		return WorkspaceCodeContextInfo{}, err
 	}
-	if !isExecCapableSpec(providerSpec) {
-		return WorkspaceCodeContextInfo{}, fmt.Errorf("%w: capability %q (adapter %s) does not support code interpreter contexts", ErrInvalidWorkspace, ensured.ProvidedBy, providerSpec.Adapter)
+	if err := validateExecControlSpec(providerSpec, "code interpreter contexts"); err != nil {
+		return WorkspaceCodeContextInfo{}, err
 	}
 
-	unpin := m.pinSlot(ensured.Slot.SlotID)
+	unpin, ok := m.tryPinSlot(ensured.Slot.SlotID)
+	if !ok {
+		return WorkspaceCodeContextInfo{}, ErrSlotMissing
+	}
 	defer unpin()
+	if !m.isSlotReadyInStore(ensured.TenantID, ensured.WorkspaceID, ensured.WorkspaceGeneration, ensured.ProvidedBy, ensured.Slot.SlotID, ensured.Slot.SlotGeneration) {
+		return WorkspaceCodeContextInfo{}, ErrSlotMissing
+	}
 	m.TouchSlotActivity(ensured.TenantID, ensured.WorkspaceID, ensured.ProvidedBy)
 
 	m.slotInteractive.registerKind(ensured.Slot.SlotID, ensured.Slot.ResourceKind)
@@ -299,6 +306,7 @@ func (m *Manager) CreateWorkspaceCodeContextForTenant(
 		capability:  targetCap,
 		providedBy:  ensured.ProvidedBy,
 		slotID:      ensured.Slot.SlotID,
+		slotGen:     ensured.Slot.SlotGeneration,
 		kind:        ensured.Slot.ResourceKind,
 	}
 	m.mu.Unlock()
@@ -416,8 +424,14 @@ func (m *Manager) ExecuteWorkspaceCodeForTenant(
 	if err != nil {
 		return WorkspaceCodeExecutionResult{}, err
 	}
-	unpin := m.pinSlot(b.slotID)
+	unpin, ok := m.tryPinSlot(b.slotID)
+	if !ok {
+		return WorkspaceCodeExecutionResult{}, ErrSlotMissing
+	}
 	defer unpin()
+	if !m.isSlotReadyInStore(ws.TenantID, ws.ID, ws.Generation, b.providedBy, b.slotID, b.slotGen) {
+		return WorkspaceCodeExecutionResult{}, ErrSlotMissing
+	}
 	m.TouchSlotActivity(ws.TenantID, ws.ID, b.providedBy)
 
 	res, err := pool.Execute(ctx, b.slotID, contextID, req)
@@ -463,8 +477,14 @@ func (m *Manager) ResetWorkspaceCodeContextForTenant(
 	if err != nil {
 		return WorkspaceCodeContextInfo{}, err
 	}
-	unpin := m.pinSlot(b.slotID)
+	unpin, ok := m.tryPinSlot(b.slotID)
+	if !ok {
+		return WorkspaceCodeContextInfo{}, ErrSlotMissing
+	}
 	defer unpin()
+	if !m.isSlotReadyInStore(ws.TenantID, ws.ID, ws.Generation, b.providedBy, b.slotID, b.slotGen) {
+		return WorkspaceCodeContextInfo{}, ErrSlotMissing
+	}
 	m.TouchSlotActivity(ws.TenantID, ws.ID, b.providedBy)
 
 	info, err := pool.Reset(ctx, b.slotID, contextID)

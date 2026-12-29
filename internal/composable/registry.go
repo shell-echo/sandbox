@@ -560,7 +560,7 @@ func CompileManifestForValidation(m capabilities.Manifest, policy RuntimePolicy)
 	overrides := make(map[string]config.CapabilityConfig, len(presets)+1)
 	// Disable unrelated built-in presets so options like RequirePinnedImages
 	// evaluate strictly against the manifest under validation (not unpinned
-	// built-in defaults such as alpine:3.23).
+	// built-in defaults such as alpine:3.24).
 	for id := range presets {
 		overrides[id] = config.CapabilityConfig{Enabled: &disabled}
 	}
@@ -1411,6 +1411,19 @@ func (r *Registry) Get(id string) (CapabilitySpec, bool) {
 		return CapabilitySpec{}, false
 	}
 	return spec.Clone(), true
+}
+
+// IdleDetachTTL returns the configured per-capability idle detach TTL for id
+// without cloning the full CapabilitySpec.
+func (r *Registry) IdleDetachTTL(id string) (time.Duration, bool) {
+	if r == nil {
+		return 0, false
+	}
+	spec, ok := r.specs[id]
+	if !ok {
+		return 0, false
+	}
+	return spec.IdleDetachTTL, true
 }
 
 // GetEnabled returns a defensive copy of id only if it exists AND is enabled.

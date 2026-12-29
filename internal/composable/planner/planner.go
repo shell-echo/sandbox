@@ -55,7 +55,7 @@ type PreparedSlotCandidate struct {
 // path without performing I/O.
 type ActivationInput struct {
 	RequestedCapability string
-	RequestedAccessMode string // empty means inherit capability default
+	RequestedAccessMode string // empty skips access-mode matching on direct/composite reuse and inherits target default on cold attach
 	TargetSpecDigest    string
 	ReadySlots          []ReadySlotCandidate
 	PreparedSlots       []PreparedSlotCandidate

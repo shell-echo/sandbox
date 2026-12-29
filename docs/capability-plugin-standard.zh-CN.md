@@ -326,7 +326,7 @@ spec:
 
 > **关键安全警示**：
 > 1. 若不可信第三方 MCP 插件声明 `adapter: exec` 且以 `control` 运行，会被分类为 **`dev_rw`**（而非 `isolated`）；须显式设置 `workspace.mount_mode: ro`（或 `none`）与 `access.supported_modes: [view]`，或隔离在独立 Workspace 与出口策略中。
-> 2. **复合复用权限边界**：显式传入 `access_mode` 时（含 `POST .../exec` 与 `/code/contexts` 默认请求的 `control`），`EnsureCapabilityForTenant` 会在检查直接与复合槽位**之前**先校验 `targetSpec.SupportsAccessMode(requestedMode)`，因此仅支持 `view` 的能力无法借 `control` 复合槽位绕过模式限制；但在 `POST .../capabilities/:cap/ensure` **省略 `access_mode`** 时，仍会复用已 Ready 且在 `provides` 中声明目标的复合槽位（例如 `full` 满足 `browser`）。安全敏感能力仍应严格审查 `provides` 声明。
+> 2. **复合复用权限边界**：在 `POST .../capabilities/:cap/ensure` 省略 `access_mode` 字段时跳过请求模式匹配；显式指定时（含 `POST .../exec` 与 `/code/contexts` 默认请求的 `control`），`EnsureCapabilityForTenant` 会在检查直接与复合槽位**之前**先校验 `targetSpec.SupportsAccessMode(requestedMode)`，且复合提供者的实际槽位模式须与请求一致（HTTP 显式传入 `""`/`"   "`/`null` 均返回 `400`）。两种情况下，直接与复合提供者的当前 Registry 定义均须仍允许其持久化槽位的有效模式（因此热重载将复合提供者或直接能力收紧为仅 `view` 后，旧 `control` 槽位会被排除复用，不再接受新的 `/ensure`、`/exec` 或 `/code/contexts` 路由）。安全敏感能力仍应严格审查 `provides` 声明。
 
 ### 5.3 受控出网策略（`network_policy_ref`）
 
@@ -393,12 +393,12 @@ image = "registry.example.com/sandbox/office@sha256:<64位摘要>"
 | 操作 | Registry 状态 | 已运行槽位容器 | Web Gateway / 帧缓存 | 既有 Python `code/contexts` |
 | :--- | :--- | :--- | :--- | :--- |
 | 仅改 `version`/`category`/`tags` | 更新（`SpecDigest` 不变） | 保留运行 | 保留 | 保留 |
-| 修改 `image`/`env`/`command`/`tmpfs`/`resources`/`view_policy` | 更新（`SpecDigest` 变化），新挂载生效 | **不自动替换旧容器** | 立即吊销流并清帧缓存 | **不自动销毁**（现有上下文绑定仍指向旧容器） |
-| 禁用能力 | 禁止新发现与新挂载/新路由 | **不自动销毁旧容器** | 立即吊销流并清帧缓存 | **不自动销毁** |
+| 修改 `image`/`env`/`command`/`tmpfs`/`resources`/`view_policy` | 更新（`SpecDigest` 变化），新挂载生效 | **不自动替换旧容器** | 立即吊销流并清帧缓存 | **不自动销毁**（现有上下文绑定仍指向旧容器，且既有 `ctx_id` 后续 `/execute` 仅校验槽位绑定而不复核收紧后的 Registry 权限） |
+| 禁用能力 | 禁止新发现与新挂载/新路由 | **不自动销毁旧容器** | 立即吊销流并清帧缓存 | **不自动销毁**（需显式删除上下文或卸载实际提供者槽位以彻底阻断旧 `ctx_id` 执行） |
 | 显式 `DELETE .../slots/:capability_id` | 保留定义 | 停止并销毁容器（失败标 `outcome_unknown`） | 立即吊销 | 立即终止内核并删除绑定 |
 
 - **生命周期字段运行时现状**：
-  - `idle_detach_ttl_seconds`：当全局回收器开启（`composable.slot_idle_ttl_seconds > 0`）时，**单能力 `idle_detach_ttl_seconds > 0` 会覆写全局阈值**（可短于或长于全局 TTL，热重载生效；受 `slot_idle_protected_capabilities` 保护的槽位仍豁免；启动期扫描周期按 `min(全局 TTL, 启用能力最小单能力 TTL)` 计算为 `max(5s, min(minTTL/4, 60s))`）。当全局 `slot_idle_ttl_seconds == 0` 时回收器完全关闭。
+  - `idle_detach_ttl_seconds`：Local Composable 在全局回收器开启（`composable.slot_idle_ttl_seconds > 0`）时自动启动自适应空闲回收器，**单能力 `idle_detach_ttl_seconds > 0` 会覆写全局阈值**（可短于或长于全局 TTL；被禁用但仍保留定义的存量槽位沿用其定义 TTL，从 Registry 移除后回退全局 TTL；受 `slot_idle_protected_capabilities` 保护的槽位豁免回收且不拉高扫描频率）。Registry 成功热重载后，单能力阈值与运行中扫描周期（按未受保护启用能力的最小有效 TTL 计算 `max(5s, min(minTTL/4, 60s))`）均即时更新；但修改全局 `slot_idle_ttl_seconds` 或 `slot_idle_protected_capabilities` 须重启生效。全局 `slot_idle_ttl_seconds == 0` 时回收器完全关闭；HA 构造器 `NewProductionHAComposableRuntime` 不自动启动空闲回收器（由宿主自行调度）。
   - `max_lifetime_seconds`：当前被解析、纳入 `SpecDigest` 并受 `<= 24h` 校验，但 Composable 控制器尚未实现自动强制寿命回收调度。
   - **资源占用准确表述**：未挂载且未配置 WarmPool 时无对应运行容器占用；挂载后由显式卸载或空闲回收释放。
 
@@ -463,7 +463,7 @@ Registry 当前不原生提供同名能力多版本并存或按比例分流，�
 | :--- | :--- |
 | `GET /composable/capabilities` | `data` 仅包含已启用能力对象（含 `id`/`version`/`category`/`tags`/`source`/`adapter`/`workspace_mount_mode`/`supported_access_modes`/`default_access_mode`/`web_accessible`/`composite_provides`/`observation_features`）。**无 `"enabled"` 字段**，出现即启用。 |
 | `GET /composable/workspaces/:id` | 返回 `data.slots` 数组（含 `capability`/`slot_id`/`slot_generation`/`access_mode`/`state`/`web_accessible`/`created_at`）。**无 `data.capabilities` 字段**，判断就绪看 `slot.state == "ready"`。 |
-| `POST /composable/workspaces/:id/capabilities/:capability_id/ensure` | 幂等复用或冷挂载，返回 `provided_by`、`reused`、`slot`。目标已以冲突 `access_mode` 挂载或存在多复合提供者歧义时返回 `409`。 |
+| `POST /composable/workspaces/:id/capabilities/:capability_id/ensure` | 幂等复用或冷挂载，返回 `provided_by`、`reused`、`slot`。显式传入空字符串/纯空白/`null`/非法模式或目标不支持的模式时返回 `400`；目标支持该模式但与已挂载直接槽位模式冲突、已挂载槽位因热重载模式不再受支持、或存在多个匹配复合提供者歧义时返回 `409`；活动模式不匹配的复合槽位会被跳过。 |
 | `DELETE /composable/workspaces/:id/slots/:capability_id` | **注意路径末段是能力 ID（如 `office`），不是容器 `slot_id`！** 立即吊销连接与 Python 内核并销毁容器。 |
 | `POST /composable/workspaces/:id/exec` | 请求 `AccessModeControl`（执行资格为 `adapter: exec` 或 `provides` 含 `coding`；仅支持 `view` 的插件会在进入直接挂载或复合复用前被直接拒绝）。未命中已有直接或复合 Ready 槽位时自动冷挂载（仅实际冷挂载时返回 `auto_attached: true`，直接或复合复用时为 `false`），不影响 `coding`。上限：命令 `32 KiB`，`stdout`/`stderr` 各 **`256 KiB`（超长静默截断，响应无 `truncated` 字段）**，env 最多 `64` 项 / 键 `128B` / 值 `8 KiB` / 总 `32 KiB`，超时默认 `30s` / 最大 `300s`。**输出位于 `data.result.{stdout,stderr,exit_code}`**，HTTP 200 不等于 `exit_code == 0`；大产物应写入 `/mnt/user-data`。 |
 | `POST /composable/workspaces/:id/code/contexts` & `/execute` | 仅支持 `language: "python"`，要求最终执行槽位具备执行资格且为 `control`，需镜像含 `/bin/sh` + 标准库 `python3` + 可写 `/tmp`（**无需 Jupyter/IPython/ipykernel**）。上限：代码/输出 `256 KiB`，单 display `512 KiB` / 总 `2 MiB` / 8 项，帧 `8 MiB`，超时默认 `30s` / 最大 `300s`，**单槽 8 个 / 单 KernelPool 64 个**，内核启动超时 `10s`，池内空闲 TTL `15m`（访问时裁剪）。列表项含 `capability` 与 `provided_by`。**响应平铺在 `data` 下**：`data.{result,stdout,stderr,error,truncated,timed_out,kernel_restarted,display_data}`（其中 `result`/`truncated`/`timed_out`/`kernel_restarted`/`error`/`display_data` 均为 `omitempty`，为零值/空值时省略——成功执行时若输出富媒体仍会返回非空 `display_data`，无表达式返回值时会省略 `result`；SDK 须将缺失布尔值视为 `false`、缺失 `error` 视为无异常；Python 业务异常仍返 HTTP `200` 且填充 `data.error`；硬超时 +`2s` 宽限可返回 `timed_out: true, kernel_restarted: true`）。 |
@@ -606,7 +606,7 @@ docker run --rm \
 - `provides` 声明“当前已挂载的复合槽位可直接满足目标能力请求”（如 `full` 提供 `coding`/`browser`/`desktop`），**不会**安装依赖、不会自动拉起多容器，也不会打通跨槽位网络。
 - 目标 ID 必须存在；启用态复合能力不可指向已禁用目标（例如启用 `full` 时须同时启用其声明的目标）。
 - 激活匹配顺序：直接 Ready 槽位优先 → 复合槽位（仅单层匹配，不递归传递，且须 `access_mode` 兼容）；若存在多个匹配复合槽位则 fail-closed 返回 `409`。
-- `exec` 与 `code/contexts` 会同时校验“请求目标”与“最终提供者”均具备执行资格（`adapter: exec` 或 `provides` 含 `coding`），且显式请求的 `access_mode`（含 `control`）会在复合复用前先校验目标 `SupportsAccessMode`；但省略 `access_mode` 的 `ensure` 仍可复用 Ready 复合槽位（见 §5.2）。
+- `exec` 与 `code/contexts` 会同时校验“请求目标”与“最终提供者”均具备执行资格（`adapter: exec` 或 `provides` 含 `coding`）且当前 Registry 定义均允许 `control` 模式，并在进入直接/复合复用前先校验目标 `SupportsAccessMode`（热重载收紧后的复合提供者旧 `control` 槽位会被排除复用）；但省略 `access_mode` 的 `ensure` 仍可复用当前定义兼容的 Ready 复合槽位（见 §5.2）。
 
 ### 9.2 Web 传输模式精确对比
 
@@ -637,7 +637,7 @@ slot_shim_binary = "/usr/local/bin/sandbox-slot-shim"
 | **分级激活规划器**（`internal/composable/planner`） | **内部 Go API** | 纯规划器支持 6 级模型（`Reuse → CompositeReuse → Bundle → Process → Prepared → Cold`）；但 `Manager.EnsureCapabilityForTenant` 当前仅消费直接复用、复合复用与按需冷挂；`k8sruntime` 另行实现共置进程/外部只读 BFF/Peer Pod 及独立 `Prepared`/`Extension` 入口。 |
 | **三层存储规划器**（`internal/composable/storage_tiers.go`） | **内部 Go API** | `PlanStorageTiers` 已实现 Tier 1（`/opt/sandbox-toolchains/<id>` RO）/ Tier 2（`/extensions` RO）/ Tier 3（`/var/cache/sandbox` RW `noexec` + 缓存环境变量）规划，但 **Local `sandbox serve` 与 HA 装配目前尚未自动接线，无对应 TOML/HTTP 入口**，外部插件仍须自行声明 `tmpfs` 与 `env`。 |
 | **跨槽位 L7 预览**（`PreviewGrant` + `PreviewBroker`） | **内部 Go API** | 使用 `p<port>-<lease8>.preview.sandbox.internal`、强制保留端口黑名单（`<1024`、`>65535`、`5900-5999`、`8443-8444`、`9222-9223`、`18080`）、仅 `control` 签发与双端吊销；**Local `sandbox serve` 未装配也无公开 HTTP 路由**，须由宿主 Go 集成方注入 `WithPreviewBroker`、拨号器与域名路由。 |
-| **HA / Kubernetes 装配**（`cmd/composable_ha.go` + `k8sruntime` + `pgstore` + `valkeynotify`） | **内部 Go API** | 需调用方显式传入 `Registry`、`pgstore.Store`、`k8sruntime.Runtime`。**Local Docker 到 K8s 迁移注意**：K8s `RuntimePod` 的 `worker` 使用 `/workspace` 并由 `sandbox-pod-runtime` 启动，**不直接透传 Local Manifest 的全部 `command`/`tmpfs`/`working_directory`**，不可假定同一镜像零改动无缝迁移。 |
+| **HA / Kubernetes 装配**（`cmd/composable_ha.go` + `k8sruntime` + `pgstore` + `valkeynotify`） | **内部 Go API** | 需调用方显式传入 `Registry`、`pgstore.Store`、`k8sruntime.Runtime`，且**不自动启动空闲回收器**（需宿主自行调度与协调跨副本活动保护）。**Local Docker 到 K8s 迁移注意**：K8s `RuntimePod` 的 `worker` 使用 `/workspace` 并由 `sandbox-pod-runtime` 启动，**不直接透传 Local Manifest 的全部 `command`/`tmpfs`/`working_directory`**，不可假定同一镜像零改动无缝迁移。 |
 
 ---
 

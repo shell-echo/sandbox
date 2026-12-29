@@ -509,8 +509,14 @@ func TestConfiguredIdleReaperIntervalConsidersEnabledPerCapabilityTTL(t *testing
 	ttl40 := 40
 	ttl1200 := 1200
 
+	protected := []composable.Capability{composable.CapabilityCoding}
+
 	reg, err := composable.Compile(composable.CompileInput{
 		Overrides: map[string]config.CapabilityConfig{
+			"coding": {
+				Enabled:              &enabled,
+				IdleDetachTTLSeconds: &ttl10, // protected capability must not shrink sweep interval
+			},
 			"fast-disabled": {
 				Enabled:              &disabled,
 				Adapter:              "exec",
@@ -530,24 +536,13 @@ func TestConfiguredIdleReaperIntervalConsidersEnabledPerCapabilityTTL(t *testing
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}
-	alloc, err := composable.NewDualSlotAllocator(composable.DualSlotAllocatorConfig{
-		Registry:     reg,
-		DirectDriver: newMemoryDirectSlotDriver(),
-	})
-	if err != nil {
-		t.Fatalf("NewDualSlotAllocator: %v", err)
-	}
-	mgr, err := composable.NewManager(nil, composable.WithRegistry(reg), composable.WithRichAllocator(alloc))
-	if err != nil {
-		t.Fatalf("NewManager: %v", err)
+
+	// Protected and disabled fast capabilities must be ignored; global 10m caps at 60s.
+	if got := configuredIdleReaperInterval(reg, 10*time.Minute, protected); got != 60*time.Second {
+		t.Fatalf("expected 60s interval ignoring protected/disabled fast caps, got %v", got)
 	}
 
-	// Disabled capability with 10s TTL must be ignored; global 10m caps at 60s.
-	if got := configuredIdleReaperInterval(mgr, 10*time.Minute); got != 60*time.Second {
-		t.Fatalf("expected 60s interval ignoring disabled fast cap, got %v", got)
-	}
-
-	// Enabling a capability with 40s TTL shrinks minTTL -> 40s/4 = 10s.
+	// Enabling an unprotected capability with 40s TTL shrinks minTTL -> 40s/4 = 10s.
 	regWithFast, err := composable.Compile(composable.CompileInput{
 		Overrides: map[string]config.CapabilityConfig{
 			"fast-enabled": {
@@ -562,10 +557,7 @@ func TestConfiguredIdleReaperIntervalConsidersEnabledPerCapabilityTTL(t *testing
 	if err != nil {
 		t.Fatalf("Compile regWithFast: %v", err)
 	}
-	if err := mgr.ReloadRegistry(regWithFast); err != nil {
-		t.Fatalf("ReloadRegistry: %v", err)
-	}
-	if got := configuredIdleReaperInterval(mgr, 10*time.Minute); got != 10*time.Second {
+	if got := configuredIdleReaperInterval(regWithFast, 10*time.Minute, protected); got != 10*time.Second {
 		t.Fatalf("expected 10s interval for 40s per-capability TTL, got %v", got)
 	}
 
@@ -584,10 +576,7 @@ func TestConfiguredIdleReaperIntervalConsidersEnabledPerCapabilityTTL(t *testing
 	if err != nil {
 		t.Fatalf("Compile regVeryFast: %v", err)
 	}
-	if err := mgr.ReloadRegistry(regVeryFast); err != nil {
-		t.Fatalf("ReloadRegistry very fast: %v", err)
-	}
-	if got := configuredIdleReaperInterval(mgr, 10*time.Minute); got != 5*time.Second {
+	if got := configuredIdleReaperInterval(regVeryFast, 10*time.Minute, protected); got != 5*time.Second {
 		t.Fatalf("expected 5s floor interval, got %v", got)
 	}
 }

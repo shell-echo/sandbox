@@ -1921,17 +1921,22 @@ func (v *managerRecordingVerifier) TouchSlotActivity(tenantID, workspaceID strin
 	}
 }
 
-func configuredIdleReaperInterval(mgr *composable.Manager, idleTTL time.Duration) time.Duration {
+func configuredIdleReaperInterval(reg *composable.Registry, idleTTL time.Duration, protected []composable.Capability) time.Duration {
 	if idleTTL <= 0 {
 		return 0
 	}
+	protectedSet := make(map[string]struct{}, len(protected))
+	for _, capID := range protected {
+		protectedSet[string(capID)] = struct{}{}
+	}
 	minTTL := idleTTL
-	if mgr != nil {
-		if reg := mgr.Registry(); reg != nil {
-			for _, spec := range reg.ListEnabled() {
-				if spec.IdleDetachTTL > 0 && spec.IdleDetachTTL < minTTL {
-					minTTL = spec.IdleDetachTTL
-				}
+	if reg != nil {
+		for _, spec := range reg.ListEnabled() {
+			if _, isProtected := protectedSet[spec.ID]; isProtected {
+				continue
+			}
+			if spec.IdleDetachTTL > 0 && spec.IdleDetachTTL < minTTL {
+				minTTL = spec.IdleDetachTTL
 			}
 		}
 	}
@@ -1943,13 +1948,14 @@ func startConfiguredIdleReaper(mgr *composable.Manager, compCfg *config.Composab
 		return func() {}
 	}
 	idleTTL := time.Duration(compCfg.SlotIdleTTLSeconds) * time.Second
-	interval := configuredIdleReaperInterval(mgr, idleTTL)
 	rawProtected := compCfg.EffectiveSlotIdleProtectedCapabilities()
 	protected := make([]composable.Capability, 0, len(rawProtected))
 	for _, c := range rawProtected {
 		protected = append(protected, composable.Capability(c))
 	}
-	return mgr.StartIdleReaper(context.Background(), interval, idleTTL, protected)
+	return mgr.StartAdaptiveIdleReaper(context.Background(), idleTTL, protected, func(reg *composable.Registry, defaultTTL time.Duration) time.Duration {
+		return configuredIdleReaperInterval(reg, defaultTTL, protected)
+	})
 }
 
 var (
