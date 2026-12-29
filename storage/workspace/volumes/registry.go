@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -98,10 +97,11 @@ type ReconcileReport struct {
 
 // Registry manages tenant-scoped persistent Volumes and their active mounts.
 type Registry struct {
-	mu      sync.Mutex
-	volumes map[string]Volume
-	mounts  map[string]MountBinding // key: volumeID + "\x00" + nodeID + "\x00" + sandboxID
-	now     func() time.Time
+	mu        sync.Mutex
+	volumes   map[string]Volume
+	mounts    map[string]MountBinding // key: volumeID + "\x00" + nodeID + "\x00" + sandboxID
+	now       func() time.Time
+	storePath string
 }
 
 // NewRegistry creates an independent Volume registry.
@@ -156,6 +156,10 @@ func (r *Registry) Create(vol Volume) (Volume, error) {
 		stored.Labels = maps.Clone(vol.Labels)
 	}
 	r.volumes[vol.ID] = stored
+	if err := r.persistLocked(); err != nil {
+		delete(r.volumes, vol.ID)
+		return Volume{}, err
+	}
 	out := stored
 	if stored.Labels != nil {
 		out.Labels = maps.Clone(stored.Labels)
@@ -173,9 +177,9 @@ func (r *Registry) Mount(volumeID, tenantID, nodeID, sandboxID, mountPath string
 	if sandboxID, err = validateSafeIdentifier(sandboxID, "sandbox_id"); err != nil {
 		return MountBinding{}, err
 	}
-	cleanMount := path.Clean(strings.TrimSpace(mountPath))
-	if !strings.HasPrefix(cleanMount, "/") || strings.Contains(cleanMount, "..") || cleanMount == "/" {
-		return MountBinding{}, fmt.Errorf("%w: invalid mount_path %q", ErrInvalidVolumeSpec, mountPath)
+	cleanMount, err := validateSafeMountPath(mountPath)
+	if err != nil {
+		return MountBinding{}, err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -191,8 +195,8 @@ func (r *Registry) Mount(volumeID, tenantID, nodeID, sandboxID, mountPath string
 		return MountBinding{}, fmt.Errorf("%w: volume %q pinned to %q, got %q", ErrNodeAffinityDenied, volumeID, vol.OriginNodeID, nodeID)
 	}
 	for _, existing := range r.mounts {
-		if existing.NodeID == nodeID && existing.SandboxID == sandboxID && existing.MountPath == cleanMount && existing.VolumeID != volumeID {
-			return MountBinding{}, fmt.Errorf("%w: %q already mounted by volume %q", ErrMountConflict, cleanMount, existing.VolumeID)
+		if existing.NodeID == nodeID && existing.SandboxID == sandboxID && existing.VolumeID != volumeID && pathsOverlap(existing.MountPath, cleanMount) {
+			return MountBinding{}, fmt.Errorf("%w: %q overlaps existing mount %q of volume %q", ErrMountConflict, cleanMount, existing.MountPath, existing.VolumeID)
 		}
 	}
 	binding := MountBinding{
@@ -204,15 +208,42 @@ func (r *Registry) Mount(volumeID, tenantID, nodeID, sandboxID, mountPath string
 		ReadOnly:  vol.ReadOnly || readOnly,
 		MountedAt: r.now().UTC(),
 	}
-	r.mounts[mountKey(volumeID, nodeID, sandboxID)] = binding
+	mk := mountKey(volumeID, nodeID, sandboxID)
+	prev, hadPrev := r.mounts[mk]
+	r.mounts[mk] = binding
+	if err := r.persistLocked(); err != nil {
+		if hadPrev {
+			r.mounts[mk] = prev
+		} else {
+			delete(r.mounts, mk)
+		}
+		return MountBinding{}, err
+	}
 	return binding, nil
 }
 
 // Unmount releases a sandbox's mount reference on a volume.
 func (r *Registry) Unmount(volumeID, nodeID, sandboxID string) {
+	_ = r.UnmountChecked(volumeID, nodeID, sandboxID)
+}
+
+// UnmountChecked releases a sandbox's mount reference on a volume, rolling back
+// the in-memory removal if crash-safe persistence fails so memory and disk stay
+// consistent.
+func (r *Registry) UnmountChecked(volumeID, nodeID, sandboxID string) error {
 	r.mu.Lock()
-	delete(r.mounts, mountKey(volumeID, nodeID, sandboxID))
-	r.mu.Unlock()
+	defer r.mu.Unlock()
+	mk := mountKey(volumeID, nodeID, sandboxID)
+	prev, exists := r.mounts[mk]
+	if !exists {
+		return nil
+	}
+	delete(r.mounts, mk)
+	if err := r.persistLocked(); err != nil {
+		r.mounts[mk] = prev
+		return err
+	}
+	return nil
 }
 
 // RefCount returns the total active mount references for volumeID across all nodes.
@@ -243,13 +274,23 @@ func (r *Registry) Delete(volumeID, tenantID string) error {
 		}
 	}
 	delete(r.volumes, volumeID)
+	if err := r.persistLocked(); err != nil {
+		r.volumes[volumeID] = vol
+		return err
+	}
 	return nil
 }
 
-// ReconcileNodeMounts performs declarative periodic reconciliation for nodeID:
-// any expected mount on nodeID absent from observed is pruned so crashed
-// sandboxes never leave stale refcounts blocking volume deletion.
+// ReconcileNodeMounts performs declarative periodic reconciliation for nodeID.
 func (r *Registry) ReconcileNodeMounts(nodeID string, observed []ObservedNodeMount) ReconcileReport {
+	rep, _ := r.ReconcileNodeMountsChecked(nodeID, observed)
+	return rep
+}
+
+// ReconcileNodeMountsChecked performs declarative periodic reconciliation for
+// nodeID, rolling back pruned entries if persistence fails so memory and disk
+// never diverge.
+func (r *Registry) ReconcileNodeMountsChecked(nodeID string, observed []ObservedNodeMount) (ReconcileReport, error) {
 	obsSet := make(map[string]struct{}, len(observed))
 	for _, o := range observed {
 		obsSet[mountKey(o.VolumeID, nodeID, o.SandboxID)] = struct{}{}
@@ -257,18 +298,30 @@ func (r *Registry) ReconcileNodeMounts(nodeID string, observed []ObservedNodeMou
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	report := ReconcileReport{NodeID: nodeID}
+	pruned := make(map[string]MountBinding)
 	for k, b := range r.mounts {
 		if b.NodeID != nodeID {
 			continue
 		}
 		if _, alive := obsSet[k]; !alive {
+			pruned[k] = b
 			delete(r.mounts, k)
 			report.PrunedStale++
 		} else {
 			report.RetainedCount++
 		}
 	}
-	return report
+	if report.PrunedStale > 0 {
+		if err := r.persistLocked(); err != nil {
+			for k, b := range pruned {
+				r.mounts[k] = b
+			}
+			report.RetainedCount += report.PrunedStale
+			report.PrunedStale = 0
+			return report, err
+		}
+	}
+	return report, nil
 }
 
 // SnapshotRefsForSandbox returns the sorted external volume references attached

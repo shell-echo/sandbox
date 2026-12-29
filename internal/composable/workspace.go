@@ -358,6 +358,7 @@ type Manager struct {
 	usageSink                UsageSink
 	lifecycleMetrics         LifecycleMetrics
 	lifecycleSummaryObserver LifecycleSummaryObserver
+	previewBroker            *PreviewBroker
 	haCoord                  HACoordinator
 	slotActiveProbe          func(slotID string, slotGen uint64) bool
 	onSlotRevoke             SlotRevokeFunc
