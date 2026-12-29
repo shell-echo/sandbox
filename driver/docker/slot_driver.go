@@ -22,6 +22,7 @@ import (
 // host-controlled Unix Domain Socket directories.
 const (
 	SocketContainerTargetDir        = "/run/sandbox-cap"
+	SlotShimContainerTargetPath     = "/run/sandbox-shim"
 	EgressSocketContainerTargetDir  = "/run/sandbox-egress"
 	EgressBridgeContainerTargetPath = "/run/sandbox-egress-bridge"
 )
@@ -47,6 +48,7 @@ type SlotCreatePlan struct {
 	Tmpfs                  map[string]string
 	WorkspaceMount         *instance.WorkspaceMountPlan
 	SocketHostDir          string
+	SlotShimHostPath       string
 	EgressSocketHostDir    string
 	EgressBridgeHostPath   string
 	EgressBridgePort       int
@@ -125,6 +127,11 @@ func (p SlotCreatePlan) validate() error {
 	if p.SocketHostDir != "" {
 		if !filepath.IsAbs(p.SocketHostDir) || filepath.Clean(p.SocketHostDir) != p.SocketHostDir || p.SocketHostDir == "/" {
 			return errors.New("socket_host_dir must be a clean non-root absolute path")
+		}
+	}
+	if p.SlotShimHostPath != "" {
+		if !filepath.IsAbs(p.SlotShimHostPath) || filepath.Clean(p.SlotShimHostPath) != p.SlotShimHostPath || p.SlotShimHostPath == "/" {
+			return errors.New("slot_shim_host_path must be a clean non-root absolute path")
 		}
 	}
 	if p.EgressSocketHostDir != "" {
@@ -271,6 +278,15 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 			BindOptions: &mount.BindOptions{Propagation: mount.PropagationRPrivate},
 		})
 	}
+	if plan.SlotShimHostPath != "" {
+		extraMounts = append(extraMounts, mount.Mount{
+			Type:        mount.TypeBind,
+			Source:      plan.SlotShimHostPath,
+			Target:      SlotShimContainerTargetPath,
+			ReadOnly:    true,
+			BindOptions: &mount.BindOptions{Propagation: mount.PropagationRPrivate},
+		})
+	}
 	if plan.EgressSocketHostDir != "" {
 		extraMounts = append(extraMounts, mount.Mount{
 			Type:        mount.TypeBind,
@@ -305,10 +321,26 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 		entrypoint = append([]string(nil), plan.Command...)
 	}
 
-	tmpfsCopy := applyWorkloadTmpfsOwnership(plan.Tmpfs, plan.User)
-	if len(tmpfsCopy) == 0 {
-		tmpfsCopy = map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777"}
+	tmpfsInput := plan.Tmpfs
+	if len(tmpfsInput) == 0 {
+		tmpfsInput = map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777"}
 	}
+	if plan.SlotShimHostPath != "" && plan.SocketHostDir == "" {
+		// Cross-kernel docker_exec_mux mode (ADR 0066): keep ReadonlyRootfs=true
+		// and unmodified Web IDE images (vscode/jupyter) working without host
+		// UDS bind mounts by provisioning a private workload-owned tmpfs at
+		// /run/sandbox-cap before applyWorkloadTmpfsOwnership stamps uid/gid,
+		// while always preserving writable /tmp!
+		cloned := make(map[string]string, len(tmpfsInput)+1)
+		for k, v := range tmpfsInput {
+			cloned[k] = v
+		}
+		if _, exists := cloned[SocketContainerTargetDir]; !exists {
+			cloned[SocketContainerTargetDir] = "rw,noexec,nosuid,nodev,size=4m,mode=0700"
+		}
+		tmpfsInput = cloned
+	}
+	tmpfsCopy := applyWorkloadTmpfsOwnership(tmpfsInput, plan.User)
 
 	initProc := true
 	opCtx, cancel := d.operationContext(ctx)

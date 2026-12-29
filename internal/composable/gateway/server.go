@@ -64,6 +64,7 @@ type ServerConfig struct {
 	IdleTimeout           time.Duration
 	Resolver              SlotResolver
 	DialSlot              DialSlotFunc
+	OnRevokeSlot          func(slotID string, slotGen uint64)
 	Clock                 func() time.Time
 }
 
@@ -146,13 +147,16 @@ func (s *Server) RevokeGrantScoped(grantID, tenantID string, onlyView bool) erro
 }
 
 // RevokeSlot immediately revokes every Grant/Session bound to (slotID, slotGen),
-// terminates all active WebSocket connections, and closes the slot's UDS pool.
+// terminates all active WebSocket connections, and closes the slot's transport pool.
 func (s *Server) RevokeSlot(slotID string, slotGen uint64) {
 	sessIDs := s.grants.RevokeSlot(slotID, slotGen)
 	for _, sid := range sessIDs {
 		s.conns.RevokeSession(sid)
 	}
 	s.conns.RevokeSlot(slotID, slotGen)
+	if s.cfg.OnRevokeSlot != nil {
+		s.cfg.OnRevokeSlot(slotID, slotGen)
+	}
 }
 
 // HasActiveSlot reports whether any live HTTP stream or WebSocket connection

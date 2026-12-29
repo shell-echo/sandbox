@@ -125,6 +125,9 @@ const (
 
 	NetworkPolicyModeAllowlist = "allowlist"
 	NetworkPolicyModePublicWeb = "public_web"
+
+	GatewayTransportLinuxUDS      = "linux_uds"
+	GatewayTransportDockerExecMux = "docker_exec_mux"
 )
 
 // ComposableNetworkPolicyConfig defines one operator-preconfigured outbound
@@ -571,6 +574,8 @@ type ComposableEgressGatewayConfig struct {
 // proxy listener for browser-facing composable capabilities.
 type ComposableGatewayConfig struct {
 	Enabled               bool   `toml:"enabled" mapstructure:"enabled"`
+	Transport             string `toml:"transport" mapstructure:"transport"`
+	SlotShimBinary        string `toml:"slot_shim_binary" mapstructure:"slot_shim_binary"`
 	Host                  string `toml:"host" mapstructure:"host"`
 	Port                  int    `toml:"port" mapstructure:"port"`
 	BaseDomain            string `toml:"base_domain" mapstructure:"base_domain"`
@@ -579,6 +584,16 @@ type ComposableGatewayConfig struct {
 	MaxRequestBodyBytes   int64  `toml:"max_request_body_bytes" mapstructure:"max_request_body_bytes"`
 	MaxConnectionsPerSlot int    `toml:"max_connections_per_slot" mapstructure:"max_connections_per_slot"`
 	IdleTimeoutSeconds    int    `toml:"idle_timeout_seconds" mapstructure:"idle_timeout_seconds"`
+}
+
+// EffectiveTransport returns the normalized Web Gateway slot transport backend
+// (defaults to "linux_uds").
+func (c ComposableGatewayConfig) EffectiveTransport() string {
+	t := strings.ToLower(strings.TrimSpace(c.Transport))
+	if t == "" {
+		return GatewayTransportLinuxUDS
+	}
+	return t
 }
 
 // ComposableLiveConfig configures the dedicated Local Live Connection Authority
@@ -684,6 +699,7 @@ func defaultComposableConfig() *ComposableConfig {
 		},
 		Gateway: ComposableGatewayConfig{
 			Enabled:               false,
+			Transport:             GatewayTransportLinuxUDS,
 			Host:                  defaultComposableGatewayHost,
 			Port:                  defaultComposableGatewayPort,
 			BaseDomain:            defaultComposableGatewayBaseDomain,
@@ -918,7 +934,28 @@ func (c ComposableConfig) Validate() error {
 			return fmt.Errorf("composable.network_policies.%s: %w", ref, err)
 		}
 	}
+	if strings.TrimSpace(c.Gateway.Transport) != "" {
+		switch c.Gateway.EffectiveTransport() {
+		case GatewayTransportLinuxUDS, GatewayTransportDockerExecMux:
+		default:
+			return fmt.Errorf("composable.gateway.transport must be %q or %q, got %q", GatewayTransportLinuxUDS, GatewayTransportDockerExecMux, c.Gateway.Transport)
+		}
+	}
+	if c.Gateway.SlotShimBinary != "" {
+		if !filepath.IsAbs(c.Gateway.SlotShimBinary) || filepath.Clean(c.Gateway.SlotShimBinary) != c.Gateway.SlotShimBinary || c.Gateway.SlotShimBinary == "/" {
+			return errors.New("composable.gateway.slot_shim_binary must be a clean non-root absolute path")
+		}
+	}
 	if c.Gateway.Enabled {
+		switch c.Gateway.EffectiveTransport() {
+		case GatewayTransportLinuxUDS:
+		case GatewayTransportDockerExecMux:
+			if strings.TrimSpace(c.Gateway.SlotShimBinary) == "" {
+				return errors.New("composable.gateway.slot_shim_binary is required when composable.gateway.transport=\"docker_exec_mux\"")
+			}
+		default:
+			return fmt.Errorf("composable.gateway.transport must be %q or %q, got %q", GatewayTransportLinuxUDS, GatewayTransportDockerExecMux, c.Gateway.Transport)
+		}
 		if strings.TrimSpace(c.Gateway.Host) == "" {
 			return errors.New("composable.gateway.host is required when gateway is enabled")
 		}
@@ -1163,6 +1200,8 @@ var (
 	}
 	allowedComposableGatewayKeys = map[string]struct{}{
 		"enabled":                  {},
+		"transport":                {},
+		"slot_shim_binary":         {},
 		"host":                     {},
 		"port":                     {},
 		"base_domain":              {},
@@ -1470,7 +1509,7 @@ func init() {
 		}
 		cfg := wrap.Composable
 		if strings.EqualFold(strings.TrimSpace(v.GetString("application.mode")), string(ApplicationProductionMode)) {
-			if cfg.Enabled || cfg.Gateway.Enabled || cfg.Quota.Enabled || cfg.Metering.Enabled ||
+			if cfg.Enabled || cfg.Gateway.Enabled || strings.TrimSpace(cfg.Gateway.SlotShimBinary) != "" || cfg.Quota.Enabled || cfg.Metering.Enabled ||
 				cfg.Hibernation.Enabled || cfg.Erasure.Enabled ||
 				strings.TrimSpace(cfg.BlocksDir) != "" || strings.TrimSpace(cfg.PluginsDir) != "" || len(cfg.EnabledPlugins) > 0 {
 				return nil, errors.New("production mode rejects Local Composable / Web IDE / plugin configuration until production release gates pass")

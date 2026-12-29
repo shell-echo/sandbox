@@ -435,3 +435,68 @@ func TestRestartAfterDisablingWebAndComposableDoesNotPanicOnTypedNilUDS(t *testi
 		t.Fatalf("P0-03: quarantined record evidence was unexpectedly modified or wiped: %s", string(qAfter))
 	}
 }
+
+func TestNewComposableRuntimeDockerExecMuxFailClosedGuards(t *testing.T) {
+	ctx := context.Background()
+	credPath := writeTestAuthFile(t)
+	baseServer := &config.ServerConfig{
+		APIAuth: config.LocalAPIAuthConfig{
+			Mode:            config.LocalAPIAuthBearerFile,
+			CredentialsFile: credPath,
+		},
+	}
+	baseComp := config.ComposableConfig{
+		Enabled:                 true,
+		DefaultWorkloadUser:     "1000:1000",
+		MaxTotalSlots:           8,
+		MaxTotalMemoryBytes:     4 << 30,
+		MaxWorkspaceSlots:       4,
+		MaxWorkspaceMemoryBytes: 2 << 30,
+		Gateway: config.ComposableGatewayConfig{
+			Enabled:        true,
+			Transport:      config.GatewayTransportDockerExecMux,
+			Host:           "127.0.0.1",
+			Port:           18085,
+			BaseDomain:     "localhost",
+			SlotShimBinary: filepath.Join(t.TempDir(), "not-an-elf"),
+		},
+	}
+	if err := os.WriteFile(baseComp.Gateway.SlotShimBinary, []byte("#!/bin/sh\necho hi\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. docker_exec_mux with non-Docker driver MUST fail closed (and does NOT
+	// trigger the Linux runc-only SO_PEERCRED error).
+	_, _, err := newComposableRuntime(
+		ctx,
+		&config.ApplicationConfig{Mode: config.ApplicationDevelopmentMode},
+		baseServer,
+		&config.RuntimeConfig{
+			Driver: config.RuntimeDockerDriver,
+			Docker: config.RuntimeDockerConfig{
+				User:       "1000:1000",
+				OCIRuntime: "runsc",
+			},
+		},
+		&config.RepositoryConfig{Driver: config.RepositoryMemoryDriver},
+		nil, nil, nil, &baseComp, fake.NewDriver(), nil,
+	)
+	if err == nil || !strings.Contains(err.Error(), `docker_exec_mux transport requires runtime.driver="docker"`) {
+		t.Fatalf("expected docker driver requirement error for docker_exec_mux, got %v", err)
+	}
+
+	// 2. Production precheck rejects slot_shim_binary even when gateway.enabled=false.
+	prodComp := config.ComposableConfig{
+		Gateway: config.ComposableGatewayConfig{
+			SlotShimBinary: baseComp.Gateway.SlotShimBinary,
+		},
+	}
+	if err := validateProductionComposablePrecheck(
+		&config.ApplicationConfig{Mode: config.ApplicationProductionMode},
+		nil,
+		&prodComp,
+		nil,
+	); err == nil || !strings.Contains(err.Error(), "production mode") {
+		t.Fatalf("expected production precheck to reject slot_shim_binary, got %v", err)
+	}
+}

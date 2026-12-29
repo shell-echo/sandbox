@@ -1,11 +1,13 @@
 package cmd
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,6 +28,7 @@ import (
 	"github.com/shell-echo/sandbox/internal/composable/recording"
 	"github.com/shell-echo/sandbox/internal/composable/uds"
 	"github.com/shell-echo/sandbox/internal/egresscore"
+	"github.com/shell-echo/sandbox/internal/slottransport"
 	"github.com/shell-echo/sandbox/internal/warmpool"
 	"github.com/shell-echo/sandbox/profiles"
 	"github.com/shell-echo/sandbox/server"
@@ -61,7 +64,7 @@ func validateProductionComposablePrecheck(
 	if appCfg == nil || appCfg.Mode != config.ApplicationProductionMode {
 		return nil
 	}
-	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled || compCfg.EgressGateway.Enabled || compCfg.Live.Enabled || compCfg.Recording.Enabled || compCfg.Recording.StorageDir != "" || compCfg.Quota.Enabled || compCfg.Metering.Enabled || compCfg.Hibernation.Enabled || compCfg.Erasure.Enabled || compCfg.BlocksDir != "" || compCfg.PluginsDir != "" || len(compCfg.EnabledPlugins) > 0 || len(compCfg.NetworkPolicies) > 0 || compCfg.UDS.EgressSocketRoot != "" || compCfg.UDS.EgressBridgeBinary != "" || compCfg.UDS.EgressBridgePort != 0 || (compCfg.FrameCapture.Enabled != nil && *compCfg.FrameCapture.Enabled)) {
+	if compCfg != nil && (compCfg.Enabled || compCfg.Gateway.Enabled || compCfg.Gateway.SlotShimBinary != "" || compCfg.EgressGateway.Enabled || compCfg.Live.Enabled || compCfg.Recording.Enabled || compCfg.Recording.StorageDir != "" || compCfg.Quota.Enabled || compCfg.Metering.Enabled || compCfg.Hibernation.Enabled || compCfg.Erasure.Enabled || compCfg.BlocksDir != "" || compCfg.PluginsDir != "" || len(compCfg.EnabledPlugins) > 0 || len(compCfg.NetworkPolicies) > 0 || compCfg.UDS.EgressSocketRoot != "" || compCfg.UDS.EgressBridgeBinary != "" || compCfg.UDS.EgressBridgePort != 0 || (compCfg.FrameCapture.Enabled != nil && *compCfg.FrameCapture.Enabled)) {
 		return errors.New("production mode rejects Local Composable / Web IDE / Live / Egress / plugin runtime until production release gates pass")
 	}
 	for id, capCfg := range capsCfg {
@@ -238,7 +241,9 @@ func newComposableRuntime(
 	}
 
 	needWeb := reg.HasEnabledWebCapabilities() || compCfg.Gateway.Enabled
-	needUDS := reg.HasEnabledUDSCapabilities() || compCfg.Gateway.Enabled
+	gatewayTransport := compCfg.Gateway.EffectiveTransport()
+	useExecMux := needWeb && gatewayTransport == config.GatewayTransportDockerExecMux
+	needUDS := (reg.HasEnabledUDSCapabilities() || compCfg.Gateway.Enabled) && !useExecMux
 
 	if reg.HasEnabledWebCapabilities() && !compCfg.Gateway.Enabled {
 		return nil, noOpComposableClose, errors.New("enabled web capabilities (vscode/jupyter) require composable.gateway.enabled=true")
@@ -246,6 +251,20 @@ func newComposableRuntime(
 
 	dockerDrv, isDocker := runtimeDriver.(*dockerdriver.Driver)
 	var udsMgr *uds.DirManager
+	var slotShimHostPath string
+	var execMuxTransport *slottransport.ExecMuxTransport
+	closeExecMux := func() error {
+		if execMuxTransport != nil {
+			return execMuxTransport.Close()
+		}
+		return nil
+	}
+	assemblyCommitted := false
+	defer func() {
+		if !assemblyCommitted {
+			_ = closeExecMux()
+		}
+	}()
 
 	if compCfg.Live.Enabled && serverCfg != nil {
 		if compCfg.Live.Port == serverCfg.API.Port {
@@ -256,15 +275,58 @@ func newComposableRuntime(
 		}
 	}
 
-	if needUDS {
-		if serverCfg != nil {
-			if compCfg.Gateway.Port == serverCfg.API.Port {
-				return nil, noOpComposableClose, errors.New("composable.gateway.port must differ from server.api.port for origin isolation")
+	if (needWeb || needUDS) && serverCfg != nil {
+		if compCfg.Gateway.Port == serverCfg.API.Port {
+			return nil, noOpComposableClose, errors.New("composable.gateway.port must differ from server.api.port for origin isolation")
+		}
+		if serverCfg.Provider.Transport.Enabled && compCfg.Gateway.Port == serverCfg.Provider.Transport.Address.Port {
+			return nil, noOpComposableClose, errors.New("composable.gateway.port must differ from server.provider port")
+		}
+	}
+
+	if useExecMux {
+		if !isDocker {
+			return nil, noOpComposableClose, errors.New("composable gateway docker_exec_mux transport requires runtime.driver=\"docker\"")
+		}
+		if strings.TrimSpace(compCfg.Gateway.SlotShimBinary) == "" {
+			return nil, noOpComposableClose, errors.New("composable.gateway.slot_shim_binary is required when composable.gateway.transport=\"docker_exec_mux\"")
+		}
+		if err := egress.ValidateBridgeBinaryELF(compCfg.Gateway.SlotShimBinary); err != nil {
+			return nil, noOpComposableClose, fmt.Errorf("validate composable gateway slot_shim_binary: %w", err)
+		}
+		slotShimHostPath = compCfg.Gateway.SlotShimBinary
+		// If socket_root is still configured after migrating from linux_uds to
+		// docker_exec_mux, keep DirManager initialized so Recover() can tear
+		// down and remove historical SocketRelDir directories cleanly.
+		if compCfg.UDS.SocketRoot != "" {
+			if err := validateSocketRootNonOverlap(compCfg.UDS.SocketRoot, repoCfg, runtimeCfg); err != nil {
+				return nil, noOpComposableClose, err
 			}
-			if serverCfg.Provider.Transport.Enabled && compCfg.Gateway.Port == serverCfg.Provider.Transport.Address.Port {
-				return nil, noOpComposableClose, errors.New("composable.gateway.port must differ from server.provider port")
+			udsMgr, err = uds.NewDirManager(compCfg.UDS.SocketRoot, compCfg.DefaultWorkloadUser)
+			if err != nil {
+				return nil, noOpComposableClose, err
 			}
 		}
+		// Reserve headroom for http.Transport's 16 idle keep-alive connections
+		// in addition to MaxConnectionsPerSlot WebSockets so keep-alive pooling
+		// cannot starve WebSocket upgrades under low MaxConnectionsPerSlot values.
+		maxMuxStreams := compCfg.Gateway.MaxConnectionsPerSlot + 16
+		if maxMuxStreams < 32 {
+			maxMuxStreams = 32
+		}
+		if maxMuxStreams > 256 {
+			maxMuxStreams = 256
+		}
+		execMuxTransport, err = slottransport.NewExecMuxTransport(slottransport.ExecMuxConfig{
+			Opener: func(openCtx context.Context, ep slottransport.Target) (io.ReadWriteCloser, error) {
+				return dockerDrv.OpenComposableSlotMuxWithLimit(openCtx, ep.SlotID, ep.ResourceKind, ep.SlotGeneration, ep.ServiceTarget, maxMuxStreams)
+			},
+			MaxStreamsPerSlot: maxMuxStreams,
+		})
+		if err != nil {
+			return nil, noOpComposableClose, fmt.Errorf("initialize composable exec_mux transport: %w", err)
+		}
+	} else if needUDS {
 		if compCfg.UDS.SocketRoot == "" {
 			return nil, noOpComposableClose, errors.New("composable.uds.socket_root is required when web/UDS capabilities are enabled")
 		}
@@ -506,11 +568,15 @@ func newComposableRuntime(
 	// to interface fields when udsMgr != nil.
 	var socketDirs composable.SocketDirProvisioner
 	var webProber composable.WebReadinessProber
+	var slotWebProber composable.SlotWebReadinessProber
 	if udsMgr != nil {
 		socketDirs = udsMgr
 		if needUDS {
 			webProber = &udsWebProber{mgr: udsMgr}
 		}
+	}
+	if useExecMux && execMuxTransport != nil {
+		slotWebProber = &slotTransportWebProber{transport: execMuxTransport}
 	}
 	var egressProvisioner composable.EgressProvisioner
 	if egressMgr != nil {
@@ -525,6 +591,7 @@ func newComposableRuntime(
 	var egressBridgePort int
 	if compCfg.UDS.EgressBridgeBinary != "" {
 		if err := egress.ValidateBridgeBinaryELF(compCfg.UDS.EgressBridgeBinary); err != nil {
+			_ = closeExecMux()
 			_ = egressMgr.Close()
 			_ = egressGWProv.Close()
 			return nil, noOpComposableClose, fmt.Errorf("validate composable egress_bridge_binary: %w", err)
@@ -538,15 +605,19 @@ func newComposableRuntime(
 		DirectDriver:         directDriver,
 		SessionMembers:       sessionMembers,
 		SocketDirs:           socketDirs,
+		SlotTransport:        gatewayTransport,
+		SlotShimHostPath:     slotShimHostPath,
 		Egress:               egressProvisioner,
 		GatewayEgress:        gatewayEgressProvisioner,
 		EgressBridgeHostPath: egressBridgeHostPath,
 		EgressBridgePort:     egressBridgePort,
 		WebProber:            webProber,
+		SlotWebProber:        slotWebProber,
 		FrameProber:          slotFrameProber,
 		WarmPoolFactory:      warmFactory,
 	})
 	if err != nil {
+		_ = closeExecMux()
 		_ = egressMgr.Close()
 		_ = egressGWProv.Close()
 		return nil, noOpComposableClose, err
@@ -554,6 +625,7 @@ func newComposableRuntime(
 
 	store, err := composable.OpenStore(storePath)
 	if err != nil {
+		_ = closeExecMux()
 		_ = egressMgr.Close()
 		_ = allocator.Close(context.Background())
 		return nil, noOpComposableClose, fmt.Errorf("open composable state store: %w", err)
@@ -562,6 +634,7 @@ func newComposableRuntime(
 	// persisted historical workspaces or quarantined Docker container records.
 	if !isDocker && (len(store.ListWorkspaces()) > 0 || len(store.ListQuarantined()) > 0) {
 		_ = store.Close()
+		_ = closeExecMux()
 		_ = egressMgr.Close()
 		_ = allocator.Close(context.Background())
 		return nil, noOpComposableClose, errors.New("persisted composable state cannot be reconciled without Docker runtime driver")
@@ -579,7 +652,7 @@ func newComposableRuntime(
 	)
 	mgrOpts = append(mgrOpts,
 		composable.WithRegistry(reg),
-		composable.WithStartupGatewayFlags(needWeb && compCfg.Gateway.Enabled, needUDS),
+		composable.WithStartupGatewayFlags(needWeb && compCfg.Gateway.Enabled, needUDS || useExecMux),
 		composable.WithStore(store),
 		composable.WithRichAllocator(allocator),
 		composable.WithRuntimeReconciler(allocator),
@@ -597,7 +670,30 @@ func newComposableRuntime(
 	)
 
 	if needWeb && compCfg.Gateway.Enabled {
-		gwResolver = &managerGatewayResolver{direct: directDriver}
+		mgrOpts = append(mgrOpts, composable.WithStartupWebTransport(gatewayTransport))
+		gwResolver = &managerGatewayResolver{direct: directDriver, requirePID: !useExecMux}
+		dialSlot := func(dCtx context.Context, ep gateway.SlotEndpoint) (net.Conn, error) {
+			return uds.SafeDial(dCtx, uds.DialTarget{
+				SocketRoot:           udsMgr.Root(),
+				RelDir:               ep.SocketRelDir,
+				ExpectedUID:          ep.ExpectedUID,
+				ExpectedGID:          ep.ExpectedGID,
+				ExpectedContainerPID: ep.ContainerPID,
+			})
+		}
+		var onRevokeSlot func(slotID string, slotGen uint64)
+		if useExecMux && execMuxTransport != nil {
+			dialSlot = func(dCtx context.Context, ep gateway.SlotEndpoint) (net.Conn, error) {
+				return execMuxTransport.DialStream(dCtx, slottransport.Target{
+					SlotID:         ep.SlotID,
+					SlotGeneration: ep.SlotGeneration,
+					CapabilityID:   ep.CapabilityID,
+					ResourceKind:   composable.ResourceKindComposableSlot,
+					ServiceTarget:  slottransport.DefaultContainerWebSocketPath,
+				})
+			}
+			onRevokeSlot = execMuxTransport.RevokeSlot
+		}
 		gw, err := gateway.NewServer(gateway.ServerConfig{
 			Host:                  compCfg.Gateway.Host,
 			Port:                  compCfg.Gateway.Port,
@@ -608,18 +704,12 @@ func newComposableRuntime(
 			MaxConnectionsPerSlot: compCfg.Gateway.MaxConnectionsPerSlot,
 			IdleTimeout:           time.Duration(compCfg.Gateway.IdleTimeoutSeconds) * time.Second,
 			Resolver:              gwResolver,
-			DialSlot: func(dCtx context.Context, ep gateway.SlotEndpoint) (net.Conn, error) {
-				return uds.SafeDial(dCtx, uds.DialTarget{
-					SocketRoot:           udsMgr.Root(),
-					RelDir:               ep.SocketRelDir,
-					ExpectedUID:          ep.ExpectedUID,
-					ExpectedGID:          ep.ExpectedGID,
-					ExpectedContainerPID: ep.ContainerPID,
-				})
-			},
+			DialSlot:              dialSlot,
+			OnRevokeSlot:          onRevokeSlot,
 		})
 		if err != nil {
 			_ = store.Close()
+			_ = closeExecMux()
 			_ = egressMgr.Close()
 			_ = allocator.Close(context.Background())
 			return nil, noOpComposableClose, err
@@ -888,6 +978,7 @@ func newComposableRuntime(
 		deps.Recordings = recSvc
 		asm.recordingSvc = recSvc
 	}
+	assemblyCommitted = true
 	return asm, func() error {
 		stopReaper()
 		stopRecReaper()
@@ -905,7 +996,7 @@ func newComposableRuntime(
 			quotaCloseErr = quotaLedger.Close()
 		}
 		mgr.CloseCodeContexts()
-		return errors.Join(lifeCloseErr, recCloseErr, meterCloseErr, quotaCloseErr, egressMgr.Close(), egressGWProv.Close(), allocator.Close(context.Background()), store.Close())
+		return errors.Join(lifeCloseErr, recCloseErr, meterCloseErr, quotaCloseErr, closeExecMux(), egressMgr.Close(), egressGWProv.Close(), allocator.Close(context.Background()), store.Close())
 	}, nil
 }
 
@@ -1078,6 +1169,54 @@ func (p *udsWebProber) ProbeReady(ctx context.Context, relDir, workloadUser stri
 	return p.mgr.ProbeHTTPReady(ctx, relDir, workloadUser, containerPID)
 }
 
+type slotTransportWebProber struct {
+	transport slottransport.SlotTransport
+}
+
+func (p *slotTransportWebProber) ProbeSlotReady(ctx context.Context, slotID string, slotGen uint64, _ string, _ string, _ int) error {
+	if p == nil || p.transport == nil {
+		return errors.New("slot transport prober unavailable")
+	}
+	conn, err := p.transport.DialStream(ctx, slottransport.Target{
+		SlotID:         slotID,
+		SlotGeneration: slotGen,
+		ResourceKind:   composable.ResourceKindComposableSlot,
+		ServiceTarget:  slottransport.DefaultContainerWebSocketPath,
+	})
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	stopCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopCancel()
+
+	deadline := time.Now().Add(3 * time.Second)
+	if ctxDL, ok := ctx.Deadline(); ok && ctxDL.Before(deadline) {
+		deadline = ctxDL
+	}
+	_ = conn.SetDeadline(deadline)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost/", nil)
+	if err != nil {
+		return err
+	}
+	if err := req.Write(conn); err != nil {
+		return fmt.Errorf("write slot transport readiness probe request: %w", err)
+	}
+	limited := io.LimitReader(conn, 64<<10)
+	resp, err := http.ReadResponse(bufio.NewReaderSize(limited, 8<<10), req)
+	if err != nil {
+		return fmt.Errorf("read slot transport readiness probe response: %w", err)
+	}
+	_, _ = io.CopyN(io.Discard, resp.Body, 4096)
+	_ = resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
+		return fmt.Errorf("web capability not ready: HTTP status %d", resp.StatusCode)
+	}
+	return nil
+}
+
 type workspaceSessionHookAdapter struct {
 	mgr *workspace.Manager
 }
@@ -1148,6 +1287,7 @@ func (a *dockerSlotDriverAdapter) CreateSlot(ctx context.Context, req composable
 		Tmpfs:                 req.Tmpfs,
 		WorkspaceMount:        req.WorkspaceMount,
 		SocketHostDir:         req.SocketHostDir,
+		SlotShimHostPath:      req.SlotShimHostPath,
 		EgressSocketHostDir:   req.EgressSocketHostDir,
 		EgressBridgeHostPath:  req.EgressBridgeHostPath,
 		EgressBridgePort:      req.EgressBridgePort,
@@ -1325,8 +1465,9 @@ func (a *dockerSlotDriverAdapter) ListSlots(ctx context.Context) ([]composable.R
 }
 
 type managerGatewayResolver struct {
-	manager *composable.Manager
-	direct  composable.DirectSlotDriver
+	manager    *composable.Manager
+	direct     composable.DirectSlotDriver
+	requirePID bool
 }
 
 func (r *managerGatewayResolver) ResolveLiveSlot(ctx context.Context, tenantID, workspaceID, slotID string, slotGen uint64) (gateway.SlotEndpoint, error) {
@@ -1348,7 +1489,10 @@ func (r *managerGatewayResolver) ResolveLiveSlot(ctx context.Context, tenantID, 
 				return gateway.SlotEndpoint{}, gateway.ErrSlotUnavailable
 			}
 			obs, err := r.direct.InspectSlot(ctx, slotID)
-			if err != nil || !obs.Present || !obs.Running || obs.ContainerPID <= 0 {
+			if err != nil || !obs.Present || !obs.Running || (r.requirePID && obs.ContainerPID <= 0) {
+				return gateway.SlotEndpoint{}, gateway.ErrSlotUnavailable
+			}
+			if obs.SlotGeneration == 0 || obs.SlotGeneration != slotGen {
 				return gateway.SlotEndpoint{}, gateway.ErrSlotUnavailable
 			}
 			r.manager.TouchSlotActivity(ws.TenantID, ws.ID, slot.Capability)
