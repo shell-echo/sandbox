@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/shell-echo/sandbox/config"
 	artifactstaging "github.com/shell-echo/sandbox/provider/artifact/staging"
@@ -15,6 +16,7 @@ var (
 	errScannerNoOpCommand      = errors.New("forbidden shell/wrapper/no-op scanner command in production")
 	errScannerNotCleanAbsolute = errors.New("production artifact scanner executable must be a clean absolute path")
 	errScannerWorldWritable    = errors.New("production artifact scanner executable must not be world-writable")
+	errScannerSymlinkLoop      = errors.New("production artifact scanner executable exceeds symlink hop limit")
 )
 
 func validateProductServeStartup(
@@ -186,9 +188,15 @@ func validateRoleMaterialProtocolForSchema(schemaVersion, providerType, v1Schema
 
 // validateProductionArtifactScanner enforces the shared static executable
 // admission boundary used by both `sandbox provider serve` and `sandbox doctor`:
-//   - argv[0] must be a clean absolute executable path (no PATH ambiguity);
-//   - common no-op commands, shell interpreters, and generic wrappers are
-//     rejected case-insensitively both directly and after symlink resolution;
+//   - argv[0] must be a clean absolute executable path with no leading/trailing
+//     whitespace (no PATH ambiguity);
+//   - symlink resolution follows component-by-component POSIX path semantics
+//     with a fixed traversal limit (maxScannerSymlinkHops = 40, aligned with
+//     Linux MAXSYMLINKS), rejecting common no-op commands, shell interpreters,
+//     and generic wrappers (including distribution-prefixed/suffixed coreutils
+//     variants such as Ubuntu 26.04 `gnutrue` / `gnuenv` or `uu-true` /
+//     `true.gnu`) directly, at every executable symlink hop, and on the final
+//     canonical executable;
 //   - the resolved executable must not be world-writable and must pass
 //     artifactstaging.NewCommandChecker (current-user runnable regular file).
 //
@@ -200,40 +208,218 @@ func validateProductionArtifactScanner(argv []string) (*artifactstaging.CommandC
 		return nil, errors.New("scanner command must not be empty")
 	}
 	exe := argv[0]
-	if !filepath.IsAbs(exe) || filepath.Clean(exe) != exe {
+	if strings.TrimSpace(exe) != exe || !filepath.IsAbs(exe) || filepath.Clean(exe) != exe {
 		return nil, fmt.Errorf("%w: %q", errScannerNotCleanAbsolute, exe)
 	}
-	if isForbiddenProductionScannerBase(filepath.Base(strings.TrimSpace(exe))) {
-		return nil, fmt.Errorf("%w: %q", errScannerNoOpCommand, exe)
-	}
-	if evalPath, err := filepath.EvalSymlinks(exe); err == nil {
-		if isForbiddenProductionScannerBase(filepath.Base(evalPath)) {
-			return nil, fmt.Errorf("%w: %q resolves to %q", errScannerNoOpCommand, exe, evalPath)
-		}
+	resolvedPath, resolvedInfo, err := resolveProductionScannerExecutable(exe)
+	if err != nil {
+		return nil, err
 	}
 	checker, err := artifactstaging.NewCommandChecker(argv)
 	if err != nil {
 		return nil, err
 	}
-	info, statErr := os.Stat(exe)
-	if statErr != nil {
-		return nil, statErr
-	}
-	if info.Mode().Perm()&0o002 != 0 {
-		return nil, fmt.Errorf("%w: %q has mode %04o", errScannerWorldWritable, exe, info.Mode().Perm())
+	if resolvedInfo.Mode().Perm()&0o002 != 0 {
+		return nil, fmt.Errorf("%w: %q (resolved %q) has mode %04o", errScannerWorldWritable, exe, resolvedPath, resolvedInfo.Mode().Perm())
 	}
 	return checker, nil
+}
+
+// maxScannerSymlinkHops enforces a fixed 40-hop symlink traversal bound
+// aligned with Linux MAXSYMLINKS.
+const maxScannerSymlinkHops = 40
+
+func resolveProductionScannerExecutable(exe string) (string, os.FileInfo, error) {
+	base := filepath.Base(exe)
+	if strings.TrimSpace(base) != base {
+		return "", nil, fmt.Errorf("%w: %q has whitespace-padded executable name", errScannerNotCleanAbsolute, exe)
+	}
+	if isForbiddenProductionScannerBase(base) {
+		return "", nil, fmt.Errorf("%w: %q", errScannerNoOpCommand, exe)
+	}
+
+	queue := splitPathComponents(exe)
+	resolved := make([]string, 0, len(queue))
+	hops := 0
+
+	for len(queue) > 0 {
+		comp := queue[0]
+		queue = queue[1:]
+
+		if comp == "." {
+			continue
+		}
+		if comp == ".." {
+			if len(resolved) > 0 {
+				resolved = resolved[:len(resolved)-1]
+			}
+			continue
+		}
+
+		isLeaf := len(queue) == 0
+		candidate := joinResolvedAbsPath(resolved, comp)
+		if isLeaf {
+			if strings.TrimSpace(comp) != comp {
+				return "", nil, fmt.Errorf("%w: %q resolves via whitespace-padded name %q", errScannerNotCleanAbsolute, exe, candidate)
+			}
+			if isForbiddenProductionScannerBase(comp) {
+				return "", nil, fmt.Errorf("%w: %q resolves via %q", errScannerNoOpCommand, exe, candidate)
+			}
+		}
+
+		fi, err := os.Lstat(candidate)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				if leaf := finalPathLeaf(comp, queue); leaf != "" {
+					if strings.TrimSpace(leaf) != leaf {
+						return "", nil, fmt.Errorf("%w: %q resolves toward whitespace-padded name %q", errScannerNotCleanAbsolute, exe, leaf)
+					}
+					if isForbiddenProductionScannerBase(leaf) {
+						return "", nil, fmt.Errorf("%w: %q resolves toward %q", errScannerNoOpCommand, exe, leaf)
+					}
+				}
+				// Preserve OS kernel traversal errors (e.g. EACCES when traversing
+				// "noexec-dir/../missing") instead of downgrading them to ENOENT.
+				if _, statErr := os.Stat(exe); statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+					return "", nil, fmt.Errorf("stat scanner executable %q: %w", exe, statErr)
+				}
+			}
+			return "", nil, fmt.Errorf("resolve scanner executable %q at %q: %w", exe, candidate, err)
+		}
+
+		if fi.Mode()&os.ModeSymlink != 0 {
+			hops++
+			if hops > maxScannerSymlinkHops {
+				return "", nil, fmt.Errorf("%w: %q exceeds %d symlink hops", errScannerSymlinkLoop, exe, maxScannerSymlinkHops)
+			}
+			target, err := os.Readlink(candidate)
+			if err != nil {
+				return "", nil, fmt.Errorf("read scanner symlink %q: %w", candidate, err)
+			}
+			if target == "" {
+				return "", nil, fmt.Errorf("scanner symlink %q has empty target", candidate)
+			}
+			targetParts := splitPathComponents(target)
+			if strings.HasSuffix(target, string(os.PathSeparator)) && len(queue) == 0 {
+				targetParts = append(targetParts, ".")
+			}
+			if filepath.IsAbs(target) {
+				resolved = resolved[:0]
+			}
+			next := make([]string, 0, len(targetParts)+len(queue))
+			next = append(next, targetParts...)
+			next = append(next, queue...)
+			queue = next
+			continue
+		}
+
+		if !isLeaf && !fi.IsDir() {
+			return "", nil, fmt.Errorf("resolve scanner executable %q at %q: %w", exe, candidate, syscall.ENOTDIR)
+		}
+
+		resolved = append(resolved, comp)
+		if isLeaf {
+			return candidate, fi, nil
+		}
+	}
+
+	finalPath := joinResolvedAbsPath(resolved, "")
+	finalBase := filepath.Base(finalPath)
+	if strings.TrimSpace(finalBase) != finalBase {
+		return "", nil, fmt.Errorf("%w: %q resolves to whitespace-padded name %q", errScannerNotCleanAbsolute, exe, finalPath)
+	}
+	if isForbiddenProductionScannerBase(finalBase) {
+		return "", nil, fmt.Errorf("%w: %q resolves to %q", errScannerNoOpCommand, exe, finalPath)
+	}
+	fi, err := os.Lstat(finalPath)
+	if err != nil {
+		return "", nil, fmt.Errorf("resolve scanner executable %q at %q: %w", exe, finalPath, err)
+	}
+	return finalPath, fi, nil
+}
+
+func splitPathComponents(p string) []string {
+	raw := strings.Split(p, string(os.PathSeparator))
+	out := make([]string, 0, len(raw))
+	for _, part := range raw {
+		if part == "" {
+			continue
+		}
+		out = append(out, part)
+	}
+	return out
+}
+
+func joinResolvedAbsPath(resolved []string, comp string) string {
+	n := len(resolved)
+	if comp != "" {
+		n++
+	}
+	if n == 0 {
+		return string(os.PathSeparator)
+	}
+	parts := make([]string, 0, n+1)
+	parts = append(parts, "")
+	parts = append(parts, resolved...)
+	if comp != "" {
+		parts = append(parts, comp)
+	}
+	return strings.Join(parts, string(os.PathSeparator))
+}
+
+func finalPathLeaf(current string, remaining []string) string {
+	for i := len(remaining) - 1; i >= 0; i-- {
+		switch remaining[i] {
+		case "", ".":
+			continue
+		case "..":
+			return ""
+		default:
+			return remaining[i]
+		}
+	}
+	if current == "" || current == "." || current == ".." {
+		return ""
+	}
+	return current
 }
 
 func isForbiddenProductionScannerBase(base string) bool {
 	lower := strings.ToLower(strings.TrimSpace(base))
 	lower = strings.TrimSuffix(lower, ".exe")
+	if isForbiddenShellOrWrapperBase(lower) || isForbiddenCoreutilBase(lower) {
+		return true
+	}
+	for _, prefix := range []string{"gnu", "gnu-", "uu-", "uutils-"} {
+		if trimmed, ok := strings.CutPrefix(lower, prefix); ok && isForbiddenCoreutilBase(trimmed) {
+			return true
+		}
+	}
+	for _, suffix := range []string{".gnu", ".coreutils", ".uutils", ".busybox"} {
+		if trimmed, ok := strings.CutSuffix(lower, suffix); ok && isForbiddenCoreutilBase(trimmed) {
+			return true
+		}
+	}
+	return false
+}
+
+func isForbiddenCoreutilBase(lower string) bool {
 	switch lower {
-	case "true", ":", "echo", "printf", "cat", "tee", "yes", "head", "tail", "wc", "noop",
+	case "true", "echo", "printf", "cat", "tee", "yes", "head", "tail", "wc",
+		"env", "nohup", "timeout", "nice", "stdbuf":
+		return true
+	default:
+		return false
+	}
+}
+
+func isForbiddenShellOrWrapperBase(lower string) bool {
+	switch lower {
+	case ":", "noop", "gtrue",
 		"sh", "bash", "rbash", "dash", "ash", "zsh", "ksh", "ksh93", "mksh", "pdksh", "oksh", "lksh",
 		"csh", "tcsh", "fish", "yash", "pwsh", "powershell", "osh", "nu", "elvish", "xonsh", "rc", "es",
-		"env", "busybox", "toybox", "coreutils", "nohup", "timeout", "nice", "stdbuf", "setsid",
-		"xargs", "sudo", "su", "doas", "runuser":
+		"busybox", "toybox", "coreutils", "uutils", "rust-coreutils", "uutils-coreutils", "gnu-coreutils",
+		"setsid", "xargs", "sudo", "su", "doas", "runuser":
 		return true
 	default:
 		return false

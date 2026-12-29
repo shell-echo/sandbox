@@ -768,6 +768,57 @@ func TestCheckProviderRuntimeUserForProcess(t *testing.T) {
 	}
 }
 
+func TestIsForbiddenProductionScannerBase(t *testing.T) {
+	cases := []struct {
+		base string
+		want bool
+	}{
+		{"true", true},
+		{"TRUE", true},
+		{"true.exe", true},
+		{":", true},
+		{"noop", true},
+		{"gtrue", true},
+		{"gnutrue", true},
+		{"GNUENV", true},
+		{"gnucat", true},
+		{"gnu-true", true},
+		{"uu-true", true},
+		{"uutils-env", true},
+		{"true.gnu", true},
+		{"true.coreutils", true},
+		{"echo.uutils", true},
+		{"cat.busybox", true},
+		{"sh", true},
+		{"bash", true},
+		{"dash", true},
+		{"mksh", true},
+		{"ksh93", true},
+		{"yash", true},
+		{"pwsh", true},
+		{"busybox", true},
+		{"toybox", true},
+		{"coreutils", true},
+		{"uutils", true},
+		{"rust-coreutils", true},
+		{"uutils-coreutils", true},
+		{"gnu-coreutils", true},
+		{"sudo", true},
+		{"real-scanner", false},
+		{"gnuscanner", false},
+		{"gnupg", false},
+		{"clamdscan", false},
+		{"true-scanner", false},
+		{"true ", true},
+		{" true", true},
+	}
+	for _, tc := range cases {
+		if got := isForbiddenProductionScannerBase(tc.base); got != tc.want {
+			t.Errorf("isForbiddenProductionScannerBase(%q) = %v, want %v", tc.base, got, tc.want)
+		}
+	}
+}
+
 func TestCheckProviderArtifactScannersAndSharedStartupAdmission(t *testing.T) {
 	dir := t.TempDir()
 	realScanner := filepath.Join(dir, "real-scanner")
@@ -791,7 +842,13 @@ func TestCheckProviderArtifactScannersAndSharedStartupAdmission(t *testing.T) {
 	if err := os.WriteFile(worldWritable, []byte("#!/bin/sh\nexit 1\n"), 0o777); err != nil {
 		t.Fatal(err)
 	}
-	_ = os.Chmod(worldWritable, 0o777)
+	if err := os.Chmod(worldWritable, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	symWorldWritable := filepath.Join(dir, "sym-world-writable")
+	if err := os.Symlink(worldWritable, symWorldWritable); err != nil {
+		t.Fatal(err)
+	}
 	symSh := filepath.Join(dir, "sneaky-sh")
 	if err := os.Symlink("/bin/sh", symSh); err != nil {
 		t.Fatal(err)
@@ -808,14 +865,117 @@ func TestCheckProviderArtifactScannersAndSharedStartupAdmission(t *testing.T) {
 	if err := os.Symlink(fakePwsh, symPwsh); err != nil {
 		t.Fatal(err)
 	}
+	fakeGnuTrue := filepath.Join(dir, "gnutrue")
+	if err := os.WriteFile(fakeGnuTrue, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symGnuTrue := filepath.Join(dir, "sneaky-gnutrue")
+	if err := os.Symlink(fakeGnuTrue, symGnuTrue); err != nil {
+		t.Fatal(err)
+	}
+	// Multi-hop symlink where an intermediate hop is forbidden ("true") even if
+	// the final target uses an otherwise benign name (mirrors Ubuntu 26.04
+	// /usr/bin/true -> gnutrue or custom wrapper chains).
+	midTrueDir := filepath.Join(dir, "mid")
+	if err := os.MkdirAll(midTrueDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	midTrue := filepath.Join(midTrueDir, "true")
+	if err := os.Symlink(realScanner, midTrue); err != nil {
+		t.Fatal(err)
+	}
+	multiHopSneaky := filepath.Join(dir, "multi-hop-scanner")
+	if err := os.Symlink(midTrue, multiHopSneaky); err != nil {
+		t.Fatal(err)
+	}
+	// Relative symlink resolved through a symlinked parent directory.
+	realBinDir := filepath.Join(dir, "real-root", "bin")
+	if err := os.MkdirAll(realBinDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	relTarget := filepath.Join(dir, "real-root", "echo")
+	if err := os.WriteFile(relTarget, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	relLinkInRealBin := filepath.Join(realBinDir, "rel-sneaky")
+	if err := os.Symlink("../echo", relLinkInRealBin); err != nil {
+		t.Fatal(err)
+	}
+	symlinkedBinDir := filepath.Join(dir, "bin-link")
+	if err := os.Symlink(realBinDir, symlinkedBinDir); err != nil {
+		t.Fatal(err)
+	}
+	relViaSymDir := filepath.Join(symlinkedBinDir, "rel-sneaky")
+	// Dangling symlink pointing at a forbidden leaf name must still fail as no-op.
+	danglingForbidden := filepath.Join(dir, "dangling-true")
+	if err := os.Symlink(filepath.Join(dir, "missing-dir", "true"), danglingForbidden); err != nil {
+		t.Fatal(err)
+	}
+	// Dangling symlink pointing at a benign missing scanner -> WARN in doctor, os.ErrNotExist at startup.
+	danglingBenign := filepath.Join(dir, "dangling-scanner")
+	if err := os.Symlink(filepath.Join(dir, "missing-dir", "absent-scanner"), danglingBenign); err != nil {
+		t.Fatal(err)
+	}
+	// Symlink loop must fail closed with errScannerSymlinkLoop in both startup and doctor.
+	loopA := filepath.Join(dir, "loop-a")
+	loopB := filepath.Join(dir, "loop-b")
+	if err := os.Symlink(loopB, loopA); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(loopA, loopB); err != nil {
+		t.Fatal(err)
+	}
+	// Non-regular targets (directory and FIFO) must fail in both startup and doctor.
+	scannerDir := filepath.Join(dir, "scanner-dir")
+	if err := os.MkdirAll(scannerDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	scannerFIFO := filepath.Join(dir, "scanner-fifo")
+	if err := syscall.Mkfifo(scannerFIFO, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Non-directory traversal via symlink ("regular-file/../missing-scanner" and
+	// "regular-file/") must fail with ENOTDIR (doctor fail, NOT warn).
+	enotdirDotDot := filepath.Join(dir, "enotdir-dotdot")
+	if err := os.Symlink("real-scanner/../missing-scanner", enotdirDotDot); err != nil {
+		t.Fatal(err)
+	}
+	enotdirTrailingSlash := filepath.Join(dir, "enotdir-trailing-slash")
+	if err := os.Symlink("real-scanner/", enotdirTrailingSlash); err != nil {
+		t.Fatal(err)
+	}
+	// Whitespace-padded symlink targets (direct and multi-hop) must fail with errScannerNotCleanAbsolute.
+	spaceTrueTarget := filepath.Join(dir, "true ")
+	if err := os.WriteFile(spaceTrueTarget, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symSpaceTrue := filepath.Join(dir, "sym-space-true")
+	if err := os.Symlink(spaceTrueTarget, symSpaceTrue); err != nil {
+		t.Fatal(err)
+	}
+	spaceHopMid := filepath.Join(dir, "mid-space ")
+	if err := os.Symlink(realScanner, spaceHopMid); err != nil {
+		t.Fatal(err)
+	}
+	symSpaceMultiHop := filepath.Join(dir, "sym-space-multihop")
+	if err := os.Symlink(spaceHopMid, symSpaceMultiHop); err != nil {
+		t.Fatal(err)
+	}
 
-	// 1. Unconditional-pass commands, shell interpreters/wrappers (case-insensitive & via symlinks),
-	//    world-writable binaries, and relative/unclean paths MUST FAIL in BOTH doctor AND shared startup admission.
+	// 1a. Forbidden commands and symlink chains MUST fail with errScannerNoOpCommand.
 	for _, bad := range [][]string{
-		{"true"},
 		{truePath},
 		{upperTrue},
-		{":"},
+		{fakeGnuTrue},
+		{symGnuTrue},
+		{"/usr/bin/gnuenv", "true"},
+		{"/usr/bin/uu-true"},
+		{"/usr/bin/uutils-true"},
+		{"/usr/bin/true.gnu"},
+		{"/usr/bin/true.coreutils"},
+		{"/usr/bin/rust-coreutils", "true"},
+		{"/usr/bin/uutils", "true"},
+		{"/opt/homebrew/bin/gtrue"},
 		{"/bin/sh", "-c", "exit 0"},
 		{"/bin/sh", "-c", "exit 0;"},
 		{"/bin/sh", "-c", "true"},
@@ -829,13 +989,14 @@ func TestCheckProviderArtifactScannersAndSharedStartupAdmission(t *testing.T) {
 		{"/bin/busybox", "true"},
 		{"/usr/bin/toybox", "true"},
 		{symTrue},
+		{multiHopSneaky},
+		{relViaSymDir},
+		{danglingForbidden},
 		{symSh, "-c", "exit 0;"},
-		{worldWritable},
-		{"relative-scanner"},
-		{filepath.Join(dir, ".", "real-scanner") + "/../real-scanner"},
 	} {
-		if _, err := validateProductionArtifactScanner(bad); err == nil {
-			t.Fatalf("validateProductionArtifactScanner(%v) want error, got nil", bad)
+		_, err := validateProductionArtifactScanner(bad)
+		if !errors.Is(err, errScannerNoOpCommand) {
+			t.Fatalf("validateProductionArtifactScanner(%v) want errScannerNoOpCommand, got %v", bad, err)
 		}
 		chk := checkProviderArtifactScanners(config.ProviderArtifactConfig{
 			ActiveContentCommand: bad,
@@ -846,41 +1007,216 @@ func TestCheckProviderArtifactScannersAndSharedStartupAdmission(t *testing.T) {
 		}
 	}
 
-	// 2. Onboarding fail-closed placeholder -> WARN in doctor, error at startup.
-	if _, err := validateProductionArtifactScanner([]string{onboardingActiveContentScannerPlaceholder}); err == nil {
-		t.Fatal("expected uninstalled placeholder to fail startup admission")
-	}
-	chk := checkProviderArtifactScanners(config.ProviderArtifactConfig{
-		ActiveContentCommand: []string{onboardingActiveContentScannerPlaceholder},
-		MalwareCommand:       []string{onboardingMalwareScannerPlaceholder},
-	})
-	if chk.Status != "warn" {
-		t.Fatalf("placeholders want warn, got %+v", chk)
+	// 1b. Relative, unclean, and whitespace-padded paths (direct, basename-padded, symlink, and multi-hop) MUST fail with errScannerNotCleanAbsolute.
+	for _, bad := range [][]string{
+		{"true"},
+		{":"},
+		{"relative-scanner"},
+		{filepath.Join(dir, ".", "real-scanner") + "/../real-scanner"},
+		{" " + realScanner},
+		{realScanner + " "},
+		{filepath.Join(dir, " true")},
+		{filepath.Join(dir, " real-scanner")},
+		{symSpaceTrue},
+		{symSpaceMultiHop},
+	} {
+		_, err := validateProductionArtifactScanner(bad)
+		if !errors.Is(err, errScannerNotCleanAbsolute) {
+			t.Fatalf("validateProductionArtifactScanner(%v) want errScannerNotCleanAbsolute, got %v", bad, err)
+		}
+		chk := checkProviderArtifactScanners(config.ProviderArtifactConfig{
+			ActiveContentCommand: bad,
+			MalwareCommand:       []string{realScanner},
+		})
+		if chk.Status != "fail" {
+			t.Fatalf("unclean scanner %v want fail, got %+v", bad, chk)
+		}
 	}
 
-	// 3. Non-executable file -> FAIL in both doctor and startup.
-	if _, err := validateProductionArtifactScanner([]string{nonExec}); err == nil {
-		t.Fatal("expected non-executable scanner to fail startup admission")
-	}
-	chk = checkProviderArtifactScanners(config.ProviderArtifactConfig{
-		ActiveContentCommand: []string{nonExec},
-		MalwareCommand:       []string{realScanner},
-	})
-	if chk.Status != "fail" {
-		t.Fatalf("non-executable scanner want fail, got %+v", chk)
+	// 1c. World-writable binaries (direct and via symlink) MUST fail with errScannerWorldWritable.
+	for _, bad := range [][]string{{worldWritable}, {symWorldWritable}} {
+		_, err := validateProductionArtifactScanner(bad)
+		if !errors.Is(err, errScannerWorldWritable) {
+			t.Fatalf("validateProductionArtifactScanner(%v) want errScannerWorldWritable, got %v", bad, err)
+		}
+		chk := checkProviderArtifactScanners(config.ProviderArtifactConfig{
+			ActiveContentCommand: bad,
+			MalwareCommand:       []string{realScanner},
+		})
+		if chk.Status != "fail" {
+			t.Fatalf("world-writable scanner %v want fail, got %+v", bad, chk)
+		}
 	}
 
-	// 4. Clean absolute regular executable scanners -> OK in both doctor and startup.
-	if _, err := validateProductionArtifactScanner([]string{realScanner}); err != nil {
-		t.Fatalf("real scanner startup admission failed: %v", err)
+	// 1d. Symlink loops MUST fail with errScannerSymlinkLoop.
+	if _, err := validateProductionArtifactScanner([]string{loopA}); !errors.Is(err, errScannerSymlinkLoop) {
+		t.Fatalf("symlink loop want errScannerSymlinkLoop, got %v", err)
 	}
-	chk = checkProviderArtifactScanners(config.ProviderArtifactConfig{
-		ActiveContentCommand: []string{realScanner},
+	if chk := checkProviderArtifactScanners(config.ProviderArtifactConfig{
+		ActiveContentCommand: []string{loopA},
 		MalwareCommand:       []string{realScanner},
-	})
-	if chk.Status != "ok" || !strings.Contains(chk.Detail, "does not execute scanners") {
-		t.Fatalf("real scanners want ok with static-scope disclosure, got %+v", chk)
+	}); chk.Status != "fail" {
+		t.Fatalf("symlink loop want fail, got %+v", chk)
 	}
+
+	// 2. Onboarding fail-closed placeholder and benign dangling symlink -> WARN in doctor, os.ErrNotExist at startup.
+	for _, missing := range [][]string{
+		{onboardingActiveContentScannerPlaceholder},
+		{danglingBenign},
+	} {
+		if _, err := validateProductionArtifactScanner(missing); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("missing scanner %v want os.ErrNotExist, got %v", missing, err)
+		}
+		chk := checkProviderArtifactScanners(config.ProviderArtifactConfig{
+			ActiveContentCommand: missing,
+			MalwareCommand:       []string{realScanner},
+		})
+		if chk.Status != "warn" {
+			t.Fatalf("missing scanner %v want warn, got %+v", missing, chk)
+		}
+	}
+
+	// 3. Non-executable file, directory, FIFO, and ENOTDIR symlink traversals -> FAIL in both doctor and startup (not os.ErrNotExist).
+	for _, invalid := range [][]string{{nonExec}, {scannerDir}, {scannerFIFO}} {
+		_, err := validateProductionArtifactScanner(invalid)
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("invalid target %v want non-ENOENT error, got %v", invalid, err)
+		}
+		chk := checkProviderArtifactScanners(config.ProviderArtifactConfig{
+			ActiveContentCommand: invalid,
+			MalwareCommand:       []string{realScanner},
+		})
+		if chk.Status != "fail" {
+			t.Fatalf("invalid target %v want fail, got %+v", invalid, chk)
+		}
+	}
+	for _, badTraverse := range [][]string{{enotdirDotDot}, {enotdirTrailingSlash}} {
+		_, err := validateProductionArtifactScanner(badTraverse)
+		if !errors.Is(err, syscall.ENOTDIR) {
+			t.Fatalf("non-directory traversal %v want syscall.ENOTDIR, got %v", badTraverse, err)
+		}
+		chk := checkProviderArtifactScanners(config.ProviderArtifactConfig{
+			ActiveContentCommand: badTraverse,
+			MalwareCommand:       []string{realScanner},
+		})
+		if chk.Status != "fail" {
+			t.Fatalf("non-directory traversal %v want fail, got %+v", badTraverse, chk)
+		}
+	}
+
+	// 4. Positive compatibility: regular files, benign gnu* names, parent dir literally named "true",
+	//    absolute/relative/multi-hop symlinks, symlinked parent dirs, and kernel-exact non-lexical
+	//    symlink + ".." resolution MUST ALL succeed in BOTH startup and doctor.
+	gnuBenignScanner := filepath.Join(dir, "gnuscanner")
+	if err := os.WriteFile(gnuBenignScanner, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	trueNamedDir := filepath.Join(dir, "positive", "true")
+	if err := os.MkdirAll(trueNamedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	inTrueDirScanner := filepath.Join(trueNamedDir, "real-scanner")
+	if err := os.WriteFile(inTrueDirScanner, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	absSymValid := filepath.Join(dir, "abs-valid-scanner")
+	if err := os.Symlink(realScanner, absSymValid); err != nil {
+		t.Fatal(err)
+	}
+	relSymSubdir := filepath.Join(dir, "links", "sub")
+	if err := os.MkdirAll(relSymSubdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	relSymValid := filepath.Join(relSymSubdir, "rel-valid-scanner")
+	if err := os.Symlink("../../real-scanner", relSymValid); err != nil {
+		t.Fatal(err)
+	}
+	multiHopValid := filepath.Join(dir, "multi-hop-valid")
+	if err := os.Symlink(relSymValid, multiHopValid); err != nil {
+		t.Fatal(err)
+	}
+	validParentSym := filepath.Join(dir, "links-alias")
+	if err := os.Symlink(relSymSubdir, validParentSym); err != nil {
+		t.Fatal(err)
+	}
+	relViaValidSymParent := filepath.Join(validParentSym, "rel-valid-scanner")
+	// Kernel-exact non-lexical symlink resolution: link -> sublink/../kernel-scanner
+	// where sublink -> other/nested and kernel-scanner lives in other/kernel-scanner
+	// (lexical filepath.Clean would wrongly collapse sublink/.. to the wrong dir).
+	otherDir := filepath.Join(dir, "other")
+	otherNestedDir := filepath.Join(otherDir, "nested")
+	if err := os.MkdirAll(otherNestedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	kernelScanner := filepath.Join(otherDir, "kernel-scanner")
+	if err := os.WriteFile(kernelScanner, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	carrierDir := filepath.Join(dir, "carrier")
+	if err := os.MkdirAll(carrierDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(otherNestedDir, filepath.Join(carrierDir, "sublink")); err != nil {
+		t.Fatal(err)
+	}
+	nonLexicalValid := filepath.Join(carrierDir, "non-lexical-valid")
+	if err := os.Symlink("sublink/../kernel-scanner", nonLexicalValid); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, good := range [][]string{
+		{realScanner},
+		{gnuBenignScanner},
+		{inTrueDirScanner},
+		{absSymValid},
+		{relSymValid},
+		{multiHopValid},
+		{relViaValidSymParent},
+		{nonLexicalValid},
+	} {
+		if _, err := validateProductionArtifactScanner(good); err != nil {
+			t.Fatalf("valid scanner %v startup admission failed: %v", good, err)
+		}
+		chk := checkProviderArtifactScanners(config.ProviderArtifactConfig{
+			ActiveContentCommand: good,
+			MalwareCommand:       []string{realScanner},
+		})
+		if chk.Status != "ok" || !strings.Contains(chk.Detail, "does not execute scanners") {
+			t.Fatalf("valid scanner %v want ok with static-scope disclosure, got %+v", good, chk)
+		}
+	}
+
+	// 5. Unprivileged directory search-permission check: traversing "noexec-dir/../missing"
+	//    must preserve kernel EACCES (doctor fail, NOT downgraded to ENOENT warn).
+	t.Run("unprivileged_dotdot_eacces", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("requires non-root euid so kernel enforces directory search permission (EACCES)")
+		}
+		noExecDir := filepath.Join(dir, "noexec-dir")
+		if err := os.MkdirAll(noExecDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(noExecDir, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(noExecDir, 0o700) })
+
+		symNoExecDotDot := filepath.Join(dir, "sym-noexec-dotdot")
+		if err := os.Symlink("noexec-dir/../missing-scanner", symNoExecDotDot); err != nil {
+			t.Fatal(err)
+		}
+		_, err := validateProductionArtifactScanner([]string{symNoExecDotDot})
+		if !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("noexec-dir/../missing want os.ErrPermission, got %v", err)
+		}
+		chk := checkProviderArtifactScanners(config.ProviderArtifactConfig{
+			ActiveContentCommand: []string{symNoExecDotDot},
+			MalwareCommand:       []string{realScanner},
+		})
+		if chk.Status != "fail" {
+			t.Fatalf("noexec-dir/../missing want fail (not warn), got %+v", chk)
+		}
+	})
 }
 
 func TestCheckMaterialAgentSocketV1Layout(t *testing.T) {

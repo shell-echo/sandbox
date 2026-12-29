@@ -543,19 +543,20 @@ func checkProviderArtifactScanners(artifact config.ProviderArtifactConfig) docto
 		}
 		if _, err := validateProductionArtifactScanner(spec.argv); err != nil {
 			switch {
-			case errors.Is(err, errScannerNoOpCommand) || errors.Is(err, errScannerNotCleanAbsolute) || errors.Is(err, errScannerWorldWritable):
+			case errors.Is(err, errScannerNoOpCommand) ||
+				errors.Is(err, errScannerNotCleanAbsolute) ||
+				errors.Is(err, errScannerWorldWritable) ||
+				errors.Is(err, errScannerSymlinkLoop):
 				fails = append(fails, fmt.Sprintf("%s: %v", spec.field, err))
-			default:
+			case errors.Is(err, os.ErrNotExist):
 				exe := spec.argv[0]
-				if _, statErr := os.Stat(exe); errors.Is(statErr, os.ErrNotExist) {
-					if exe == spec.placeholder {
-						warns = append(warns, fmt.Sprintf("%s uses uninstalled onboarding placeholder %s (fail-closed at startup)", spec.field, exe))
-					} else {
-						warns = append(warns, fmt.Sprintf("%s executable %q not found on host (fail-closed at startup)", spec.field, exe))
-					}
+				if exe == spec.placeholder {
+					warns = append(warns, fmt.Sprintf("%s uses uninstalled onboarding placeholder %s (fail-closed at startup)", spec.field, exe))
 				} else {
-					fails = append(fails, fmt.Sprintf("%s (%q) failed executable admission: %v", spec.field, exe, err))
+					warns = append(warns, fmt.Sprintf("%s executable %q not found on host (fail-closed at startup)", spec.field, exe))
 				}
+			default:
+				fails = append(fails, fmt.Sprintf("%s (%q) failed executable admission: %v", spec.field, spec.argv[0], err))
 			}
 		}
 	}
