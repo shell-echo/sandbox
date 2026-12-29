@@ -9,7 +9,7 @@ import (
 
 const (
 	defaultRuntimeDriver                       = RuntimeFakeDriver
-	defaultRuntimeDockerImage                  = "alpine:3.23"
+	defaultRuntimeDockerImage                  = "alpine:3.24"
 	defaultRuntimeDockerPullPolicy             = DockerPullIfNotPresent
 	defaultRuntimeDockerMemoryBytes      int64 = 512 << 20
 	defaultRuntimeDockerNanoCPUs         int64 = 1_000_000_000

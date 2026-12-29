@@ -4,7 +4,7 @@ set -euo pipefail
 # Lightweight container cold-start benchmark for sandbox images.
 # Measures Docker container create+start+ready latency and RSS memory footprint.
 
-IMAGE="${SANDBOX_BENCH_IMAGE:-alpine:3.23}"
+IMAGE="${SANDBOX_BENCH_IMAGE:-alpine:3.24}"
 RUNS="${SANDBOX_BENCH_RUNS:-5}"
 
 if ! command -v docker >/dev/null 2>&1; then

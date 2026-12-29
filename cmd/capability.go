@@ -271,7 +271,7 @@ spec:
   lifecycle:
     idle_detach_ttl_seconds: 600
 `, id, id, id, imageRef, id),
-			"Dockerfile": `FROM alpine:3.23
+			"Dockerfile": `FROM alpine:3.24
 
 RUN apk add --no-cache ca-certificates python3 \
     && addgroup -g 1000 sandbox \
@@ -360,7 +360,7 @@ spec:
   lifecycle:
     idle_detach_ttl_seconds: 600
 `, id, id, id, imageRef, id),
-		"Dockerfile": `FROM alpine:3.23
+		"Dockerfile": `FROM alpine:3.24
 
 RUN apk add --no-cache ca-certificates bash git \
     && addgroup -g 1000 sandbox \

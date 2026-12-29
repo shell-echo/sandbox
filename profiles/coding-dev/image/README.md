@@ -12,7 +12,7 @@ docker build -t sandbox-coding-dev:local profiles/coding-dev/image
 
 # Reproducible digest-pinned build (recommended):
 docker build \
-  --build-arg BASE_IMAGE=docker.io/library/alpine:3.23 \
+  --build-arg BASE_IMAGE=docker.io/library/alpine:3.24 \
   --build-arg BASE_IMAGE_DIGEST=sha256:<alpine-3.23-manifest-digest> \
   -t sandbox-coding-dev:pinned \
   profiles/coding-dev/image

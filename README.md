@@ -76,7 +76,7 @@ See [Architecture](docs/architecture.md) for the detailed component and lifecycl
 
 | Area | What It Gives You | Docs |
 | :--- | :--- | :--- |
-| **Lightweight Coding Base** | `13 MiB` default `coding` image (`alpine:3.23`) with sync/streaming exec, PTY terminal, and server-side Warm Pool support (`composable` / DeerFlow); pair with `coding-dev` (or any Python-equipped image) for stateful Python interpreter contexts. | [Quickstart](docs/quickstart.md) |
+| **Lightweight Coding Base** | `13 MiB` default `coding` image (`alpine:3.24`) with sync/streaming exec, PTY terminal, and server-side Warm Pool support (`composable` / DeerFlow); pair with `coding-dev` (or any Python-equipped image) for stateful Python interpreter contexts. | [Quickstart](docs/quickstart.md) |
 | **On-Demand Capability Slots** | Local `sandbox serve` starts from one tiny Workspace and plugs in `browser`, `desktop`, `vscode`, `jupyter`, or custom tools sharing `/mnt/user-data`; idle slots auto-reclaim and disabled IDEs keep `0` footprint. | [Composable Guide](docs/composable-capabilities.md) |
 | **Open Plugin Standard** | Built-in and third-party capabilities share one `sandbox.capability/v1` schema, policy ceiling compiler, CLI scaffolding, and atomic `SIGHUP` hot reload. | [Plugin Standard](docs/capability-plugin-standard.md) |
 | **Snapshots & Seekable Recording** | Local SHA-256-verified workspace rollback/cloning, plus optional viewer-independent continuous recording into crash-safe, seekable VP8 WebM with HTTP `206` Range streaming. | [Streaming & Recording](docs/streaming-and-recording.md) |

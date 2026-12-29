@@ -185,7 +185,7 @@
     <text x="170" y="707" text-anchor="middle" class="card-sub" fill="#92400E">配额账本 · PITR 备份</text>
 
     <rect x="308" y="657" width="244" height="58" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.2"/>
-    <text x="430" y="677" text-anchor="middle" class="card-title" fill="#78350F">Valkey / Redis 8</text>
+    <text x="430" y="677" text-anchor="middle" class="card-title" fill="#78350F">Valkey / Redis 9</text>
     <text x="430" y="693" text-anchor="middle" class="card-sub" fill="#92400E">共享容量配额</text>
     <text x="430" y="707" text-anchor="middle" class="card-sub" fill="#92400E">会话与授权实时吊销</text>
 

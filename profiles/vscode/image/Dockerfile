@@ -4,11 +4,11 @@
 # exposing HTTP/WebSocket strictly over /run/sandbox-cap/cap.sock to the
 # authenticated host UDS Gateway.
 
-ARG BASE_IMAGE=docker.io/library/debian:bookworm-slim
+ARG BASE_IMAGE=docker.io/library/debian:trixie-slim
 FROM ${BASE_IMAGE}
 
 ARG TARGETARCH
-ARG CODE_SERVER_VERSION=4.96.4
+ARG CODE_SERVER_VERSION=4.151.0
 
 ENV DEBIAN_FRONTEND=noninteractive \
     HOME=/home/sandbox \

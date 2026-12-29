@@ -8,7 +8,7 @@ This directory contains the hardened container image build contexts and security
 
 | Path | Capability / Role | Surface Scope | Notes |
 | :--- | :--- | :--- | :--- |
-| [`coding/capability.yaml`](coding/capability.yaml) | `coding` default preset | Local Composable | Embedded official `sandbox.capability/v1` manifest for the default lightweight `alpine:3.23` base. |
+| [`coding/capability.yaml`](coding/capability.yaml) | `coding` default preset | Local Composable | Embedded official `sandbox.capability/v1` manifest for the default lightweight `alpine:3.24` base. |
 | [`coding-shell/`](coding-shell/) | `coding` locked image | Provider / Product + Local | Ultra-lightweight non-root (`65532:65532`) read-only rootfs coding & shell runtime. |
 | [`coding-dev/`](coding-dev/capability.yaml) | `coding-dev` CLI base | Local Composable | Lean Alpine 3.23 non-root (`1000:1000`) developer CLI base (`bash`, `git`, `curl`, `jq`, `ripgrep`, `python3`, `nodejs`/`npm`) with standard `capability.yaml`. |
 | [`browser/`](browser/capability.yaml) | `browser` capability | Provider / Product + Local | Hardened Chromium runtime with `capability.yaml` and custom `chromium-seccomp.json` (derived from Playwright under Apache-2.0). |

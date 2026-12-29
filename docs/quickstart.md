@@ -23,7 +23,7 @@ In another terminal, run the quickstart script:
 
 ## 2. One-Command All-in-One Stack (Docker Compose)
 
-Start `sandbox` alongside PostgreSQL 18, Valkey 8, and MinIO:
+Start `sandbox` alongside PostgreSQL 18, Valkey 9, and MinIO:
 
 ```bash
 docker compose -f deploy/docker-compose.yml up -d

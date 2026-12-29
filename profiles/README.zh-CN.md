@@ -8,7 +8,7 @@
 
 | 路径 | 能力 / 角色 | 适用接口面 | 说明 |
 | :--- | :--- | :--- | :--- |
-| [`coding/capability.yaml`](coding/capability.yaml) | `coding` 默认预设 | 仅 Local Composable | 默认启用的轻量 `alpine:3.23` 底座，遵循 `sandbox.capability/v1` 标准清单。 |
+| [`coding/capability.yaml`](coding/capability.yaml) | `coding` 默认预设 | 仅 Local Composable | 默认启用的轻量 `alpine:3.24` 底座，遵循 `sandbox.capability/v1` 标准清单。 |
 | [`coding-shell/`](coding-shell/) | `coding` 锁定生产镜像 | Provider / Product + Local | 极轻非 root（`65532:65532`）只读根文件系统代码执行与远程 Shell 运行时。 |
 | [`coding-dev/`](coding-dev/capability.yaml) | `coding-dev` CLI 开发底座 | 仅 Local Composable | 轻量 Alpine 3.23 非 root（`1000:1000`）常用开发工具链底座（`bash`/`git`/`curl`/`jq`/`ripgrep`/`python3`/`nodejs`），附带标准 `capability.yaml`。 |
 | [`browser/`](browser/capability.yaml) | `browser` 能力 | Provider / Product + Local | 加固 Chromium 运行时，附带标准 `capability.yaml` 与定制 `chromium-seccomp.json`。 |

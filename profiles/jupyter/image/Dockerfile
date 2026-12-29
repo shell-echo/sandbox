@@ -4,12 +4,12 @@
 # exposing HTTP/WebSocket strictly over /run/sandbox-cap/cap.sock to the
 # authenticated host UDS Gateway.
 
-ARG BASE_IMAGE=docker.io/library/python:3.12-slim-bookworm
+ARG BASE_IMAGE=docker.io/library/python:3.13-slim-trixie
 FROM ${BASE_IMAGE}
 
-ARG JUPYTERLAB_VERSION=4.3.5
-ARG JUPYTER_SERVER_VERSION=2.15.0
-ARG IPYKERNEL_VERSION=6.29.5
+ARG JUPYTERLAB_VERSION=4.7.0
+ARG JUPYTER_SERVER_VERSION=2.21.3
+ARG IPYKERNEL_VERSION=7.4.0
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \

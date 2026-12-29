@@ -36,7 +36,7 @@ path = "./local-solo/instances.json"
 driver = "docker"
 
 [runtime.docker]
-image = "alpine:3.23"
+image = "alpine:3.24"
 pull_policy = "if_not_present"
 memory_bytes = 536870912
 nano_cpus = 1000000000

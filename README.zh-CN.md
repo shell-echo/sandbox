@@ -76,7 +76,7 @@
 
 | 能力领域 | 解决什么问题 | 详细文档 |
 | :--- | :--- | :--- |
-| **轻量代码底座** | 默认 `coding` 镜像仅 `13 MiB`（`alpine:3.23`），支持同步/流式命令、PTY 终端与服务端 Warm Pool（`composable` / DeerFlow）；搭配内置 `python3` 的 `coding-dev`（或自定义 Python 镜像）即可开启有状态 Python 解释器上下文。 | [快速上手](docs/quickstart.zh-CN.md) |
+| **轻量代码底座** | 默认 `coding` 镜像仅 `13 MiB`（`alpine:3.24`），支持同步/流式命令、PTY 终端与服务端 Warm Pool（`composable` / DeerFlow）；搭配内置 `python3` 的 `coding-dev`（或自定义 Python 镜像）即可开启有状态 Python 解释器上下文。 | [快速上手](docs/quickstart.zh-CN.md) |
 | **按需能力槽位** | 本地 `sandbox serve` 从一个轻量工作区起步，按需挂载浏览器、云桌面、VS Code、Jupyter 或自定义插件，共享 `/mnt/user-data`；闲置自动回收，不用时 `0` 资源常驻。 | [可组合能力层](docs/composable-capabilities.zh-CN.md) |
 | **开放插件与热重载** | 内置能力与第三方扩展共用 `sandbox.capability/v1` 标准与安全上限校验，配套脚手架 CLI，支持 `SIGHUP` 原子热重载。 | [能力插件标准](docs/capability-plugin-standard.zh-CN.md) |
 | **快照回滚与旁路录屏** | 支持本地 SHA-256 校验的工作区快照回滚与同租户克隆；可选连续旁路录屏，抗崩溃落盘并支持进度条拖拽与分段下载。 | [实时流与录屏](docs/streaming-and-recording.zh-CN.md) |

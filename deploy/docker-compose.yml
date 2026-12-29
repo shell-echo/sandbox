@@ -54,7 +54,7 @@ services:
       retries: 15
 
   valkey:
-    image: ghcr.io/valkey-io/valkey:8-alpine
+    image: ghcr.io/valkey-io/valkey:9-alpine
     command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb"]
     mem_limit: 256m
     healthcheck:

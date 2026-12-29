@@ -14,7 +14,7 @@ spec:
   adapter: exec
   default_enabled: true
   runtime:
-    image: "alpine:3.23"
+    image: "alpine:3.24"
     command:
       - "/bin/sh"
       - "-c"

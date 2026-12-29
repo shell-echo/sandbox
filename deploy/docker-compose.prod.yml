@@ -51,7 +51,7 @@ services:
     restart: unless-stopped
 
   valkey:
-    image: ghcr.io/valkey-io/valkey:8-alpine
+    image: ghcr.io/valkey-io/valkey:9-alpine
     command: ["valkey-server", "--appendonly", "yes", "--maxmemory", "256mb"]
     mem_limit: 384m
     pids_limit: 64

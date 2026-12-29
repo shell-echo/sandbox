@@ -791,7 +791,7 @@ path = 'data/instances.json'
 
 [runtime.docker]
 host = ''                       # empty uses DOCKER_HOST or the default Docker socket
-image = 'alpine:3.23'
+image = 'alpine:3.24'
 pull_policy = 'if_not_present'  # never | if_not_present | always
 memory_bytes = 536870912        # 512 MiB
 nano_cpus = 1000000000          # 1 CPU
