@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -300,12 +301,16 @@ func decodeCreateRequest(document []byte, admitted admission.AdmissionContext, n
 	if err := validateCreateCapabilityRequirements(request.Spec, capabilities); err != nil {
 		return lifecycle.CreateRequest{}, errUnsupportedCreateCapability
 	}
-	if len(codingPin) > 0 && codingPin[0] != nil && request.Spec.RuntimeProfile == "sandbox-coding-shell-v1" {
-		if err := validateCodingCreateSpecPin(request.Spec, *codingPin[0]); err != nil {
-			return lifecycle.CreateRequest{}, errUnsupportedCreateCapability
+	var activeCodingPin *CodingCreateSpecPin
+	if len(codingPin) > 0 && codingPin[0] != nil {
+		activeCodingPin = codingPin[0]
+		if request.Spec.RuntimeProfile == lifecycle.CodingShellRuntimeProfile {
+			if err := validateCodingCreateSpecPin(request.Spec, *activeCodingPin); err != nil {
+				return lifecycle.CreateRequest{}, errUnsupportedCreateCapability
+			}
 		}
 	}
-	networkPolicy, err := projectCreateNetworkPolicy(request.Spec)
+	networkPolicy, err := projectCreateNetworkPolicyWithPin(request.Spec, activeCodingPin)
 	if err != nil {
 		return lifecycle.CreateRequest{}, err
 	}
@@ -387,6 +392,10 @@ func validateCodingCreateSpecPin(spec providerv1.SandboxSpec, pin CodingCreateSp
 }
 
 func projectCreateNetworkPolicy(spec providerv1.SandboxSpec) (lifecycle.NetworkPolicy, error) {
+	return projectCreateNetworkPolicyWithPin(spec, nil)
+}
+
+func projectCreateNetworkPolicyWithPin(spec providerv1.SandboxSpec, codingPin *CodingCreateSpecPin) (lifecycle.NetworkPolicy, error) {
 	switch spec.Network.Mode {
 	case providerv1.NetworkNone:
 		if spec.Network.PolicyReference != "" ||
@@ -396,9 +405,21 @@ func projectCreateNetworkPolicy(spec providerv1.SandboxSpec) (lifecycle.NetworkP
 		}
 		return lifecycle.NetworkPolicy{Mode: lifecycle.NetworkNone}, nil
 	case providerv1.NetworkRestricted:
-		if spec.RuntimeProfile != lifecycle.BrowserRuntimeProfile && spec.RuntimeProfile != lifecycle.DesktopRuntimeProfile || spec.Network.PolicyReference == "" ||
+		if spec.Network.PolicyReference == "" ||
 			spec.Network.EgressGatewayRequired == nil || !*spec.Network.EgressGatewayRequired ||
 			lifecycle.ValidateIdentifier(spec.Network.PolicyReference) != nil {
+			return lifecycle.NetworkPolicy{}, errors.New("Provider restricted network policy is invalid")
+		}
+		switch spec.RuntimeProfile {
+		case lifecycle.BrowserRuntimeProfile, lifecycle.DesktopRuntimeProfile:
+		case lifecycle.CodingShellRuntimeProfile:
+			if codingPin == nil || len(codingPin.AllowedNetworkPolicies) == 0 {
+				return lifecycle.NetworkPolicy{}, errors.New("Provider restricted network policy is not enabled for coding runtime")
+			}
+			if !slices.Contains(codingPin.AllowedNetworkPolicies, spec.Network.PolicyReference) {
+				return lifecycle.NetworkPolicy{}, errUnsupportedCreateCapability
+			}
+		default:
 			return lifecycle.NetworkPolicy{}, errors.New("Provider restricted network policy is invalid")
 		}
 		return lifecycle.NetworkPolicy{

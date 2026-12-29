@@ -332,6 +332,26 @@ allow_redirects = true
 		t.Fatalf("EffectiveAllowedPorts() = %v, want [80 443]", ports)
 	}
 
+	validWildcardWithDenied := validConfig + `
+[composable]
+enabled = true
+
+[composable.network_policies.github-scoped]
+mode = "allowlist"
+allowed_hosts = ["github.com", "*.github.com"]
+denied_hosts = ["gist.github.com"]
+allowed_ports = [443]
+idle_timeout_seconds = 90
+max_tunnel_duration_seconds = 600
+max_slot_bytes_total = 1073741824
+`
+	if err := Load(writeConfig(t, validWildcardWithDenied)); err != nil {
+		t.Fatalf("Load valid allowlist with wildcard + denied_hosts failed: %v", err)
+	}
+	if got := Composable.NetworkPolicies["github-scoped"]; got.IdleTimeoutSeconds != 90 || got.MaxSlotBytesTotal != 1073741824 {
+		t.Fatalf("unexpected committed extended policy fields: %+v", got)
+	}
+
 	validUpstream := validConfig + `
 [composable]
 enabled = true
@@ -385,12 +405,44 @@ mode = "open_all"
 mode = "public_web"
 allowed_hosts = ["docs.python.org"]
 `,
-		"allowlist_with_denied_hosts": `
+		"unsafe_wildcard_public_suffix": `
 [composable.network_policies.bad]
 mode = "allowlist"
-allowed_hosts = ["docs.python.org"]
+allowed_hosts = ["*.github.io"]
 allowed_ports = [443]
-denied_hosts = ["evil.example.com"]
+`,
+		"unsafe_wildcard_icann_suffix": `
+[composable.network_policies.bad]
+mode = "allowlist"
+allowed_hosts = ["*.co.uk"]
+allowed_ports = [443]
+`,
+		"max_response_bytes_too_small": `
+[composable.network_policies.bad]
+mode = "public_web"
+max_response_bytes = 512
+`,
+		"timeout_seconds_above_60": `
+[composable.network_policies.bad]
+mode = "public_web"
+timeout_seconds = 90
+`,
+		"upstream_creds_file_without_proxy": `
+[composable.network_policies.bad]
+mode = "public_web"
+upstream_proxy_credentials_file = "/etc/sandbox/proxy.creds"
+`,
+		"upstream_creds_file_relative_path": `
+[composable.network_policies.bad]
+mode = "public_web"
+upstream_proxy = "http://127.0.0.1:7890"
+upstream_proxy_credentials_file = "relative/proxy.creds"
+`,
+		"upstream_dual_credentials": `
+[composable.network_policies.bad]
+mode = "public_web"
+upstream_proxy = "http://u:p@127.0.0.1:7890"
+upstream_proxy_credentials_file = "/etc/sandbox/proxy.creds"
 `,
 		"invalid_denied_host_ip": `
 [composable.network_policies.bad]
@@ -435,9 +487,19 @@ allowed_ports = [80, 443]
 denied_hosts = ["internal.example.com"]
 max_tunnels_per_slot = 8
 max_tunnel_bytes_total = 67108864
+max_slot_bytes_total = 536870912
 max_tunnel_bytes_per_second = 1048576
 max_dns_qps = 20
 max_connect_qps = 10
+
+[composable.network_policies.corp-proxied]
+mode = "allowlist"
+allowed_hosts = ["pypi.org", "*.pythonhosted.org"]
+allowed_ports = [443]
+upstream_proxy = "https://proxy.corp.example.com:8443"
+upstream_proxy_credentials_file = "/etc/sandbox/corp-proxy.creds"
+upstream_proxy_ca_file = "/etc/sandbox/corp-ca.pem"
+upstream_resolve_dns = true
 `
 	if err := Load(writeConfig(t, validGW)); err != nil {
 		t.Fatalf("expected valid egress_gateway config accepted, got: %v", err)
@@ -482,6 +544,34 @@ enabled = true
 image = "sandbox/egress-gateway:local"
 uplink_network = "sandbox-uplink"
 mystery = true
+`,
+		"gateway_invalid_port_8443": `
+[composable.egress_gateway]
+enabled = true
+image = "sandbox/egress-gateway:local"
+uplink_network = "sandbox-uplink"
+[composable.network_policies.bad-port]
+mode = "allowlist"
+allowed_hosts = ["github.com"]
+allowed_ports = [8443]
+`,
+		"gateway_upstream_loopback_rejected": `
+[composable.egress_gateway]
+enabled = true
+image = "sandbox/egress-gateway:local"
+uplink_network = "sandbox-uplink"
+[composable.network_policies.bad-up]
+mode = "public_web"
+upstream_proxy = "http://127.0.0.1:7890"
+`,
+		"gateway_upstream_embedded_creds_rejected": `
+[composable.egress_gateway]
+enabled = true
+image = "sandbox/egress-gateway:local"
+uplink_network = "sandbox-uplink"
+[composable.network_policies.bad-up-creds]
+mode = "public_web"
+upstream_proxy = "http://user:pass@proxy.corp.example.com:3128"
 `,
 	} {
 		t.Run(name, func(t *testing.T) {

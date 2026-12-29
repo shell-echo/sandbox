@@ -254,10 +254,20 @@ func runLegacyServeDoctorChecks(target string, usedDefaults bool) []doctorCheck 
 
 	if (config.Application == nil || config.Application.Mode != config.ApplicationProductionMode) &&
 		config.Composable != nil && config.Composable.Enabled &&
-		len(config.Composable.NetworkPolicies) > 0 &&
-		strings.TrimSpace(config.Composable.UDS.EgressSocketRoot) != "" &&
-		config.Runtime != nil && config.Runtime.Driver == config.RuntimeDockerDriver {
-		checks = append(checks, checkEgressUDSPlatform(config.Runtime.Docker.Host))
+		len(config.Composable.NetworkPolicies) > 0 {
+		switch {
+		case config.Composable.EgressGateway.Enabled && config.Runtime != nil && config.Runtime.Driver == config.RuntimeDockerDriver:
+			checks = append(checks, checkEgressGatewayRuntime(config.Runtime.Docker.Host, config.Composable.EgressGateway))
+		case strings.TrimSpace(config.Composable.UDS.EgressSocketRoot) != "" && config.Runtime != nil && config.Runtime.Driver == config.RuntimeDockerDriver:
+			checks = append(checks, checkEgressUDSPlatform(config.Runtime.Docker.Host))
+		case !config.Composable.EgressGateway.Enabled && strings.TrimSpace(config.Composable.UDS.EgressSocketRoot) == "":
+			checks = append(checks, doctorCheck{
+				Name:   "composable_egress_transport",
+				Status: "warn",
+				Detail: fmt.Sprintf("%d composable network_policies configured, but neither [composable.egress_gateway] nor [composable.uds].egress_socket_root is enabled", len(config.Composable.NetworkPolicies)),
+				Hint:   "Enable [composable.egress_gateway] (recommended cross-platform) or [composable.uds].egress_socket_root (native Linux only) so workspaces can use network_policy_ref",
+			})
+		}
 	}
 
 	apiAddr := "127.0.0.1:8080"
@@ -305,7 +315,71 @@ func checkContainerRuntime() doctorCheck {
 	}
 }
 
-const egressUDSPlatformHint = "Run `sandbox serve` on native Linux or inside a Linux VM (e.g. Colima/Lima VM alongside dockerd) so host and containers share the Linux kernel; keep slot NetworkMode=\"none\" intact"
+const egressUDSPlatformHint = "Enable [composable.egress_gateway] for cross-platform transparent restricted egress (works on macOS Docker Desktop and Linux), or run `sandbox serve` on native Linux / inside a Linux VM alongside dockerd so host and containers share the Linux kernel"
+
+func checkEgressGatewayRuntime(configuredDockerHost string, gwCfg config.ComposableEgressGatewayConfig) doctorCheck {
+	path, err := exec.LookPath("docker")
+	if err != nil {
+		return doctorCheck{
+			Name:   "egress_gateway_runtime",
+			Status: "warn",
+			Detail: "docker CLI not found; cannot verify composable egress gateway image and uplink network",
+			Hint:   "Install Docker and pre-create the dedicated uplink_network + gateway image",
+		}
+	}
+	runDocker := func(args ...string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, path, args...)
+		if host := strings.TrimSpace(configuredDockerHost); host != "" {
+			cmd.Env = envWithDockerHost(host)
+		}
+		return cmd.Output()
+	}
+	if _, err := runDocker("image", "inspect", gwCfg.Image); err != nil {
+		return doctorCheck{
+			Name:   "egress_gateway_runtime",
+			Status: "warn",
+			Detail: fmt.Sprintf("egress gateway image %q not present locally", gwCfg.Image),
+			Hint:   fmt.Sprintf("Build it with: docker build -f profiles/egress-gateway/Dockerfile -t %s .", gwCfg.Image),
+		}
+	}
+	netOut, err := runDocker("network", "inspect", gwCfg.UplinkNetwork, "--format", "{{json .}}")
+	if err != nil {
+		return doctorCheck{
+			Name:   "egress_gateway_runtime",
+			Status: "fail",
+			Detail: fmt.Sprintf("dedicated uplink_network %q does not exist or Docker daemon is unreachable", gwCfg.UplinkNetwork),
+			Hint:   fmt.Sprintf("Create it with: docker network create --driver bridge -o com.docker.network.bridge.enable_icc=false %s", gwCfg.UplinkNetwork),
+		}
+	}
+	var netInfo struct {
+		Driver     string `json:"Driver"`
+		Internal   bool   `json:"Internal"`
+		EnableIPv6 bool   `json:"EnableIPv6"`
+	}
+	if err := json.Unmarshal(netOut, &netInfo); err != nil {
+		return doctorCheck{
+			Name:   "egress_gateway_runtime",
+			Status: "fail",
+			Detail: fmt.Sprintf("failed to parse Docker inspect output for uplink_network %q", gwCfg.UplinkNetwork),
+			Hint:   fmt.Sprintf("Inspect %s manually and verify driver=bridge, internal=false, ipv6=false", gwCfg.UplinkNetwork),
+		}
+	}
+	if netInfo.Driver != "bridge" || netInfo.Internal || netInfo.EnableIPv6 {
+		return doctorCheck{
+			Name:   "egress_gateway_runtime",
+			Status: "fail",
+			Detail: fmt.Sprintf("uplink_network %q has unsafe settings (driver=%q internal=%v ipv6=%v)", gwCfg.UplinkNetwork, netInfo.Driver, netInfo.Internal, netInfo.EnableIPv6),
+			Hint:   fmt.Sprintf("Recreate %s as a non-internal IPv4 bridge with enable_icc=false", gwCfg.UplinkNetwork),
+		}
+	}
+	return doctorCheck{
+		Name:   "egress_gateway_runtime",
+		Status: "ok",
+		Detail: fmt.Sprintf("egress gateway image %q and dedicated bridge uplink %q are ready", gwCfg.Image, gwCfg.UplinkNetwork),
+	}
+}
 
 func checkEgressUDSPlatform(configuredDockerHost string) doctorCheck {
 	info, err := queryDockerPlatformInfo(configuredDockerHost)

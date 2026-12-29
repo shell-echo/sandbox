@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 )
@@ -60,6 +61,22 @@ func (e *mobyEngine) inspectImage(ctx context.Context, reference string) (imageI
 		info.healthRetries = result.Config.Healthcheck.Retries
 	}
 	return info, nil
+}
+
+func (e *mobyEngine) listNetworkSubnets(ctx context.Context) ([]netip.Prefix, error) {
+	result, err := e.client.NetworkList(ctx, client.NetworkListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	var out []netip.Prefix
+	for _, n := range result.Items {
+		for _, cfg := range n.IPAM.Config {
+			if cfg.Subnet.IsValid() {
+				out = append(out, cfg.Subnet)
+			}
+		}
+	}
+	return out, nil
 }
 
 func (e *mobyEngine) inspectNetwork(ctx context.Context, name string) (networkInfo, error) {
@@ -131,6 +148,18 @@ func (e *mobyEngine) inspectContainer(ctx context.Context, name string) (contain
 		privileged: value.HostConfig.Privileged, autoRemove: value.HostConfig.AutoRemove,
 		readOnlyRoot: value.HostConfig.ReadonlyRootfs, publishAllPorts: value.HostConfig.PublishAllPorts,
 		portBindings: len(value.HostConfig.PortBindings), binds: len(value.HostConfig.Binds), mounts: len(value.HostConfig.Mounts),
+		mountSpecs: func() []mountSpec {
+			specs := make([]mountSpec, 0, len(value.HostConfig.Mounts))
+			for _, m := range value.HostConfig.Mounts {
+				if m.Type == mount.TypeBind {
+					specs = append(specs, mountSpec{source: m.Source, target: m.Target, readOnly: m.ReadOnly})
+				} else {
+					// Record non-bind mount with empty source so validation rejects unexpected mount types.
+					specs = append(specs, mountSpec{target: m.Target, readOnly: m.ReadOnly})
+				}
+			}
+			return specs
+		}(),
 		tmpfs: cloneMap(value.HostConfig.Tmpfs), dns: len(value.HostConfig.DNS), extraHosts: len(value.HostConfig.ExtraHosts),
 		capAdd: append([]string(nil), value.HostConfig.CapAdd...), capDrop: append([]string(nil), value.HostConfig.CapDrop...),
 		securityOptions: append([]string(nil), value.HostConfig.SecurityOpt...), memoryBytes: value.HostConfig.Memory,
@@ -171,6 +200,15 @@ func (e *mobyEngine) createContainer(ctx context.Context, request containerReque
 		environment = append(environment, key+"="+value)
 	}
 	sort.Strings(environment)
+	var mobyMounts []mount.Mount
+	for _, m := range request.mounts {
+		mobyMounts = append(mobyMounts, mount.Mount{
+			Type:     mount.TypeBind,
+			Source:   m.source,
+			Target:   m.target,
+			ReadOnly: m.readOnly,
+		})
+	}
 	_, err = e.client.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name: request.name,
 		Config: &container.Config{
@@ -179,6 +217,7 @@ func (e *mobyEngine) createContainer(ctx context.Context, request containerReque
 		HostConfig: &container.HostConfig{
 			NetworkMode: container.NetworkMode(request.internalNetwork), CapDrop: []string{"ALL"},
 			SecurityOpt: []string{"no-new-privileges:true"}, ReadonlyRootfs: true, AutoRemove: false,
+			Mounts:    mobyMounts,
 			Sysctls:   map[string]string{"net.ipv4.ip_unprivileged_port_start": "0"},
 			Tmpfs:     map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=16777216,mode=1777"},
 			LogConfig: container.LogConfig{Type: "local", Config: map[string]string{"max-size": "10m", "max-file": "3"}},
@@ -203,6 +242,11 @@ func (e *mobyEngine) connectNetwork(ctx context.Context, networkName, containerN
 
 func (e *mobyEngine) startContainer(ctx context.Context, name string) error {
 	_, err := e.client.ContainerStart(ctx, name, client.ContainerStartOptions{})
+	return err
+}
+
+func (e *mobyEngine) stopContainer(ctx context.Context, name string, timeoutSeconds int) error {
+	_, err := e.client.ContainerStop(ctx, name, client.ContainerStopOptions{Timeout: &timeoutSeconds})
 	return err
 }
 

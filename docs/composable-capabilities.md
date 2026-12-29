@@ -130,9 +130,11 @@ enabled = false
 | Method | Route | Required Scope | Purpose |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/composable/capabilities` | `composable:read` | Discover enabled capabilities |
+| `GET` | `/composable/network-policies` | `composable:read` | List operator-predefined outbound network policies (sanitized summary: transport, mode, rules, digest, effective limits; never leaks upstream proxy/secrets) |
 | `POST` | `/composable/workspaces` | `composable:rw` | Create a Workspace with initial slots |
 | `GET` | `/composable/workspaces` | `composable:read` | List caller-tenant Workspaces |
 | `GET` | `/composable/workspaces/:id` | `composable:read` | Inspect Workspace & slots |
+| `GET` | `/composable/workspaces/:id/egress/events` | `composable:read` | Inspect recent sanitized egress allow/deny/quota/revoke events for a Workspace (`?limit=1..64`, bounded ring buffer prioritizing denials) |
 | `POST` | `/composable/workspaces/:id/slots` | `composable:rw` | On-demand attach a capability slot |
 | `POST` | `/composable/workspaces/:id/capabilities/:capability/ensure` | `composable:rw` | Idempotent plug-and-play ensure (reuses direct or composite slot, or hot-attaches on demand) |
 | `POST` | `/composable/workspaces/:id/exec` | `composable:rw` | Execute bounded command in Workspace (auto-attaching required capability slot if absent) |
@@ -175,7 +177,7 @@ Workspace creation and inspection return a monotonic `generation` field and matc
 
 > **Important**: `DELETE` handlers do **not** read a JSON request body. Always pass `If-Match` and/or `?expected_generation=<n>` on `DELETE` requests so generation preconditions are enforced.
 
-The stdio MCP server (`cmd/mcp-server`) automatically discovers enabled capabilities via `GET /composable/capabilities` and exposes 15 parameterized composable tools (`sandbox_capabilities_list`, `sandbox_workspace_create`, `sandbox_workspace_inspect`, `sandbox_slot_attach`, `sandbox_capability_ensure`, `sandbox_workspace_exec`, `sandbox_workspace_code_context_create`, `sandbox_workspace_code_run`, `sandbox_workspace_code_context_reset`, `sandbox_workspace_code_context_delete`, `sandbox_slot_detach`, `sandbox_snapshot_create`, `sandbox_snapshot_list`, `sandbox_snapshot_restore`, `sandbox_snapshot_delete`) alongside the core instance exec/streaming/stateful-code-interpreter tools. If discovery fails or Composable is disabled, the composable tools are hidden and rejected at call time (fail closed), and backend errors are mapped through a strict allowlist. MCP never exposes long-lived credentials or browser grant issuance.
+The stdio MCP server (`cmd/mcp-server`) automatically discovers enabled capabilities via `GET /composable/capabilities` and exposes 17 parameterized composable tools (`sandbox_capabilities_list`, `sandbox_network_policies_list`, `sandbox_workspace_egress_events`, `sandbox_workspace_create`, `sandbox_workspace_inspect`, `sandbox_slot_attach`, `sandbox_capability_ensure`, `sandbox_workspace_exec`, `sandbox_workspace_code_context_create`, `sandbox_workspace_code_run`, `sandbox_workspace_code_context_reset`, `sandbox_workspace_code_context_delete`, `sandbox_slot_detach`, `sandbox_snapshot_create`, `sandbox_snapshot_list`, `sandbox_snapshot_restore`, `sandbox_snapshot_delete`) alongside the core instance exec/streaming/stateful-code-interpreter tools. If discovery fails or Composable is disabled, the composable tools are hidden and rejected at call time (fail closed), and backend errors are mapped through a strict allowlist. MCP never exposes long-lived credentials or browser grant issuance.
 
 ---
 
@@ -378,10 +380,12 @@ egress_socket_root = "/run/sandbox-egress"
 egress_bridge_binary = "/usr/local/bin/sandbox-egress-bridge"
 egress_bridge_port = 18080
 
-# Mode 1: Strict exact-host allowlist (default)
+# Mode 1: Strict allowlist mode (default; supports exact hosts, PSL-guarded
+# '*.example.com' wildcards, and denied_hosts exclusions)
 [composable.network_policies.dev-approved-web]
 mode = "allowlist"
-allowed_hosts = ["docs.python.org", "pypi.org", "files.pythonhosted.org"]
+allowed_hosts = ["docs.python.org", "*.github.com", "pypi.org", "files.pythonhosted.org"]
+denied_hosts = ["admin.github.com"]
 allowed_ports = [443]
 allow_redirects = false
 max_response_bytes = 33554432
@@ -395,20 +399,23 @@ denied_hosts = ["internal.example.com", "*.restricted.example.org"]
 allow_redirects = true
 max_response_bytes = 33554432
 timeout_seconds = 30
-# Optional host-only upstream proxy (http://, https://, or socks5://); never exposed
-# to containers or GET /composable/network-policies.
-# upstream_proxy = "http://127.0.0.1:7890"
+# Optional corporate upstream proxy (http://, https://, or socks5://); supported on
+# both egress_gateway and uds_proxy, never exposed to containers or API responses.
+# upstream_proxy = "https://proxy.corp.example:8443"
+# upstream_proxy_credentials_file = "/run/sandbox/upstream-proxy.creds" # mode 0600
+# upstream_proxy_ca_file = "/etc/sandbox/corp-proxy-ca.pem"             # requires https://
 # upstream_resolve_dns = false
 ```
 
-- Workspaces reference a policy strictly by name: `POST /composable/workspaces` with `{"id": "ws-1", "capabilities": ["coding-dev"], "network_policy_ref": "public-research"}` (discoverable via `GET /composable/network-policies`, which returns `ref`, `mode`, `allowed_hosts`, `denied_hosts`, `allowed_ports`, `allow_redirects` and never leaks `upstream_proxy`).
-- Hot-attached slots on the same workspace (such as `browser` or `full`) automatically inherit `network_policy_ref`, receive their own isolated per-slot UDS + loopback bridge, and tear down active tunnels immediately on detach or workspace destroy.
+- Workspaces reference a policy strictly by name: `POST /composable/workspaces` with `{"id": "ws-1", "capabilities": ["coding-dev"], "network_policy_ref": "public-research"}` (discoverable via `GET /composable/network-policies`, which returns `ref`, `transport`, `mode`, `digest`, `allowed_hosts`, `denied_hosts`, `allowed_ports`, `allow_redirects`, and safe effective limits, and never leaks `upstream_proxy`, credentials, or file paths).
+- Both transports (`[composable.egress_gateway]` and `[composable.uds].egress_socket_root`) compile policies through the same `internal/egresscore` compiler: wildcard `allowed_hosts` (`*.example.com`, guarded against public/multi-tenant suffixes via `golang.org/x/net/publicsuffix`), `denied_hosts` exclusions in **both** `allowlist` and `public_web` (bare entries deny both apex and subdomains), shared per-slot/per-tunnel quotas, and sanitized egress observability (`GET /composable/workspaces/:id/egress/events` and MCP `sandbox_workspace_egress_events`, retaining recent allow/deny/quota/revoke events with priority retention for denials and automatic wipe on workspace destroy).
+- Hot-attached slots on the same workspace (such as `browser` or `full`) automatically inherit `network_policy_ref`, receive their own isolated per-slot gateway or UDS bridge, and tear down active tunnels immediately on detach or workspace destroy.
 - **Transparent loopback bridge (`egress_bridge_binary`)**:
   - When configured, the host validates the binary as a regular executable Linux ELF file, bind-mounts it **read-only** at `/run/sandbox-egress-bridge`, binds `127.0.0.1:<egress_bridge_port>` before starting the slot workload, and injects `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` (`http://127.0.0.1:18080`) plus `NO_PROXY`/`no_proxy` (`localhost,127.0.0.1,::1`) alongside `SANDBOX_EGRESS_SOCKET=/run/sandbox-egress/egress.sock`.
   - In `profiles/full/entrypoint.sh` (when `FULL_ENABLE_CDP=1`), Chromium automatically receives `--proxy-server` and `--proxy-bypass-list="<-loopback>;localhost;127.0.0.1"` while keeping the locked Provider `profiles/browser/image/publication.go` untouched.
 - **Cross-platform Transparent Restricted-Egress Gateway (`[composable.egress_gateway]`, ADR 0056 — recommended for macOS Docker Desktop, locked `browser` images, and non-proxy-aware CLIs)**:
-  - Instead of host UDS + `HTTP_PROXY`, each slot with `network_policy_ref` receives a dedicated `/29` `internal=true` Docker bridge and an unprivileged `scratch` gateway container (`USER 65532`, `--cap-drop ALL`, read-only rootfs, `net.ipv4.ip_unprivileged_port_start=0`) serving synthetic DNS (`:53`), transparent HTTP (`:80`), and transparent TLS SNI (`:443`) backed by `internal/egresscore`.
-  - Works identically on **native Linux Docker and macOS Docker Desktop** (zero VirtioFS UDS issues, zero `HTTP_PROXY` env vars, zero `iptables` / `CAP_NET_ADMIN`), with graceful `SIGTERM` tunnel drain + `Absent` cleanup verification and per-tunnel byte/rate/DNS quotas:
+  - Instead of host UDS + `HTTP_PROXY`, each slot with `network_policy_ref` receives a dedicated `/29` `internal=true` Docker bridge (`sandbox-egnet-*`) and an unprivileged `scratch` gateway container (`sandbox-egw-*`, `USER 65532`, `--cap-drop ALL`, read-only rootfs, `net.ipv4.ip_unprivileged_port_start=0`) serving synthetic DNS (`:53`), transparent HTTP (`:80`), and transparent TLS SNI (`:443`) backed by `internal/egresscore` and `internal/egressproxy` (for corporate upstream proxies with read-only mounted `upstream_proxy_credentials_file` and `upstream_proxy_ca_file`, zero direct fallback).
+  - Works identically on **native Linux Docker and macOS Docker Desktop** (zero VirtioFS UDS issues, zero `HTTP_PROXY` env vars, zero `iptables` / `CAP_NET_ADMIN`), with graceful `SIGTERM` tunnel drain + `Absent` cleanup verification and per-tunnel/per-slot byte, rate, duration, and DNS quotas:
     ```bash
     docker build -t sandbox/egress-gateway:local -f profiles/egress-gateway/Dockerfile .
     docker network create --driver bridge sandbox-uplink
@@ -421,18 +428,18 @@ timeout_seconds = 30
     supernet = "10.200.0.0/16"
     drain_timeout_seconds = 3
     ```
-  - Mutually exclusive with `composable.uds.egress_socket_root` (choose one explicit egress transport).
+  - Mutually exclusive with `composable.uds.egress_socket_root` (choose one explicit egress transport). `uplink_network` must be an explicit operator-owned `bridge` network (verified at startup).
   - **Per-policy quota controls & startup orphan sweeping**:
-    - Any `[composable.network_policies.<ref>]` entry may set optional bounded quotas enforced by `internal/egresscore` inside the gateway: `max_tunnels_per_slot` (`1..512`), `max_tunnel_bytes_total` (up to `16 GiB`), `max_tunnel_bytes_per_second` (up to `1 GiB/s`), `max_dns_qps` (`1..500`), and `max_connect_qps` (`1..500`).
-    - On startup (immediately after workspace recovery), the controller sweeps any orphaned `sandbox-egress-*` gateway containers and `/29` internal networks owned by this `(namespace, controller_id)` that are not referenced by an active recovered slot, while leaving other controllers untouched and failing closed if an unmanaged container is attached to an internal network.
-    - Structured audit events strip credentials/URLs/headers and emit low-cardinality Prometheus metrics (`internal/telemetry/egress.go` — `sandbox_egress_connections_total`, `sandbox_egress_active_tunnels`, `sandbox_egress_bytes_total`, `sandbox_egress_quota_exhaustions_total`, `sandbox_egress_audit_dropped_total`).
-  - **Kubernetes Deployment Reference**: see `deploy/kubernetes/egress-gateway/` for a Pod manifest running `sandbox-egress-gateway` as a native Kubernetes sidecar (binding `127.0.0.1`) paired with a fail-closed `NetworkPolicy`.
+    - Any `[composable.network_policies.<ref>]` entry may set optional bounded quotas enforced identically across both transports via `internal/egresscore`: `max_tunnels_per_slot` (`1..256`), `max_tunnel_bytes_total` (up to `4 GiB`), `max_slot_bytes_total` (cumulative per slot, up to `64 GiB`), `max_tunnel_bytes_per_second` (`>= 1024`), `max_dns_qps` (`1..1000`, `egress_gateway`), `max_connect_qps` (`1..1000`), `idle_timeout_seconds` (`1..600`), `max_tunnel_duration_seconds` (`1..3600`), `max_response_bytes` (`1024..512 MiB`), and `timeout_seconds` (`5..60`).
+    - On startup (immediately after workspace recovery), the controller sweeps any orphaned `sandbox-egw-*` gateway containers and `sandbox-egnet-*` `/29` internal networks owned by this `(namespace, controller_id)` that are not referenced by an active recovered slot, while leaving other controllers untouched and failing closed if an unmanaged container is attached to an internal network.
+    - Structured audit events strip credentials/URLs/headers, stream into the bounded per-workspace `EgressEventStore` (`GET /composable/workspaces/:id/egress/events`), and emit low-cardinality Prometheus metrics (`internal/telemetry/egress.go` — `sandbox_egress_connections_total`, `sandbox_egress_active_tunnels`, `sandbox_egress_bytes_total`, `sandbox_egress_quota_exhaustions_total`, `sandbox_egress_audit_dropped_total`).
+  - **Kubernetes Deployment Reference**: see `deploy/kubernetes/egress-gateway/` (2-Pod per-slot isolation) and `deploy/kubernetes/enterprise/egress-gateway.yaml` (shared-policy tier running unprivileged high ports `5353/8080/8443` with decoupled `listen_address` / `advertised_address`, requiring zero unsafe kubelet sysctls).
 - **Fail-closed guarantees & platform boundary**:
-  - Containers **remain `NetworkMode = "none"`** (`ip route` empty); egress flows exclusively through the per-slot Unix Domain Socket backed by `internal/composable/egress` and `internal/netpolicy` (never weakened with implicit TCP fallback).
-  - **Native Linux same-kernel requirement**: bind-mounting a host Unix domain socket (`egress_socket_root`) into Linux containers requires the controller and Docker Engine to share the same Linux kernel. On macOS Docker Desktop (VirtioFS) or other cross-VM Docker engines, `sandbox serve` and `sandbox doctor` fail fast with an explicit diagnostic instead of failing later with `connection reset by peer`. To test `network_policy_ref` on macOS, run `sandbox serve` inside a Linux VM (such as Colima or Lima) alongside `dockerd`.
+  - Under UDS transport (`egress_socket_root`), containers **remain `NetworkMode = "none"`** (`ip route` empty); egress flows exclusively through the per-slot Unix Domain Socket backed by `internal/composable/egress` and `internal/egresscore` (never weakened with implicit TCP fallback).
+  - **Native Linux same-kernel requirement (UDS transport only)**: bind-mounting a host Unix domain socket (`egress_socket_root`) into Linux containers requires the controller and Docker Engine to share the same Linux kernel. On macOS Docker Desktop (VirtioFS), `sandbox serve` and `sandbox doctor` fail fast for `egress_socket_root` and recommend `[composable.egress_gateway]`, which works natively on both Linux and macOS Docker Desktop.
   - Dynamic domains or IPs in workspace requests are rejected (`400`), unknown policy references fail closed (`400`), and workspaces referencing a policy never claim stateless WarmPool containers.
-  - Both `allowlist` and `public_web` reject bare IP literals, single-label/reserved internal suffixes (`.localhost`, `.local`, `.internal`, `.arpa`, `.lan`, `.cluster.local`, `.svc`, `.onion`, etc.), resolve DNS once on the host against all RFC1918 / loopback / link-local / cloud metadata (`169.254.169.254`) / IPv6 ULA / NAT64 (`64:ff9b::/96`) CIDRs, enforce TLS ClientHello SNI matching on **every** `CONNECT` port, enforce per-slot/global tunnel limits and idle/lifetime caps, and re-check HTTP 3xx redirect targets.
-  - Even when `upstream_proxy` is set, target policy + bare-IP/internal-suffix/SNI checks run first; by default (`upstream_resolve_dns = false`), host DNS resolution must succeed and pass `blockedCIDRs` (SOCKS5 dials validated IPs only). Setting `upstream_resolve_dns = true` is an explicit operator opt-in for trusted corporate/fake-IP proxies and still blocks real private/loopback/metadata/internal targets.
+  - Both `allowlist` and `public_web` reject bare IP literals, single-label/reserved internal suffixes (`.localhost`, `.local`, `.internal`, `.arpa`, `.lan`, `.cluster.local`, `.svc`, `.onion`, etc.), resolve DNS once against all RFC1918 / loopback / link-local / cloud metadata (`169.254.169.254`) / IPv6 ULA / site-local (`fec0::/10`) / IPv4-compatible & IPv4-mapped (`::/96`, `::ffff:0:0:0/96`) / NAT64 (`64:ff9b::/96`) CIDRs, enforce TLS ClientHello SNI matching before dialing upstream, reject HTTP `Upgrade` / duplicate `Location` smuggling, enforce per-slot/global tunnel limits and idle/lifetime/byte caps, and re-check HTTP 3xx redirect targets.
+  - Even when `upstream_proxy` is set, target policy + bare-IP/internal-suffix/SNI checks run first, direct fallback is strictly forbidden, and SOCKS5 refuses unauthenticated (`0x00`) downgrade when credentials are configured. On `egress_gateway`, loopback upstream addresses and inline URL credentials are rejected (use `upstream_proxy_credentials_file` and optional `upstream_proxy_ca_file` for `https://`).
   - Rejected fail-closed in `application.mode = "production"`.
 
 ---

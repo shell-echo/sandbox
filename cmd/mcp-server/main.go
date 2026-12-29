@@ -452,6 +452,19 @@ func (s *server) composableTools(enabledCaps []string) []toolDefinition {
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 		},
 		{
+			Name:        "sandbox_workspace_egress_events",
+			Description: "Inspect recent sanitized outbound egress allow/deny/quota events for a composable workspace.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"workspace_id"},
+				"properties": map[string]any{
+					"workspace_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Workspace identifier"},
+					"limit":        map[string]any{"type": "integer", "minimum": 1, "maximum": 64, "description": "Maximum number of recent events to return (default 64)"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
 			Name:        "sandbox_workspace_create",
 			Description: "Create a composable workspace with one or more enabled capabilities.",
 			InputSchema: map[string]any{
@@ -1022,6 +1035,29 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			return "composable capabilities are unavailable or unauthorized", true
 		}
 		status, body, err = s.callBackend(ctx, http.MethodGet, "/composable/network-policies", nil)
+	case "sandbox_workspace_egress_events":
+		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		var a struct {
+			WorkspaceID string `json:"workspace_id"`
+			Limit       int    `json:"limit,omitempty"`
+		}
+		if argErr := decodeStrictArgs(rawArgs, &a); argErr != nil {
+			return fmt.Sprintf("invalid arguments: %v", argErr), true
+		}
+		safeWS, wsErr := validatePathSegment(a.WorkspaceID, "workspace_id")
+		if wsErr != nil {
+			return wsErr.Error(), true
+		}
+		if a.Limit < 0 || a.Limit > 64 {
+			return "invalid limit: must be between 1 and 64", true
+		}
+		endpoint := "/composable/workspaces/" + safeWS + "/egress/events"
+		if a.Limit > 0 {
+			endpoint += fmt.Sprintf("?limit=%d", a.Limit)
+		}
+		status, body, err = s.callBackend(ctx, http.MethodGet, endpoint, nil)
 	case "sandbox_workspace_create":
 		enabledCaps, ok := s.discoverComposableCapabilities(ctx)
 		if !ok {

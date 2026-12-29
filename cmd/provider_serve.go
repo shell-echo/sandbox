@@ -33,6 +33,7 @@ import (
 	execcoordinator "github.com/shell-echo/sandbox/provider/exec/coordinator"
 	lifecycleapplication "github.com/shell-echo/sandbox/provider/lifecycle/application"
 	lifecycledocker "github.com/shell-echo/sandbox/provider/lifecycle/driver/docker"
+	restricteddocker "github.com/shell-echo/sandbox/provider/network/restricted/docker"
 	provideroperation "github.com/shell-echo/sandbox/provider/operation"
 	sessionapplication "github.com/shell-echo/sandbox/provider/session/application"
 	sessionreference "github.com/shell-echo/sandbox/provider/session/reference"
@@ -300,6 +301,31 @@ func newProductionCodingProvider(ctx context.Context, cfg *config.ProviderProces
 	}
 	dockerConfig := cfg.Coding.Lifecycle
 	effectiveArch := config.EffectiveCodingArchitecture(dockerConfig.Architecture)
+	var codingRestrictedNet lifecycledocker.RestrictedNetwork
+	var allowedCodingPolicies []string
+	if cfg.Coding.RestrictedNetwork != nil {
+		netCfg := cfg.Coding.RestrictedNetwork
+		netProv, netErr := restricteddocker.NewCoding(ctx, restricteddocker.Options{
+			Host:                    netCfg.Host,
+			GatewayImage:            netCfg.GatewayImage,
+			UplinkNetwork:           netCfg.UplinkNetwork,
+			Supernet:                netCfg.Supernet,
+			Namespace:               netCfg.Namespace,
+			ControllerID:            netCfg.ControllerID,
+			Policies:                netCfg.ToRestrictedPolicies(),
+			MemoryBytes:             netCfg.MemoryBytes,
+			NanoCPUs:                netCfg.NanoCPUs,
+			PidsLimit:               netCfg.PidsLimit,
+			OperationTimeoutSeconds: netCfg.OperationTimeoutSeconds,
+			StopTimeoutSeconds:      netCfg.StopTimeoutSeconds,
+		})
+		if netErr != nil {
+			return fail(fmt.Errorf("construct production Coding restricted network: %w", netErr))
+		}
+		stack.add(netProv.Close)
+		codingRestrictedNet = &codingRestrictedNetworkAdapter{core: netProv}
+		allowedCodingPolicies = netCfg.PolicyReferences()
+	}
 	runtime, err := lifecycledocker.New(ctx, lifecycledocker.Options{
 		Host: dockerConfig.Host, Image: dockerConfig.Image,
 		Architecture: effectiveArch,
@@ -308,6 +334,7 @@ func newProductionCodingProvider(ctx context.Context, cfg *config.ProviderProces
 		OperationTimeoutSeconds: dockerConfig.OperationTimeoutSeconds, PullTimeoutSeconds: dockerConfig.PullTimeoutSeconds, StopTimeoutSeconds: dockerConfig.StopTimeoutSeconds,
 		User: dockerConfig.User, Command: append([]string(nil), dockerConfig.Command...), DataRoot: dockerConfig.DataRoot,
 		Namespace: dockerConfig.Namespace, ControllerID: dockerConfig.ControllerID,
+		RestrictedNetwork: codingRestrictedNet, AllowedNetworkPolicies: allowedCodingPolicies,
 	})
 	if err != nil {
 		return fail(fmt.Errorf("construct production Provider lifecycle runtime: %w", err))
@@ -374,11 +401,12 @@ func newProductionCodingProvider(ctx context.Context, cfg *config.ProviderProces
 	}
 	protected.OperationReader = operationReader
 	protected.CodingCreateSpecPin = &providerapi.CodingCreateSpecPin{
-		ImageReference: dockerConfig.Image,
-		Architecture:   effectiveArch,
-		NanoCPUs:       dockerConfig.NanoCPUs,
-		MemoryBytes:    dockerConfig.MemoryBytes,
-		PIDsLimit:      dockerConfig.PidsLimit,
+		ImageReference:         dockerConfig.Image,
+		Architecture:           effectiveArch,
+		NanoCPUs:               dockerConfig.NanoCPUs,
+		MemoryBytes:            dockerConfig.MemoryBytes,
+		PIDsLimit:              dockerConfig.PidsLimit,
+		AllowedNetworkPolicies: allowedCodingPolicies,
 	}
 	readiness := providerCapabilityReadiness{
 		ProtectedAdmission: true, MutationGuard: true, LifecyclePersistence: true, RuntimeLifecycle: true,
@@ -415,6 +443,71 @@ func newProductionCodingProvider(ctx context.Context, cfg *config.ProviderProces
 		return fail(err)
 	}
 	return &productionProviderComposition{provider: providerServer, private: privateServer, probe: probe, reconciler: reconciler, close: stack.close}, nil
+}
+
+type codingRestrictedNetworkAdapter struct {
+	core *restricteddocker.Provisioner
+}
+
+func (a *codingRestrictedNetworkAdapter) Ready(ctx context.Context, policyReference string) error {
+	return a.core.Ready(ctx, policyReference)
+}
+
+func (a *codingRestrictedNetworkAdapter) Acquire(ctx context.Context, req lifecycledocker.CodingNetworkRequest) (lifecycledocker.CodingNetworkAttachment, error) {
+	att, err := a.core.Acquire(ctx, restricteddocker.Request{
+		SandboxID:       req.SandboxID,
+		SessionID:       req.AllocationID,
+		Namespace:       req.Namespace,
+		ControllerID:    req.ControllerID,
+		PolicyReference: req.PolicyReference,
+		Generation:      req.Generation,
+		Fence:           req.Fence,
+	})
+	if err != nil {
+		return lifecycledocker.CodingNetworkAttachment{}, err
+	}
+	return lifecycledocker.CodingNetworkAttachment{
+		AllocationID:           req.AllocationID,
+		DockerName:             att.DockerName,
+		GatewayContainer:       att.GatewayContainer,
+		GatewayAddress:         att.GatewayAddress,
+		LeaseID:                att.LeaseID,
+		PolicyReference:        att.PolicyReference,
+		PolicyDigest:           att.PolicyDigest,
+		WorkloadIdentityDigest: att.WorkloadIdentityDigest,
+		Generation:             req.Generation,
+		Fence:                  req.Fence,
+		EgressGateway:          att.EgressGateway,
+		Public:                 att.Public,
+	}, nil
+}
+
+func (a *codingRestrictedNetworkAdapter) Inspect(ctx context.Context, att lifecycledocker.CodingNetworkAttachment) error {
+	return a.core.Inspect(ctx, restricteddocker.Attachment{
+		DockerName:             att.DockerName,
+		GatewayContainer:       att.GatewayContainer,
+		GatewayAddress:         att.GatewayAddress,
+		LeaseID:                att.LeaseID,
+		PolicyReference:        att.PolicyReference,
+		PolicyDigest:           att.PolicyDigest,
+		WorkloadIdentityDigest: att.WorkloadIdentityDigest,
+		EgressGateway:          att.EgressGateway,
+		Public:                 att.Public,
+	})
+}
+
+func (a *codingRestrictedNetworkAdapter) Release(ctx context.Context, att lifecycledocker.CodingNetworkAttachment) error {
+	return a.core.Release(ctx, restricteddocker.Attachment{
+		DockerName:             att.DockerName,
+		GatewayContainer:       att.GatewayContainer,
+		GatewayAddress:         att.GatewayAddress,
+		LeaseID:                att.LeaseID,
+		PolicyReference:        att.PolicyReference,
+		PolicyDigest:           att.PolicyDigest,
+		WorkloadIdentityDigest: att.WorkloadIdentityDigest,
+		EgressGateway:          att.EgressGateway,
+		Public:                 att.Public,
+	})
 }
 
 func newProductionProviderPrivateTerminalServer(ctx context.Context, cfg *config.ProviderProcessConfig, application *providerTerminalApplication, registry *secretref.Registry) (server.Server, func(context.Context) error, error) {

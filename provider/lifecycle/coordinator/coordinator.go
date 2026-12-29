@@ -53,6 +53,15 @@ type Driver interface {
 	Inspect(context.Context, string) (RuntimeObservation, error)
 }
 
+// TerminationPresenceInspector is an optional capability interface allowing a
+// runtime driver to report whether an owned sandbox (or residual network
+// attachment) still exists for termination without failing when an auxiliary
+// egress gateway is unhealthy or paused. Ownership conflicts and unreadable
+// runtime state must still fail closed.
+type TerminationPresenceInspector interface {
+	InspectForTermination(context.Context, string) (RuntimeObservation, error)
+}
+
 // CodingFirstCreateRepository is a focused, same-Store lifecycle capability.
 // Its first permit must atomically move the accepted Provider operation and
 // finite allocation reservation to Running/Creating. It is not a second

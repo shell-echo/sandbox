@@ -1,6 +1,7 @@
 package egressrelay
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -93,16 +95,32 @@ func newHandlerWithAuditQueue(relay *CompiledRelay, opts Options, sharedQueue *e
 	tlsCfg.InsecureSkipVerify = false
 	tlsCfg.ServerName = relay.UpstreamHost
 	tlsCfg.NextProtos = []string{"http/1.1"}
+	if tlsCfg.RootCAs == nil && relay.rootCAs != nil {
+		tlsCfg.RootCAs = relay.rootCAs
+	}
 
 	// Explicit outbound HTTP/1.1 in P3: unambiguous framing, no H2 trailers or
-	// server push, strict single-resolution DNS dialer via egresscore.
+	// server push, strict single-resolution DNS dialer via egresscore (or
+	// operator-pinned private IPv4 / corporate upstream proxy).
 	transport := &http.Transport{
 		Proxy: nil,
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			if network != "tcp" && network != "tcp4" && network != "tcp6" {
 				return nil, fmt.Errorf("%w: unsupported network %q", egresscore.ErrDenied, network)
 			}
-			return relay.policy.DialContext(ctx, resolver, dialer, relay.UpstreamHost, relay.UpstreamPort)
+			dialCtx := ctx
+			var dialCancel context.CancelFunc
+			if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+				dialCtx, dialCancel = context.WithTimeout(ctx, defaultDialTimeout)
+				defer dialCancel()
+			}
+			if relay.PinnedPrivateIP != "" {
+				return dialer.DialContext(dialCtx, "tcp4", net.JoinHostPort(relay.PinnedPrivateIP, strconv.Itoa(int(relay.UpstreamPort))))
+			}
+			if relay.upstreamDialer != nil {
+				return relay.upstreamDialer.DialFixedOrigin(dialCtx, resolver, dialer, relay.UpstreamHost, relay.UpstreamPort)
+			}
+			return relay.policy.DialContext(dialCtx, resolver, dialer, relay.UpstreamHost, relay.UpstreamPort)
 		},
 		TLSClientConfig:       tlsCfg,
 		TLSHandshakeTimeout:   defaultDialTimeout,
@@ -245,10 +263,14 @@ func (h *Handler) serveValidated(w http.ResponseWriter, r *http.Request, target 
 	defer cancel()
 
 	// 5. Load an immutable secret snapshot per request (fail closed on error).
-	secretVal, err := h.relay.secret.Load(reqCtx)
-	if err != nil {
-		h.errorAndRespond(w, http.StatusServiceUnavailable, "secret_unavailable", "relay credential unavailable")
-		return
+	var secretVal string
+	if h.relay.AuthType != AuthTypeSigV4 {
+		var secretErr error
+		secretVal, secretErr = h.relay.secret.Load(reqCtx)
+		if secretErr != nil {
+			h.errorAndRespond(w, http.StatusServiceUnavailable, "secret_unavailable", "relay credential unavailable")
+			return
+		}
 	}
 
 	// 6. Build fixed-origin outbound request preserving exact validated raw path
@@ -272,7 +294,22 @@ func (h *Handler) serveValidated(w http.ResponseWriter, r *http.Request, target 
 
 	var outBody io.Reader
 	var reqCounter *limitedCountingReader
-	if r.Body != nil && r.Body != http.NoBody {
+	var sigv4Body []byte
+	if h.relay.AuthType == AuthTypeSigV4 {
+		if r.Body != nil && r.Body != http.NoBody {
+			rawBody, readErr := io.ReadAll(io.LimitReader(r.Body, h.relay.Limits.MaxRequestBytes+1))
+			if readErr != nil {
+				h.errorAndRespond(w, http.StatusBadRequest, "invalid_request_body", "failed to read request body")
+				return
+			}
+			if int64(len(rawBody)) > h.relay.Limits.MaxRequestBytes {
+				h.quotaAndRespond(w, http.StatusRequestEntityTooLarge, "request_limit_exceeded", "request body exceeds relay limit")
+				return
+			}
+			sigv4Body = rawBody
+			outBody = bytes.NewReader(sigv4Body)
+		}
+	} else if r.Body != nil && r.Body != http.NoBody {
 		reqCounter = &limitedCountingReader{
 			r:      r.Body,
 			limit:  h.relay.Limits.MaxRequestBytes,
@@ -289,20 +326,38 @@ func (h *Handler) serveValidated(w http.ResponseWriter, r *http.Request, target 
 	// Preserve exact validated URL fields and Host header.
 	outReq.URL = outURL
 	outReq.Host = authority
-	if r.ContentLength >= 0 {
+	if h.relay.AuthType == AuthTypeSigV4 {
+		outReq.ContentLength = int64(len(sigv4Body))
+	} else if r.ContentLength >= 0 {
 		outReq.ContentLength = r.ContentLength
 	} else {
 		outReq.ContentLength = -1
 	}
 
-	// Scrub client headers and inject authoritative credential.
+	// Scrub client headers and inject authoritative credential or SigV4 signature.
 	copySanitizedRequestHeaders(outReq.Header, r.Header, h.relay.AuthHeader)
 	outReq.Header.Del(h.relay.AuthHeader)
-	outReq.Header.Set(h.relay.AuthHeader, h.relay.AuthPrefix+secretVal)
+	if h.relay.AuthType == AuthTypeSigV4 {
+		for k := range outReq.Header {
+			if strings.HasPrefix(strings.ToLower(k), "x-amz-") {
+				outReq.Header.Del(k)
+			}
+		}
+		if signErr := h.relay.sigv4Signer.ReSignRequest(reqCtx, outReq, sigv4Body); signErr != nil {
+			if errors.Is(signErr, ErrSessionPolicyDenied) {
+				h.denyAndRespond(w, http.StatusForbidden, "session_policy_denied", "request denied by relay signing policy")
+				return
+			}
+			h.errorAndRespond(w, http.StatusServiceUnavailable, "secret_unavailable", "relay signing credential unavailable")
+			return
+		}
+	} else {
+		outReq.Header.Set(h.relay.AuthHeader, h.relay.AuthPrefix+secretVal)
+	}
 
 	// 7. Execute outbound request through single-resolution DNS dialer.
 	resp, err := h.client.Do(outReq)
-	bytesTx := int64(0)
+	bytesTx := int64(len(sigv4Body))
 	if reqCounter != nil {
 		bytesTx = reqCounter.read.Load()
 	}

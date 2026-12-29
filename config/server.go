@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"github.com/shell-echo/sandbox/internal/provideridentity"
 	"github.com/shell-echo/sandbox/option"
 	"github.com/shell-echo/sandbox/provider/admission"
+	"github.com/shell-echo/sandbox/provider/network/restricted"
 	"github.com/spf13/viper"
 )
 
@@ -233,14 +235,54 @@ type ProviderBrowserProvenanceConfig struct {
 }
 
 type ProviderBrowserNetworkPolicyConfig struct {
-	Reference    string   `mapstructure:"reference"`
-	AllowedHosts []string `mapstructure:"allowed_hosts"`
+	Reference                string   `mapstructure:"reference"`
+	Mode                     string   `mapstructure:"mode"`
+	AllowedHosts             []string `mapstructure:"allowed_hosts"`
+	DeniedHosts              []string `mapstructure:"denied_hosts"`
+	AllowRedirects           bool     `mapstructure:"allow_redirects"`
+	MaxTunnelsPerSlot        int      `mapstructure:"max_tunnels_per_slot"`
+	MaxTunnelBytesTotal      int64    `mapstructure:"max_tunnel_bytes_total"`
+	MaxSlotBytesTotal        int64    `mapstructure:"max_slot_bytes_total"`
+	MaxTunnelBytesPerSecond  int64    `mapstructure:"max_tunnel_bytes_per_second"`
+	MaxDNSQPS                int      `mapstructure:"max_dns_qps"`
+	MaxConnectQPS            int      `mapstructure:"max_connect_qps"`
+	MaxResponseBytes         int64    `mapstructure:"max_response_bytes"`
+	IdleTimeoutSeconds       int      `mapstructure:"idle_timeout_seconds"`
+	MaxTunnelDurationSeconds int      `mapstructure:"max_tunnel_duration_seconds"`
+	UpstreamProxy            string   `mapstructure:"upstream_proxy"`
+	UpstreamResolveDNS       bool     `mapstructure:"upstream_resolve_dns"`
+	UpstreamCredentialsFile  string   `mapstructure:"upstream_credentials_file"`
+	UpstreamCAFile           string   `mapstructure:"upstream_ca_file"`
+}
+
+func (p ProviderBrowserNetworkPolicyConfig) ToRestrictedPolicy() restricted.Policy {
+	return restricted.Policy{
+		Reference:                p.Reference,
+		Mode:                     p.Mode,
+		AllowedHosts:             append([]string(nil), p.AllowedHosts...),
+		DeniedHosts:              append([]string(nil), p.DeniedHosts...),
+		AllowRedirects:           p.AllowRedirects,
+		MaxTunnelsPerSlot:        p.MaxTunnelsPerSlot,
+		MaxTunnelBytesTotal:      p.MaxTunnelBytesTotal,
+		MaxSlotBytesTotal:        p.MaxSlotBytesTotal,
+		MaxTunnelBytesPerSecond:  p.MaxTunnelBytesPerSecond,
+		MaxDNSQPS:                p.MaxDNSQPS,
+		MaxConnectQPS:            p.MaxConnectQPS,
+		MaxResponseBytes:         p.MaxResponseBytes,
+		IdleTimeoutSeconds:       p.IdleTimeoutSeconds,
+		MaxTunnelDurationSeconds: p.MaxTunnelDurationSeconds,
+		UpstreamProxy:            p.UpstreamProxy,
+		UpstreamResolveDNS:       p.UpstreamResolveDNS,
+		UpstreamCredentialsFile:  p.UpstreamCredentialsFile,
+		UpstreamCAFile:           p.UpstreamCAFile,
+	}
 }
 
 type ProviderBrowserNetworkConfig struct {
 	Host                    string                               `mapstructure:"host"`
 	GatewayImage            string                               `mapstructure:"gateway_image"`
 	UplinkNetwork           string                               `mapstructure:"uplink_network"`
+	Supernet                string                               `mapstructure:"supernet"`
 	Namespace               string                               `mapstructure:"namespace"`
 	ControllerID            string                               `mapstructure:"controller_id"`
 	Policies                []ProviderBrowserNetworkPolicyConfig `mapstructure:"policies"`
@@ -249,6 +291,22 @@ type ProviderBrowserNetworkConfig struct {
 	PidsLimit               int64                                `mapstructure:"pids_limit"`
 	OperationTimeoutSeconds int                                  `mapstructure:"operation_timeout_seconds"`
 	StopTimeoutSeconds      int                                  `mapstructure:"stop_timeout_seconds"`
+}
+
+func (c ProviderBrowserNetworkConfig) ToRestrictedPolicies() []restricted.Policy {
+	out := make([]restricted.Policy, len(c.Policies))
+	for i, p := range c.Policies {
+		out[i] = p.ToRestrictedPolicy()
+	}
+	return out
+}
+
+func (c ProviderBrowserNetworkConfig) PolicyReferences() []string {
+	out := make([]string, 0, len(c.Policies))
+	for _, p := range c.Policies {
+		out = append(out, p.Reference)
+	}
+	return out
 }
 
 // ProviderTransportConfig configures the dedicated, mTLS-only Provider
@@ -741,10 +799,16 @@ func (c ProviderBrowserNetworkConfig) validate(expectedPolicy string) error {
 	case "none", "host", "bridge", "default":
 		return errors.New("uplink network must be explicitly operator-owned")
 	}
+	if strings.TrimSpace(c.Supernet) != "" {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(c.Supernet))
+		if err != nil || !prefix.Addr().Is4() || prefix.Bits() < 8 || prefix.Bits() > 24 || !prefix.Addr().IsPrivate() {
+			return errors.New("restricted network supernet must be an RFC1918 IPv4 CIDR between /8 and /24")
+		}
+	}
 	seen := make(map[string]struct{}, len(c.Policies))
 	for _, policy := range c.Policies {
-		if !providerProfileIDPattern.MatchString(policy.Reference) || len(policy.AllowedHosts) < 1 || len(policy.AllowedHosts) > 256 {
-			return errors.New("network policy reference or hostname count is invalid")
+		if !providerProfileIDPattern.MatchString(policy.Reference) {
+			return errors.New("network policy reference is invalid")
 		}
 		if _, exists := seen[policy.Reference]; exists {
 			return errors.New("network policy references must be unique")
@@ -755,9 +819,19 @@ func (c ProviderBrowserNetworkConfig) validate(expectedPolicy string) error {
 				return errors.New("network policy host is invalid")
 			}
 		}
+		for _, host := range policy.DeniedHosts {
+			if strings.TrimSpace(host) == "" || strings.TrimSpace(host) != host || len(host) > 253 {
+				return errors.New("network policy denied host is invalid")
+			}
+		}
+		if _, err := restricted.NormalizePolicy(policy.ToRestrictedPolicy()); err != nil {
+			return fmt.Errorf("network policy %q is invalid: %w", policy.Reference, err)
+		}
 	}
-	if _, exists := seen[expectedPolicy]; !exists {
-		return errors.New("docker network policy reference is not configured")
+	if expectedPolicy != "" {
+		if _, exists := seen[expectedPolicy]; !exists {
+			return errors.New("docker network policy reference is not configured")
+		}
 	}
 	return nil
 }

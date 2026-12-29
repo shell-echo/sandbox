@@ -44,11 +44,12 @@ var admissionTraceCounter atomic.Uint64
 // against the Provider's actual Docker lifecycle execution options so Product
 // and Provider cannot silently drift on image digest, architecture, or limits.
 type CodingCreateSpecPin struct {
-	ImageReference string
-	Architecture   string
-	NanoCPUs       int64
-	MemoryBytes    int64
-	PIDsLimit      int64
+	ImageReference         string
+	Architecture           string
+	NanoCPUs               int64
+	MemoryBytes            int64
+	PIDsLimit              int64
+	AllowedNetworkPolicies []string
 }
 
 type ProtectedTransportOptions struct {

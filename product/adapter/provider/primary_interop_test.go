@@ -1113,6 +1113,77 @@ func TestPrimaryClientRealProviderCodingCreateSpecPinDrift(t *testing.T) {
 	}
 }
 
+func TestPrimaryClientRealProviderCodingRestrictedNetworkInterop(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 250_000_000, time.UTC)
+	digest := "sha256:" + strings.Repeat("a", 64)
+	pin := &providerapi.CodingCreateSpecPin{
+		ImageReference:         "127.0.0.1:5000/sandbox-coding-shell@" + digest,
+		Architecture:           "amd64",
+		NanoCPUs:               1000 * 1_000_000,
+		MemoryBytes:            512 << 20,
+		PIDsLimit:              128,
+		AllowedNetworkPolicies: []string{"coding-approved-web"},
+	}
+	h := startRealProviderHarnessWithPin(t, now, nil, pin)
+	ctx := context.Background()
+
+	makeWork := func(suffix string) product.ReconcileWork {
+		return product.ReconcileWork{
+			TenantID: "tenant-net", OutboxID: "out-net-" + suffix, WorkspaceID: "wrk-net-" + suffix,
+			OperationID: "op-net-" + suffix, AttemptID: "out-net-" + suffix,
+			SlotKey: product.PrimarySlotKey, SlotGeneration: 1, WorkspaceExpiry: now.Add(time.Hour),
+			Slot: product.SlotSpec{
+				SlotKey: product.PrimarySlotKey, Kind: "code", ProfileID: "coding-shell-v1", DesiredState: "ready",
+				RequiredCapabilities: []product.CapabilityRequirement{{CapabilityID: "sandbox.exec", Version: "1.0.0", ProfileID: "exec-v1"}},
+			},
+		}
+	}
+
+	// Configured opted-in network_policy_reference dispatches restricted coding create and succeeds.
+	orig := h.client.profiles["coding-shell-v1"]
+	withNet := orig
+	withNet.NetworkPolicyReference = "coding-approved-web"
+	h.client.profiles["coding-shell-v1"] = withNet
+
+	prepAllowed, err := h.client.BuildPreparedCreateRequest(ctx, makeWork("allowed"))
+	if err != nil {
+		t.Fatalf("BuildPreparedCreateRequest(allowed): %v", err)
+	}
+	if _, err := h.client.DispatchPreparedRequest(ctx, prepAllowed); err != nil {
+		t.Fatalf("DispatchPreparedRequest(allowed): %v", err)
+	}
+
+	// Unlisted network policy fails closed at Provider admission.
+	unlisted := orig
+	unlisted.NetworkPolicyReference = "coding-unlisted-web"
+	h.client.profiles["coding-shell-v1"] = unlisted
+	prepUnlisted, err := h.client.BuildPreparedCreateRequest(ctx, makeWork("unlisted"))
+	if err != nil {
+		t.Fatalf("BuildPreparedCreateRequest(unlisted): %v", err)
+	}
+	if _, err := h.client.DispatchPreparedRequest(ctx, prepUnlisted); !errors.Is(err, product.ErrDispatchRejected) {
+		t.Fatalf("expected ErrDispatchRejected for unlisted policy, got %v", err)
+	}
+
+	// Default harness without AllowedNetworkPolicies rejects restricted coding fail-closed.
+	defaultPin := &providerapi.CodingCreateSpecPin{
+		ImageReference: "127.0.0.1:5000/sandbox-coding-shell@" + digest,
+		Architecture:   "amd64",
+		NanoCPUs:       1000 * 1_000_000,
+		MemoryBytes:    512 << 20,
+		PIDsLimit:      128,
+	}
+	hDefault := startRealProviderHarnessWithPin(t, now, nil, defaultPin)
+	hDefault.client.profiles["coding-shell-v1"] = withNet
+	prepDefault, err := hDefault.client.BuildPreparedCreateRequest(ctx, makeWork("default-deny"))
+	if err != nil {
+		t.Fatalf("BuildPreparedCreateRequest(default-deny): %v", err)
+	}
+	if _, err := hDefault.client.DispatchPreparedRequest(ctx, prepDefault); !errors.Is(err, product.ErrDispatchRejected) {
+		t.Fatalf("expected ErrDispatchRejected when provider has no opted-in policies, got %v", err)
+	}
+}
+
 func TestPrimaryClientStrictSchemaDTODecodingAndDiscoveryVersion(t *testing.T) {
 	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
 	_, privKey, err := ed25519.GenerateKey(rand.Reader)

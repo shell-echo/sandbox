@@ -21,6 +21,7 @@ import (
 	"github.com/shell-echo/sandbox/config"
 	"github.com/shell-echo/sandbox/internal/composable"
 	"github.com/shell-echo/sandbox/internal/composable/live"
+	"github.com/shell-echo/sandbox/internal/egresscore"
 	"github.com/shell-echo/sandbox/internal/warmpool"
 	"github.com/shell-echo/sandbox/server/api/gonic"
 	"github.com/shell-echo/sandbox/server/api/middleware"
@@ -372,9 +373,11 @@ func TestComposableNetworkPolicyRef_PredefinedAllowlistAndRejectDynamicDomains(t
 			AllowRedirects: true,
 		},
 	}
+	egressEvents := composable.NewEgressEventStore()
 	mgr, err := composable.NewManager(&routerLiveAllocator{},
 		composable.WithRegistry(reg),
 		composable.WithNetworkPolicies(policies, true),
+		composable.WithEgressEvents(egressEvents),
 	)
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
@@ -471,6 +474,44 @@ func TestComposableNetworkPolicyRef_PredefinedAllowlistAndRejectDynamicDomains(t
 	}
 	if env.Data.NetworkPolicyRef != "dev-approved-web" {
 		t.Fatalf("expected network_policy_ref=dev-approved-web, got %q", env.Data.NetworkPolicyRef)
+	}
+
+	// 5. Workspace egress events endpoint returns tenant-scoped sanitized audit trail and rejects invalid limits.
+	_ = egressEvents.Emit(context.Background(), egresscore.AuditEvent{
+		TenantID:    "tenant-a",
+		WorkspaceID: "ws-net-1",
+		PolicyRef:   "dev-approved-web",
+		Proto:       "tls",
+		Host:        "blocked.example.com",
+		Port:        443,
+		Decision:    egresscore.DecisionDeny,
+		Reason:      "policy_host_or_port_denied",
+	})
+	_ = egressEvents.Emit(context.Background(), egresscore.AuditEvent{
+		TenantID:    "tenant-other",
+		WorkspaceID: "ws-net-1",
+		PolicyRef:   "dev-approved-web",
+		Proto:       "tls",
+		Host:        "other-tenant.example.com",
+		Port:        443,
+		Decision:    egresscore.DecisionDeny,
+		Reason:      "other_tenant",
+	})
+	evRec := doJSON(http.MethodGet, "/composable/workspaces/ws-net-1/egress/events?limit=10", nil)
+	if evRec.Code != http.StatusOK {
+		t.Fatalf("GET /composable/workspaces/ws-net-1/egress/events = %d body=%s", evRec.Code, evRec.Body.String())
+	}
+	var evEnv struct {
+		Data composable.WorkspaceEgressEvents `json:"data"`
+	}
+	if err := json.Unmarshal(evRec.Body.Bytes(), &evEnv); err != nil {
+		t.Fatalf("decode egress events: %v", err)
+	}
+	if len(evEnv.Data.Events) != 1 || evEnv.Data.Events[0].Host != "blocked.example.com" || evEnv.Data.Events[0].Decision != egresscore.DecisionDeny {
+		t.Fatalf("unexpected workspace egress events: %+v", evEnv.Data)
+	}
+	if badLimit := doJSON(http.MethodGet, "/composable/workspaces/ws-net-1/egress/events?limit=999", nil); badLimit.Code != http.StatusBadRequest {
+		t.Fatalf("oversized limit got %d, want 400", badLimit.Code)
 	}
 }
 

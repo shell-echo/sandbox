@@ -47,18 +47,19 @@ var (
 // ProductProviderCodingProfileConfig defines the single pinned Coding Primary
 // Slot Profile wired for opt-in production Product execution (Batch 5).
 type ProductProviderCodingProfileConfig struct {
-	ProductProfileID   string `mapstructure:"product_profile_id"`
-	RuntimeProfileID   string `mapstructure:"runtime_profile_id"`
-	ImageReference     string `mapstructure:"image_reference"`
-	ImageDigest        string `mapstructure:"image_digest"`
-	Architecture       string `mapstructure:"architecture"`
-	CPUMillis          int64  `mapstructure:"cpu_millis"`
-	MemoryBytes        int64  `mapstructure:"memory_bytes"`
-	EphemeralBytes     int64  `mapstructure:"ephemeral_bytes"`
-	PIDsLimit          int64  `mapstructure:"pids_limit"`
-	BaseRevisionID     string `mapstructure:"base_revision_id"`
-	BaseRevisionDigest string `mapstructure:"base_revision_digest"`
-	PolicyDigest       string `mapstructure:"policy_digest"`
+	ProductProfileID       string `mapstructure:"product_profile_id"`
+	RuntimeProfileID       string `mapstructure:"runtime_profile_id"`
+	ImageReference         string `mapstructure:"image_reference"`
+	ImageDigest            string `mapstructure:"image_digest"`
+	Architecture           string `mapstructure:"architecture"`
+	CPUMillis              int64  `mapstructure:"cpu_millis"`
+	MemoryBytes            int64  `mapstructure:"memory_bytes"`
+	EphemeralBytes         int64  `mapstructure:"ephemeral_bytes"`
+	PIDsLimit              int64  `mapstructure:"pids_limit"`
+	BaseRevisionID         string `mapstructure:"base_revision_id"`
+	BaseRevisionDigest     string `mapstructure:"base_revision_digest"`
+	PolicyDigest           string `mapstructure:"policy_digest"`
+	NetworkPolicyReference string `mapstructure:"network_policy_reference"`
 }
 
 func (c ProductProviderCodingProfileConfig) isZero() bool {
@@ -102,6 +103,9 @@ func (c ProductProviderCodingProfileConfig) validate() error {
 	}
 	if !providerSHA256Pattern.MatchString(c.PolicyDigest) {
 		return errors.New("product_process.provider_execution.coding_profile.policy_digest must be a sha256 digest")
+	}
+	if c.NetworkPolicyReference != "" && !providerProfileIDPattern.MatchString(c.NetworkPolicyReference) {
+		return errors.New("product_process.provider_execution.coding_profile.network_policy_reference is invalid")
 	}
 	return nil
 }

@@ -3,9 +3,13 @@ package docker
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,6 +18,7 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 
+	"github.com/shell-echo/sandbox/internal/egressproxy"
 	"github.com/shell-echo/sandbox/internal/sandboxidentity"
 	"github.com/shell-echo/sandbox/provider/network/restricted"
 )
@@ -43,17 +48,25 @@ const (
 	slotGatewayGIDLabel  = "io.github.shell-echo.sandbox.gateway-gid"
 	gatewayImageLabel    = "io.github.shell-echo.sandbox.component"
 
-	probeInterval = 50 * time.Millisecond
+	containerUpstreamCredsPath = "/run/sandbox-egress/upstream.creds"
+	containerUpstreamCAPath    = "/run/sandbox-egress/upstream-ca.pem"
+	maxSubnetProbes            = 64
+	probeInterval              = 50 * time.Millisecond
 )
 
+var historicalRestrictedPool = netip.MustParsePrefix("10.128.0.0/9")
+
 type Provisioner struct {
-	engine         engine
-	options        Options
-	policies       map[string]restricted.Policy
-	identity       identityFactory
-	role           string
-	gatewayImageID string
-	mu             sync.Mutex
+	engine          engine
+	options         Options
+	supernet        netip.Prefix
+	policies        map[string]restricted.Policy
+	identity        identityFactory
+	role            string
+	gatewayImageID  string
+	credsStagingDir string
+	credsChown      func(string, int, int) error
+	mu              sync.Mutex
 }
 
 type identityFactory func(Request) (restricted.Identity, error)
@@ -67,6 +80,12 @@ func NewBrowser(ctx context.Context, options Options) (*Provisioner, error) {
 func NewDesktop(ctx context.Context, options Options) (*Provisioner, error) {
 	return newWithEngine(ctx, options, "desktop", func(request Request) (restricted.Identity, error) {
 		return restricted.DesktopIdentity(request.Namespace, request.ControllerID, request.SandboxID, request.SessionID, request.Generation, request.Fence)
+	})
+}
+
+func NewCoding(ctx context.Context, options Options) (*Provisioner, error) {
+	return newWithEngine(ctx, options, "coding", func(request Request) (restricted.Identity, error) {
+		return restricted.CodingIdentity(request.Namespace, request.ControllerID, request.SandboxID, request.SessionID, request.Generation, request.Fence)
 	})
 }
 
@@ -90,14 +109,32 @@ func newProvisioner(ctx context.Context, backend engine, options Options, role s
 	if err := contextError(ctx); err != nil {
 		return nil, err
 	}
-	if backend == nil || identity == nil || role != "browser" && role != "desktop" {
+	if backend == nil || identity == nil || (role != "browser" && role != "desktop" && role != "coding") {
 		return nil, ErrInvalidOptions
 	}
 	policies, err := options.validate()
 	if err != nil {
 		return nil, err
 	}
-	provisioner := &Provisioner{engine: backend, options: options, policies: policies, identity: identity, role: role}
+	var supernet netip.Prefix
+	if strings.TrimSpace(options.Supernet) != "" {
+		supernet, err = parseRFC1918Supernet(options.Supernet)
+		if err != nil {
+			return nil, ErrInvalidOptions
+		}
+	}
+	dirHash := sha256.Sum256([]byte(role + "\x00" + options.Namespace + "\x00" + options.ControllerID))
+	stagingDir := filepath.Join(os.TempDir(), "sandbox-provider-egw-creds-"+hex.EncodeToString(dirHash[:8]))
+	provisioner := &Provisioner{
+		engine:          backend,
+		options:         options,
+		supernet:        supernet,
+		policies:        policies,
+		identity:        identity,
+		role:            role,
+		credsStagingDir: stagingDir,
+		credsChown:      os.Chown,
+	}
 	operationCtx, cancel := provisioner.operationContext(ctx)
 	defer cancel()
 	if err := backend.ping(operationCtx); err != nil {
@@ -142,9 +179,19 @@ func (p *Provisioner) Acquire(ctx context.Context, request Request) (Attachment,
 		(request.Slot != (sandboxidentity.Slot{}) && request.Slot.Validate() != nil) {
 		return Attachment{}, ErrPolicyUnavailable
 	}
-	desired, networkRequest, containerRequest, err := p.desired(request, policy)
-	if err != nil {
-		return Attachment{}, ErrPolicyUnavailable
+	gatewayUID, gatewayGID := gatewayUserIDs(request.Slot)
+	if policy.UpstreamCredentialsFile != "" {
+		if _, err := egressproxy.LoadCredentialsFile(policy.UpstreamCredentialsFile); err != nil {
+			return Attachment{}, ErrPolicyUnavailable
+		}
+	}
+	if policy.UpstreamCAFile != "" {
+		if _, err := egressproxy.LoadCACertPoolFile(policy.UpstreamCAFile); err != nil {
+			return Attachment{}, ErrPolicyUnavailable
+		}
+		if err := egressproxy.VerifyReadableBy(policy.UpstreamCAFile, gatewayUID, gatewayGID); err != nil {
+			return Attachment{}, ErrPolicyUnavailable
+		}
 	}
 	operationCtx, cancel := p.operationContext(ctx)
 	defer cancel()
@@ -152,29 +199,111 @@ func (p *Provisioner) Acquire(ctx context.Context, request Request) (Attachment,
 		return Attachment{}, err
 	}
 
+	desired, networkRequest, containerRequest, err := p.desired(request, policy, netip.Prefix{})
+	if err != nil {
+		return Attachment{}, ErrPolicyUnavailable
+	}
+
+	stagedCredsPath := ""
+	if policy.UpstreamCredentialsFile != "" {
+		mountSrc, staged, stageErr := egressproxy.StageCredentialsForGatewayWithChown(
+			policy.UpstreamCredentialsFile,
+			p.stagedCredsPath(desired.GatewayContainer),
+			gatewayUID,
+			gatewayGID,
+			p.credsChown,
+		)
+		if stageErr != nil {
+			return Attachment{}, ErrPolicyUnavailable
+		}
+		if staged {
+			stagedCredsPath = mountSrc
+		}
+	}
+	cleanupStagedOnFailure := func() error {
+		if stagedCredsPath != "" {
+			return egressproxy.RemoveStagedCredentials(stagedCredsPath)
+		}
+		return nil
+	}
+
 	networkCreated := false
 	network, err := p.engine.inspectNetwork(operationCtx, desired.DockerName)
 	if cerrdefs.IsNotFound(err) {
-		if err := p.engine.createNetwork(operationCtx, networkRequest); err != nil {
+		occupied, listErr := p.engine.listNetworkSubnets(operationCtx)
+		if listErr != nil {
+			_ = cleanupStagedOnFailure()
+			return Attachment{}, safeError(operationCtx, ErrNetworkUnavailable, listErr)
+		}
+		occupied = append(occupied, collectHostSubnets()...)
+		var createErr error
+		tokenBytes := policyTokenBytes(request, desired.PolicyDigest)
+		for probe := 0; probe < maxSubnetProbes; probe++ {
+			candidateSubnet, ok := p.candidateSubnet(tokenBytes, probe)
+			if !ok {
+				break
+			}
+			if overlapsPrefixes(candidateSubnet, occupied) {
+				continue
+			}
+			desired, networkRequest, containerRequest, err = p.desired(request, policy, candidateSubnet)
+			if err != nil {
+				_ = cleanupStagedOnFailure()
+				return Attachment{}, ErrPolicyUnavailable
+			}
+			createErr = p.engine.createNetwork(operationCtx, networkRequest)
+			if createErr == nil {
+				networkCreated = true
+				break
+			}
+			if isPoolOverlapError(createErr) {
+				occupied = append(occupied, candidateSubnet)
+				continue
+			}
+			break
+		}
+		if !networkCreated {
+			if createErr == nil {
+				_ = cleanupStagedOnFailure()
+				return Attachment{}, ErrNetworkUnavailable
+			}
 			inspected, inspectErr := p.engine.inspectNetwork(operationCtx, desired.DockerName)
 			if inspectErr != nil {
-				return Attachment{}, classifyOperationError(operationCtx, err)
+				_ = cleanupStagedOnFailure()
+				return Attachment{}, classifyOperationError(operationCtx, createErr)
 			}
 			network = inspected
+			if existingNetReq, existingCtrReq, reqErr := p.requestsFromNetwork(network, desired); reqErr == nil {
+				networkRequest = existingNetReq
+				containerRequest = existingCtrReq
+				desired.GatewayAddress = existingCtrReq.internalAddress
+			}
 			if validateNetwork(network, networkRequest, desired, false, false) != nil {
+				_ = cleanupStagedOnFailure()
 				return Attachment{}, ErrOwnershipConflict
 			}
 		} else {
-			networkCreated = true
 			network, err = p.engine.inspectNetwork(operationCtx, desired.DockerName)
 			if err != nil {
+				if cleanupStagedOnFailure() != nil {
+					return Attachment{}, ErrOutcomeUnknown
+				}
 				return Attachment{}, classifyOperationError(operationCtx, err)
 			}
 		}
 	} else if err != nil {
+		_ = cleanupStagedOnFailure()
 		return Attachment{}, classifyOperationError(operationCtx, err)
+	} else if len(network.ipam) == 1 && network.labels[subnetLabel] == network.ipam[0].subnet.String() {
+		// Reuse an already-provisioned collision-checked subnet for idempotent Acquire.
+		if existingSubnet, parseErr := netip.ParsePrefix(network.labels[subnetLabel]); parseErr == nil && p.validAllocatedSubnet(existingSubnet) {
+			if d2, n2, c2, dErr := p.desired(request, policy, existingSubnet); dErr == nil {
+				desired, networkRequest, containerRequest = d2, n2, c2
+			}
+		}
 	}
 	if validateNetwork(network, networkRequest, desired, false, false) != nil {
+		_ = cleanupStagedOnFailure()
 		return Attachment{}, ErrOwnershipConflict
 	}
 
@@ -183,8 +312,16 @@ func (p *Provisioner) Acquire(ctx context.Context, request Request) (Attachment,
 		if err := p.engine.createContainer(operationCtx, containerRequest); err != nil {
 			inspected, inspectErr := p.engine.inspectContainer(operationCtx, desired.GatewayContainer)
 			if inspectErr != nil {
-				if networkCreated {
-					_ = p.engine.removeNetwork(operationCtx, desired.DockerName)
+				// Only remove staged credentials & newly created network after confirming
+				// container is NotFound; if credential removal fails, preserve the network
+				// as the cleanup anchor and return ErrOutcomeUnknown.
+				if cerrdefs.IsNotFound(inspectErr) {
+					if cleanupStagedOnFailure() != nil {
+						return Attachment{}, ErrOutcomeUnknown
+					}
+					if networkCreated {
+						_ = p.engine.removeNetwork(operationCtx, desired.DockerName)
+					}
 				}
 				return Attachment{}, classifyOperationError(operationCtx, err)
 			}
@@ -233,12 +370,12 @@ func (p *Provisioner) Acquire(ctx context.Context, request Request) (Attachment,
 		if validateGatewayContainer(container, containerRequest, p.options.UplinkNetwork, true) != nil {
 			return Attachment{}, ErrOwnershipConflict
 		}
-		if container.health == "healthy" {
-			break
-		}
 		if container.health == "unhealthy" || !container.running || container.paused || container.restarting || container.dead {
 			_ = p.releaseOwned(operationCtx, desired)
 			return Attachment{}, ErrNetworkUnavailable
+		}
+		if gatewayHealthy(container) {
+			break
 		}
 		if err := waitContext(operationCtx, probeInterval); err != nil {
 			return Attachment{}, errors.Join(ErrOutcomeUnknown, err)
@@ -293,7 +430,7 @@ func (p *Provisioner) Inspect(ctx context.Context, attachment Attachment) error 
 	if validateGatewayContainer(container, containerRequest, p.options.UplinkNetwork, true) != nil {
 		return ErrOwnershipConflict
 	}
-	if !container.running || container.health != "healthy" {
+	if !gatewayHealthy(container) {
 		return ErrNetworkUnavailable
 	}
 	identity, err := p.identityFromLabels(network.labels)
@@ -405,7 +542,7 @@ func (p *Provisioner) validatePrerequisites(ctx context.Context) (string, error)
 		return "", safeError(ctx, ErrNetworkUnavailable, err)
 	}
 	if uplink.name != p.options.UplinkNetwork || uplink.driver != "bridge" || uplink.scope != "local" ||
-		uplink.internal || uplink.ingress || uplink.configOnly ||
+		uplink.internal || uplink.ingress || uplink.configOnly || uplink.enableIPv6 ||
 		uplink.labels[managedLabel] != "true" || uplink.labels[ownerLabel] != UplinkRole ||
 		uplink.labels[namespaceLabel] != p.options.Namespace {
 		return "", ErrNetworkUnavailable
@@ -435,7 +572,13 @@ func validateGatewayImage(info imageInfo, reference string) error {
 	return nil
 }
 
-func (p *Provisioner) desired(request Request, policy restricted.Policy) (Attachment, networkRequest, containerRequest, error) {
+func policyTokenBytes(request Request, digest string) [32]byte {
+	return sha256.Sum256([]byte(strings.Join([]string{
+		request.Namespace, request.ControllerID, request.SandboxID, request.SessionID, request.PolicyReference, digest,
+	}, "\x00")))
+}
+
+func (p *Provisioner) desired(request Request, policy restricted.Policy, subnetOverride netip.Prefix) (Attachment, networkRequest, containerRequest, error) {
 	identity, err := p.identity(request)
 	if err != nil {
 		return Attachment{}, networkRequest{}, containerRequest{}, err
@@ -444,14 +587,24 @@ func (p *Provisioner) desired(request Request, policy restricted.Policy) (Attach
 	if err != nil {
 		return Attachment{}, networkRequest{}, containerRequest{}, err
 	}
-	tokenBytes := sha256.Sum256([]byte(strings.Join([]string{
-		request.Namespace, request.ControllerID, request.SandboxID, request.SessionID, request.PolicyReference, digest,
-	}, "\x00")))
+	tokenBytes := policyTokenBytes(request, digest)
 	token := hex.EncodeToString(tokenBytes[:16])
 	networkName := identity.NetworkPrefix() + token
 	gatewayName := identity.GatewayPrefix() + token
 	workloadName := identity.WorkloadName()
-	subnet, dockerGateway, gatewayAddress := privateSubnet(tokenBytes)
+	var subnet netip.Prefix
+	var dockerGateway, gatewayAddress netip.Addr
+	if subnetOverride.IsValid() {
+		subnet = subnetOverride.Masked()
+		dockerGateway = subnet.Addr().Next()
+		gatewayAddress = dockerGateway.Next()
+	} else if p.supernet.IsValid() {
+		subnet, _ = p.candidateSubnet(tokenBytes, 0)
+		dockerGateway = subnet.Addr().Next()
+		gatewayAddress = dockerGateway.Next()
+	} else {
+		subnet, dockerGateway, gatewayAddress = privateSubnet(tokenBytes)
+	}
 	lease := identity.LeasePrefix() + token
 	attachment := Attachment{
 		DockerName: networkName, GatewayContainer: gatewayName, GatewayAddress: gatewayAddress.String(),
@@ -477,7 +630,27 @@ func (p *Provisioner) desired(request Request, policy restricted.Policy) (Attach
 		labels[slotGatewayGIDLabel] = strconv.FormatUint(uint64(request.Slot.GatewayGID), 10)
 		user = strconv.FormatUint(uint64(request.Slot.GatewayUID), 10) + ":" + strconv.FormatUint(uint64(request.Slot.GatewayGID), 10)
 	}
-	encodedConfig, err := restricted.EncodeConfig(restricted.Config{GatewayAddress: gatewayAddress.String(), Policy: policy})
+	var mounts []mountSpec
+	var containerCredsPath, containerCAPath string
+	gatewayUID, _ := gatewayUserIDs(request.Slot)
+	if policy.UpstreamCredentialsFile != "" {
+		credsMountSource := policy.UpstreamCredentialsFile
+		if !egressproxy.IsOwnedReadableBy(policy.UpstreamCredentialsFile, gatewayUID) {
+			credsMountSource = p.stagedCredsPath(gatewayName)
+		}
+		mounts = append(mounts, mountSpec{source: credsMountSource, target: containerUpstreamCredsPath, readOnly: true})
+		containerCredsPath = containerUpstreamCredsPath
+	}
+	if policy.UpstreamCAFile != "" {
+		mounts = append(mounts, mountSpec{source: policy.UpstreamCAFile, target: containerUpstreamCAPath, readOnly: true})
+		containerCAPath = containerUpstreamCAPath
+	}
+	encodedConfig, err := restricted.EncodeConfig(restricted.Config{
+		GatewayAddress:          gatewayAddress.String(),
+		Policy:                  policy,
+		UpstreamCredentialsFile: containerCredsPath,
+		UpstreamCAFile:          containerCAPath,
+	})
 	if err != nil {
 		return Attachment{}, networkRequest{}, containerRequest{}, err
 	}
@@ -487,9 +660,23 @@ func (p *Provisioner) desired(request Request, policy restricted.Policy) (Attach
 			name: gatewayName, image: p.options.GatewayImage, imageID: p.gatewayImageID, user: user, internalNetwork: networkName,
 			internalAddress: gatewayAddress.String(), labels: labels,
 			environment: map[string]string{restricted.ConfigEnvironment: encodedConfig},
+			mounts:      mounts,
 			memoryBytes: p.options.MemoryBytes, nanoCPUs: p.options.NanoCPUs,
 			pidsLimit: p.options.PidsLimit, stopTimeout: p.options.StopTimeoutSeconds,
 		}, nil
+}
+
+func sessionLabelForRole(role string) string {
+	switch role {
+	case "browser":
+		return restricted.BrowserSessionLabel
+	case "desktop":
+		return restricted.DesktopSessionLabel
+	case "coding":
+		return restricted.CodingAllocationLabel
+	default:
+		return ""
+	}
 }
 
 func (p *Provisioner) requestsFromNetwork(network networkInfo, attachment Attachment) (networkRequest, containerRequest, error) {
@@ -497,9 +684,9 @@ func (p *Provisioner) requestsFromNetwork(network networkInfo, attachment Attach
 		return networkRequest{}, containerRequest{}, ErrOwnershipConflict
 	}
 	labels := network.labels
-	sessionLabel := restricted.BrowserSessionLabel
-	if labels[workloadRoleLabel] == "desktop" {
-		sessionLabel = restricted.DesktopSessionLabel
+	sessionLabel := sessionLabelForRole(labels[workloadRoleLabel])
+	if sessionLabel == "" {
+		return networkRequest{}, containerRequest{}, ErrOwnershipConflict
 	}
 	required := []string{namespaceLabel, controllerLabel, sandboxLabel, sessionLabel, policyLabel, policyDigestLabel, leaseLabel, subnetLabel, gatewayAddressLabel, gatewayNameLabel, workloadNameLabel, workloadRoleLabel, workloadIDLabel, workloadGenLabel, workloadFenceLabel}
 	for _, key := range required {
@@ -522,7 +709,7 @@ func (p *Provisioner) requestsFromNetwork(network networkInfo, attachment Attach
 		return networkRequest{}, containerRequest{}, ErrOwnershipConflict
 	}
 	subnet, err := netip.ParsePrefix(labels[subnetLabel])
-	if err != nil || !subnet.Addr().Is4() || !subnet.Addr().IsPrivate() {
+	if err != nil || !p.validAllocatedSubnet(subnet) {
 		return networkRequest{}, containerRequest{}, ErrOwnershipConflict
 	}
 	dockerGateway := subnet.Addr().Next()
@@ -530,30 +717,17 @@ func (p *Provisioner) requestsFromNetwork(network networkInfo, attachment Attach
 	if !ok {
 		return networkRequest{}, containerRequest{}, ErrOwnershipConflict
 	}
-	expectedAttachment, expectedNetwork, expectedContainer, err := p.desired(request, policy)
+	expectedAttachment, expectedNetwork, expectedContainer, err := p.desired(request, policy, subnet)
 	if err != nil || expectedAttachment != attachment || network.name != expectedNetwork.name ||
 		network.ipam[0].subnet.String() != expectedNetwork.subnet || network.ipam[0].gateway.String() != expectedNetwork.dockerGateway ||
 		!stringMapEqual(labels, expectedNetwork.labels) {
-		return networkRequest{}, containerRequest{}, ErrOwnershipConflict
-	}
-	encodedConfig, err := restricted.EncodeConfig(restricted.Config{
-		GatewayAddress: labels[gatewayAddressLabel],
-		Policy:         policy,
-	})
-	if err != nil {
 		return networkRequest{}, containerRequest{}, ErrOwnershipConflict
 	}
 	if expectedContainer.name != labels[gatewayNameLabel] || expectedContainer.internalAddress != labels[gatewayAddressLabel] {
 		return networkRequest{}, containerRequest{}, ErrOwnershipConflict
 	}
 	return networkRequest{name: network.name, subnet: subnet.String(), dockerGateway: dockerGateway.String(), labels: labels},
-		containerRequest{
-			name: labels[gatewayNameLabel], image: p.options.GatewayImage, imageID: p.gatewayImageID, user: expectedContainer.user, internalNetwork: network.name,
-			internalAddress: labels[gatewayAddressLabel], labels: labels,
-			environment: map[string]string{restricted.ConfigEnvironment: encodedConfig},
-			memoryBytes: p.options.MemoryBytes, nanoCPUs: p.options.NanoCPUs, pidsLimit: p.options.PidsLimit,
-			stopTimeout: p.options.StopTimeoutSeconds,
-		}, nil
+		expectedContainer, nil
 }
 
 func slotFromLabels(labels map[string]string) (sandboxidentity.Slot, error) {
@@ -582,9 +756,9 @@ func slotFromLabels(labels map[string]string) (sandboxidentity.Slot, error) {
 }
 
 func (p *Provisioner) identityFromLabels(labels map[string]string) (restricted.Identity, error) {
-	sessionLabel := restricted.BrowserSessionLabel
-	if labels[workloadRoleLabel] == "desktop" {
-		sessionLabel = restricted.DesktopSessionLabel
+	sessionLabel := sessionLabelForRole(labels[workloadRoleLabel])
+	if sessionLabel == "" {
+		return restricted.Identity{}, ErrOwnershipConflict
 	}
 	generation, generationErr := strconv.ParseInt(labels[workloadGenLabel], 10, 64)
 	fence, fenceErr := strconv.ParseInt(labels[workloadFenceLabel], 10, 64)
@@ -637,7 +811,8 @@ func validateGatewayContainer(info containerInfo, request containerRequest, upli
 		info.stopTimeout != request.stopTimeout ||
 		strings.Join(actualEnvironment, "\x00") != strings.Join(expectedEnvironment, "\x00") ||
 		info.exposedPorts != 0 || info.privileged || info.autoRemove || !info.readOnlyRoot ||
-		info.publishAllPorts || info.portBindings != 0 || info.binds != 0 || info.mounts != 0 ||
+		info.publishAllPorts || info.portBindings != 0 || info.binds != 0 ||
+		!mountsMatch(info.mounts, info.mountSpecs, request.mounts) ||
 		len(info.capAdd) != 0 || strings.Join(info.capDrop, "\x00") != "ALL" ||
 		strings.Join(info.securityOptions, "\x00") != "no-new-privileges:true" ||
 		len(info.tmpfs) != 1 || info.tmpfs["/tmp"] != "rw,noexec,nosuid,nodev,size=16777216,mode=1777" ||
@@ -672,12 +847,13 @@ func validateWorkloadContainer(info containerInfo, network networkInfo, identity
 			endpointFound = endpoint.address == address
 		}
 	}
-	oppositeSessionLabel := restricted.DesktopSessionLabel
-	if identity.Role() == "desktop" {
-		oppositeSessionLabel = restricted.BrowserSessionLabel
+	for _, roleLabel := range []string{restricted.BrowserSessionLabel, restricted.DesktopSessionLabel, restricted.CodingAllocationLabel} {
+		if roleLabel != identity.SessionLabel() && info.labels[roleLabel] != "" {
+			return ErrOwnershipConflict
+		}
 	}
 	if strings.TrimPrefix(info.name, "/") != identity.WorkloadName() || labels == nil || !labelsMatch(info.labels, labels) ||
-		info.labels[oppositeSessionLabel] != "" || info.networkMode != attachment.DockerName || len(info.networks) != 1 ||
+		info.networkMode != attachment.DockerName || len(info.networks) != 1 ||
 		!attached || !address.IsValid() || !address.IsPrivate() || !endpointFound {
 		return ErrOwnershipConflict
 	}
@@ -713,15 +889,23 @@ func (p *Provisioner) releaseOwned(ctx context.Context, attachment Attachment) e
 	container, containerErr := p.engine.inspectContainer(ctx, attachment.GatewayContainer)
 	if containerErr == nil {
 		if container.labels[managedLabel] != "true" || container.labels[ownerLabel] != networkOwner(p.role) ||
+			container.labels[namespaceLabel] != p.options.Namespace || container.labels[controllerLabel] != p.options.ControllerID ||
 			container.labels[leaseLabel] != attachment.LeaseID || container.labels[policyDigestLabel] != attachment.PolicyDigest ||
-			container.labels[gatewayAddressLabel] != attachment.GatewayAddress {
+			container.labels[gatewayAddressLabel] != attachment.GatewayAddress ||
+			container.labels[workloadIDLabel] != attachment.WorkloadIdentityDigest {
 			return ErrOwnershipConflict
+		}
+		if err := p.engine.stopContainer(ctx, attachment.GatewayContainer, p.options.StopTimeoutSeconds); err != nil && !cerrdefs.IsNotFound(err) {
+			return classifyOperationError(ctx, err)
 		}
 		if err := p.engine.removeContainer(ctx, attachment.GatewayContainer); err != nil && !cerrdefs.IsNotFound(err) {
 			return classifyOperationError(ctx, err)
 		}
 	} else if !cerrdefs.IsNotFound(containerErr) {
 		return classifyOperationError(ctx, containerErr)
+	}
+	if err := egressproxy.RemoveStagedCredentials(p.stagedCredsPath(attachment.GatewayContainer)); err != nil {
+		return ErrOutcomeUnknown
 	}
 	network, networkErr := p.engine.inspectNetwork(ctx, attachment.DockerName)
 	if networkErr == nil {
@@ -757,19 +941,146 @@ func stringMapEqual(left, right map[string]string) bool {
 	return len(left) == len(right) && labelsMatch(left, right)
 }
 
+func mountsMatch(count int, actual, expected []mountSpec) bool {
+	if count != len(expected) {
+		return false
+	}
+	if len(expected) == 0 {
+		return len(actual) == 0
+	}
+	if len(actual) != len(expected) {
+		return false
+	}
+	a := append([]mountSpec(nil), actual...)
+	e := append([]mountSpec(nil), expected...)
+	sort.Slice(a, func(i, j int) bool { return a[i].target < a[j].target })
+	sort.Slice(e, func(i, j int) bool { return e[i].target < e[j].target })
+	for i := range e {
+		if a[i].source == "" || a[i] != e[i] || !a[i].readOnly {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *Provisioner) stagedCredsPath(gatewayName string) string {
+	return filepath.Join(p.credsStagingDir, gatewayName+".creds")
+}
+
+func gatewayHealthy(c containerInfo) bool {
+	return c.running && !c.paused && !c.restarting && !c.dead && c.health == "healthy"
+}
+
+func gatewayUserIDs(slot sandboxidentity.Slot) (uint32, uint32) {
+	if slot != (sandboxidentity.Slot{}) {
+		return slot.GatewayUID, slot.GatewayGID
+	}
+	return 65532, 65532
+}
+
+func (p *Provisioner) validAllocatedSubnet(subnet netip.Prefix) bool {
+	if !subnet.IsValid() || !subnet.Addr().Is4() || subnet.Bits() != 28 || subnet.Masked() != subnet || !subnet.Addr().IsPrivate() {
+		return false
+	}
+	if p.supernet.IsValid() && p.supernet.Contains(subnet.Addr()) {
+		return true
+	}
+	return historicalRestrictedPool.Contains(subnet.Addr())
+}
+
+func (p *Provisioner) candidateSubnet(digest [32]byte, probe int) (netip.Prefix, bool) {
+	if p.supernet.IsValid() {
+		pool := p.supernet.Masked()
+		baseBytes := pool.Addr().As4()
+		base := binary.BigEndian.Uint32(baseBytes[:])
+		totalSlots := uint32(1) << uint(28-pool.Bits())
+		if uint32(probe) >= totalSlots {
+			return netip.Prefix{}, false
+		}
+		start := binary.BigEndian.Uint32(digest[16:20]) % totalSlots
+		idx := (start + uint32(probe)) % totalSlots
+		var raw [4]byte
+		binary.BigEndian.PutUint32(raw[:], base+idx*16)
+		return netip.PrefixFrom(netip.AddrFrom4(raw), 28), true
+	}
+	if probe == 0 {
+		s, _, _ := privateSubnet(digest)
+		return s, true
+	}
+	// Deterministic fallback inside historical 10.128.0.0/9 pool on collision.
+	baseBytes := historicalRestrictedPool.Addr().As4()
+	base := binary.BigEndian.Uint32(baseBytes[:])
+	totalSlots := uint32(1) << uint(28-historicalRestrictedPool.Bits())
+	s0, _, _ := privateSubnet(digest)
+	s0Bytes := s0.Addr().As4()
+	start := (binary.BigEndian.Uint32(s0Bytes[:]) - base) / 16
+	idx := (start + uint32(probe)) % totalSlots
+	var raw [4]byte
+	binary.BigEndian.PutUint32(raw[:], base+idx*16)
+	return netip.PrefixFrom(netip.AddrFrom4(raw), 28), true
+}
+
+func overlapsPrefixes(candidate netip.Prefix, occupied []netip.Prefix) bool {
+	for _, p := range occupied {
+		if p.IsValid() && candidate.Overlaps(p) {
+			return true
+		}
+	}
+	return false
+}
+
+func isPoolOverlapError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "pool overlaps") || strings.Contains(msg, "overlap")
+}
+
+func collectHostSubnets() []netip.Prefix {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	out := make([]netip.Prefix, 0, len(addrs))
+	for _, a := range addrs {
+		ipNet, ok := a.(*net.IPNet)
+		if !ok || ipNet == nil || ipNet.IP == nil {
+			continue
+		}
+		v4 := ipNet.IP.To4()
+		if v4 == nil {
+			continue
+		}
+		ones, bits := ipNet.Mask.Size()
+		if bits != 32 || ones < 8 {
+			continue
+		}
+		addr, ok := netip.AddrFromSlice(v4)
+		if !ok {
+			continue
+		}
+		out = append(out, netip.PrefixFrom(addr, ones).Masked())
+	}
+	return out
+}
+
 func privateSubnet(digest [32]byte) (netip.Prefix, netip.Addr, netip.Addr) {
 	base := netip.AddrFrom4([4]byte{10, 128 + digest[16]%128, digest[17], digest[18] & 0xf0})
 	return netip.PrefixFrom(base, 28), base.Next(), base.Next().Next()
 }
 
 func networkOwner(role string) string {
-	if role == "browser" {
+	switch role {
+	case "browser":
 		return "provider-browser-restricted-egress"
-	}
-	if role == "desktop" {
+	case "desktop":
 		return "provider-desktop-restricted-egress"
+	case "coding":
+		return "provider-coding-restricted-egress"
+	default:
+		return ""
 	}
-	return ""
 }
 
 func classifyOperationError(ctx context.Context, cause error) error {

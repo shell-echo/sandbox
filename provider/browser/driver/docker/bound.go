@@ -102,14 +102,14 @@ func (d *Driver) persistBoundCompletion(allocation providerbrowser.Allocation,
 	if err != nil {
 		return err
 	}
-	state, err := loadBrowserState(path, d.options.NetworkPolicyReference)
+	state, err := loadBrowserState(path, d.options.policyReferences()...)
 	if err != nil || state.Version != browserSlotStateVersion || !state.Ready || state.CleanupPending ||
 		!state.matchesAllocation(allocation) || !state.matchesReceipt(receipt) ||
 		state.Network.Slot != ticket.Slot || state.SpecDigest != ticket.SpecDigest || state.CompletedBound != nil {
 		return providerbrowser.ErrAllocationUnknown
 	}
 	state.CompletedBound = &boundCompletion{Ticket: ticket, Receipt: receipt}
-	return persistBrowserState(path, state, d.options.NetworkPolicyReference)
+	return persistBrowserState(path, state, d.options.policyReferences()...)
 }
 
 // CompletedBound is read-only evidence for the unique finished dispatch. It
@@ -131,7 +131,7 @@ func (d *Driver) CompletedBound(ctx context.Context, allocation providerbrowser.
 	if err != nil {
 		return providerbrowser.AllocationReceipt{}, providerbrowser.ErrAllocationUnknown
 	}
-	state, err := loadBrowserState(path, d.options.NetworkPolicyReference)
+	state, err := loadBrowserState(path, d.options.policyReferences()...)
 	if err != nil || state.CompletedBound == nil || state.CompletedBound.Ticket != ticket ||
 		!state.matchesAllocation(allocation) || state.Network.Slot != ticket.Slot ||
 		state.SpecDigest != ticket.SpecDigest || !state.Ready || state.CleanupPending {
@@ -165,7 +165,7 @@ func (d *Driver) CompletedTerminalBound(ctx context.Context, record providerbrow
 	if err != nil {
 		return providerbrowser.AllocationReceipt{}, providerbrowser.ErrAllocationUnknown
 	}
-	state, err := loadBrowserState(path, d.options.NetworkPolicyReference)
+	state, err := loadBrowserState(path, d.options.policyReferences()...)
 	if err != nil || state.Version != browserSlotStateVersion || state.CompletedBound == nil ||
 		!state.CompletedBound.Ticket.SameIdentity(ticket) || state.Network.Slot != ticket.Slot ||
 		state.SpecDigest != ticket.SpecDigest || !state.Receipt.AllocatedAt.Equal(record.AcceptedAt) ||
@@ -177,7 +177,7 @@ func (d *Driver) CompletedTerminalBound(ctx context.Context, record providerbrow
 		state.Request.ExpectedGeneration != record.Request.ExpectedGeneration ||
 		state.Request.FencingToken != record.Request.FencingToken ||
 		!state.Request.ExpiresAt.Equal(record.Request.ExpiresAt) ||
-		(state.Request.NetworkPolicyReference != d.options.NetworkPolicyReference) {
+		!d.options.allowsNetworkPolicy(state.Request.NetworkPolicyReference) {
 		return providerbrowser.AllocationReceipt{}, providerbrowser.ErrAllocationUnknown
 	}
 	if record.Status != providerbrowser.StatusFailed && record.Status != providerbrowser.StatusCancelled &&
@@ -212,7 +212,7 @@ func (d *Driver) RecoverBound(ctx context.Context, allocation providerbrowser.Al
 	if err != nil {
 		return providerbrowser.AllocationReceipt{}, providerbrowser.ErrBrowserConflict
 	}
-	state, err := loadBrowserState(path, d.options.NetworkPolicyReference)
+	state, err := loadBrowserState(path, d.options.policyReferences()...)
 	if err != nil || state.Version != browserSlotStateVersion || !state.matchesAllocation(allocation) ||
 		state.Network.Slot != ticket.Slot || state.SpecDigest != ticket.SpecDigest || !state.Ready || state.CleanupPending ||
 		state.CompletedBound == nil || state.CompletedBound.Ticket.Claim != ticket.Claim ||
@@ -278,7 +278,7 @@ func (d *Driver) ObserveBound(ctx context.Context, receipt providerbrowser.Alloc
 	if err != nil {
 		return providerbrowser.AllocationObservation{}, providerbrowser.ErrBrowserConflict
 	}
-	state, err := loadBrowserState(path, d.options.NetworkPolicyReference)
+	state, err := loadBrowserState(path, d.options.policyReferences()...)
 	if err != nil || state.CleanupPending || !state.matchesReceipt(receipt) || state.Network.Slot != ticket.Slot {
 		return observation, observation.Validate()
 	}
@@ -313,7 +313,7 @@ func (d *Driver) validateBoundReceipt(receipt providerbrowser.AllocationReceipt,
 	if err != nil {
 		return providerbrowser.ErrBrowserConflict
 	}
-	state, err := loadBrowserState(path, d.options.NetworkPolicyReference)
+	state, err := loadBrowserState(path, d.options.policyReferences()...)
 	if errors.Is(err, os.ErrNotExist) {
 		return providerbrowser.ErrBrowserNotFound
 	}
@@ -358,7 +358,7 @@ func (d *Driver) markBoundCleanupPending(receipt providerbrowser.AllocationRecei
 	if err != nil {
 		return providerbrowser.ErrBrowserConflict
 	}
-	state, err := loadBrowserState(path, d.options.NetworkPolicyReference)
+	state, err := loadBrowserState(path, d.options.policyReferences()...)
 	if err != nil || state.Version != browserSlotStateVersion || !state.matchesReceipt(receipt) ||
 		state.Network.Slot != ticket.Slot || state.SpecDigest != ticket.SpecDigest {
 		return providerbrowser.ErrBrowserConflict
@@ -367,7 +367,7 @@ func (d *Driver) markBoundCleanupPending(receipt providerbrowser.AllocationRecei
 		return nil
 	}
 	state.CleanupPending = true
-	if err := persistBrowserState(path, state, d.options.NetworkPolicyReference); err != nil {
+	if err := persistBrowserState(path, state, d.options.policyReferences()...); err != nil {
 		return providerbrowser.ErrAllocationUnknown
 	}
 	return nil
@@ -393,7 +393,7 @@ func (d *Driver) ConfirmAbsentBound(ctx context.Context, receipt providerbrowser
 	if err != nil {
 		return providerbrowser.ErrBrowserConflict
 	}
-	state, err := loadBrowserState(path, d.options.NetworkPolicyReference)
+	state, err := loadBrowserState(path, d.options.policyReferences()...)
 	if err != nil || !state.CleanupPending || !state.matchesReceipt(receipt) || state.Network.Slot != ticket.Slot {
 		return providerbrowser.ErrAllocationUnknown
 	}

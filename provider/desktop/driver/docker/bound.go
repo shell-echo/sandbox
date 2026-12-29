@@ -111,14 +111,14 @@ func (d *Driver) persistBoundCompletion(allocation providerdesktop.Allocation,
 	if err != nil {
 		return err
 	}
-	state, err := loadDesktopState(path, d.options.NetworkPolicyReference)
+	state, err := loadDesktopState(path, d.options.policyReferences()...)
 	if err != nil || state.Version != desktopSlotStateVersion || !state.Ready || state.CleanupPending ||
 		!state.matchesAllocation(allocation) || !state.matchesReceipt(receipt) ||
 		state.Network.Slot != ticket.Slot || state.SpecDigest != ticket.SpecDigest || state.CompletedBound != nil {
 		return providerdesktop.ErrAllocationUnknown
 	}
 	state.CompletedBound = &desktopBoundCompletion{Ticket: ticket, Receipt: receipt}
-	return persistDesktopState(path, state, d.options.NetworkPolicyReference)
+	return persistDesktopState(path, state, d.options.policyReferences()...)
 }
 
 // CompletedBound is read-only recovery for one definitely finished dispatch.
@@ -141,7 +141,7 @@ func (d *Driver) CompletedBound(ctx context.Context, allocation providerdesktop.
 	if err != nil {
 		return providerdesktop.AllocationReceipt{}, providerdesktop.ErrAllocationUnknown
 	}
-	state, err := loadDesktopState(path, d.options.NetworkPolicyReference)
+	state, err := loadDesktopState(path, d.options.policyReferences()...)
 	if err != nil || state.Version != desktopSlotStateVersion || state.CompletedBound == nil ||
 		state.CompletedBound.Ticket != ticket || !state.matchesAllocation(allocation) ||
 		state.Network.Slot != ticket.Slot || state.SpecDigest != ticket.SpecDigest ||
@@ -177,7 +177,7 @@ func (d *Driver) CompletedTerminalBound(ctx context.Context, record providerdesk
 	if err != nil {
 		return providerdesktop.AllocationReceipt{}, providerdesktop.ErrAllocationUnknown
 	}
-	state, err := loadDesktopState(path, d.options.NetworkPolicyReference)
+	state, err := loadDesktopState(path, d.options.policyReferences()...)
 	if err != nil || state.Version != desktopSlotStateVersion || state.CompletedBound == nil ||
 		!state.CompletedBound.Ticket.SameIdentity(ticket) || state.Network.Slot != ticket.Slot ||
 		state.SpecDigest != ticket.SpecDigest || !state.Receipt.AllocatedAt.Equal(record.AcceptedAt) ||
@@ -189,7 +189,7 @@ func (d *Driver) CompletedTerminalBound(ctx context.Context, record providerdesk
 		state.Request.ExpectedGeneration != record.Request.ExpectedGeneration ||
 		state.Request.FencingToken != record.Request.FencingToken ||
 		!state.Request.ExpiresAt.Equal(record.Request.ExpiresAt) ||
-		state.Request.NetworkPolicyReference != d.options.NetworkPolicyReference {
+		!d.options.allowsNetworkPolicy(state.Request.NetworkPolicyReference) {
 		return providerdesktop.AllocationReceipt{}, providerdesktop.ErrAllocationUnknown
 	}
 	allocation := providerdesktop.Allocation{Request: state.Request, AllocatedAt: record.AcceptedAt}
@@ -217,7 +217,7 @@ func (d *Driver) RecoverBound(ctx context.Context, allocation providerdesktop.Al
 	if err != nil {
 		return providerdesktop.AllocationReceipt{}, providerdesktop.ErrDesktopConflict
 	}
-	state, err := loadDesktopState(path, d.options.NetworkPolicyReference)
+	state, err := loadDesktopState(path, d.options.policyReferences()...)
 	if err != nil || state.Version != desktopSlotStateVersion || !state.matchesAllocation(allocation) ||
 		state.Network.Slot != ticket.Slot || state.SpecDigest != ticket.SpecDigest || !state.Ready ||
 		state.CleanupPending || state.CompletedBound == nil ||
@@ -267,7 +267,7 @@ func (d *Driver) validateBoundReceipt(receipt providerdesktop.AllocationReceipt,
 	if err != nil {
 		return providerdesktop.ErrDesktopConflict
 	}
-	state, err := loadDesktopState(path, d.options.NetworkPolicyReference)
+	state, err := loadDesktopState(path, d.options.policyReferences()...)
 	if errors.Is(err, os.ErrNotExist) {
 		return providerdesktop.ErrDesktopNotFound
 	}
@@ -340,7 +340,7 @@ func (d *Driver) markBoundCleanupPending(receipt providerdesktop.AllocationRecei
 	if err != nil {
 		return providerdesktop.ErrDesktopConflict
 	}
-	state, err := loadDesktopState(path, d.options.NetworkPolicyReference)
+	state, err := loadDesktopState(path, d.options.policyReferences()...)
 	if err != nil || state.Version != desktopSlotStateVersion || !state.matchesReceipt(receipt) ||
 		state.Network.Slot != ticket.Slot || state.SpecDigest != ticket.SpecDigest ||
 		state.CompletedBound == nil || !state.CompletedBound.Ticket.SameIdentity(ticket) {
@@ -350,7 +350,7 @@ func (d *Driver) markBoundCleanupPending(receipt providerdesktop.AllocationRecei
 		return nil
 	}
 	state.CleanupPending = true
-	if err := persistDesktopState(path, state, d.options.NetworkPolicyReference); err != nil {
+	if err := persistDesktopState(path, state, d.options.policyReferences()...); err != nil {
 		return errors.Join(providerdesktop.ErrAllocationUnknown, err)
 	}
 	return nil
@@ -376,7 +376,7 @@ func (d *Driver) ConfirmAbsentBound(ctx context.Context, receipt providerdesktop
 	if err != nil {
 		return providerdesktop.ErrDesktopConflict
 	}
-	state, err := loadDesktopState(path, d.options.NetworkPolicyReference)
+	state, err := loadDesktopState(path, d.options.policyReferences()...)
 	if err != nil || !state.CleanupPending || !state.matchesReceipt(receipt) ||
 		state.Network.Slot != ticket.Slot {
 		return providerdesktop.ErrAllocationUnknown

@@ -1,14 +1,19 @@
 package docker
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,13 +21,16 @@ import (
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 
 	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/internal/egresscore"
 	"github.com/shell-echo/sandbox/internal/egressgateway"
+	"github.com/shell-echo/sandbox/internal/egressproxy"
 )
 
 const (
@@ -37,15 +45,28 @@ const (
 	LabelEgressPolicyRef    = "sandbox.egress.policy-ref"
 	LabelEgressPolicyDigest = "sandbox.egress.policy-digest"
 
-	DefaultEgressSupernet     = "10.200.0.0/16"
-	defaultSubnetQuarantine   = 5 * time.Second
-	defaultGatewayMemoryBytes = 64 << 20
-	defaultGatewayNanoCPUs    = 500_000_000
-	defaultGatewayPidsLimit   = 128
-	defaultGatewayDrainSec    = 3
-	defaultGatewayReadyWait   = 10 * time.Second
-	maxSubnetProbeAttempts    = 64
+	DefaultEgressSupernet      = "10.200.0.0/16"
+	defaultSubnetQuarantine    = 5 * time.Second
+	defaultGatewayMemoryBytes  = 64 << 20
+	defaultGatewayNanoCPUs     = 500_000_000
+	defaultGatewayPidsLimit    = 128
+	defaultGatewayDrainSec     = 3
+	defaultGatewayReadyWait    = 10 * time.Second
+	maxSubnetProbeAttempts     = 64
+	egressGatewayUID           = uint32(65532)
+	egressGatewayGID           = uint32(65532)
+	containerUpstreamCredsPath = "/run/sandbox-egress/upstream.creds"
+	containerUpstreamCAPath    = "/run/sandbox-egress/upstream-ca.pem"
+	maxGatewayAuditLineBytes   = 16 << 10
 )
+
+// EgressPolicySecretMounts specifies optional host-side secret/CA file paths
+// bound read-only into per-slot gateway containers for policies with a
+// corporate upstream proxy. They are never serialized into env vars or labels.
+type EgressPolicySecretMounts struct {
+	UpstreamCredentialsFile string
+	UpstreamCAFile          string
+}
 
 var (
 	// ErrEgressOwnershipConflict indicates a gateway container or internal
@@ -234,6 +255,9 @@ type EgressGatewayOptions struct {
 	ReadyTimeout        time.Duration
 	QuarantineDuration  time.Duration
 	Policies            map[string]egresscore.CompiledPolicy
+	PolicyMounts        map[string]EgressPolicySecretMounts
+	AuditSink           egresscore.AuditSink
+	CredsStagingDir     string
 }
 
 type egressNetworkInfo struct {
@@ -262,6 +286,7 @@ type gatewayContainerCreateReq struct {
 	internalAddress netip.Addr
 	env             []string
 	labels          map[string]string
+	mounts          []mount.Mount
 	memoryBytes     int64
 	nanoCPUs        int64
 	pidsLimit       int64
@@ -282,27 +307,39 @@ type egressGatewayEngine interface {
 	inspectContainer(ctx context.Context, name string) (egressContainerInfo, error)
 	listGatewayContainers(ctx context.Context) ([]egressContainerInfo, error)
 	removeContainer(ctx context.Context, name string) error
+	streamContainerStderr(ctx context.Context, name string) (io.ReadCloser, error)
 	close() error
 }
 
 // EgressGatewayProvisioner provisions and revokes per-slot /29 internal=true
 // networks and unprivileged transparent egress gateway containers on Docker
 // (works identically on native Linux Docker and macOS Docker Desktop).
+type auditStreamHandle struct {
+	cancel context.CancelFunc
+}
+
 type EgressGatewayProvisioner struct {
-	engine       egressGatewayEngine
-	allocator    *SubnetAllocator
-	image        string
-	pullPolicy   PullPolicy
-	uplink       string
-	namespace    string
-	controllerID string
-	memoryBytes  int64
-	nanoCPUs     int64
-	pidsLimit    int64
-	drainSec     int
-	readyTimeout time.Duration
-	policies     map[string]egresscore.CompiledPolicy
-	readyPoll    time.Duration
+	engine          egressGatewayEngine
+	allocator       *SubnetAllocator
+	image           string
+	pullPolicy      PullPolicy
+	uplink          string
+	namespace       string
+	controllerID    string
+	memoryBytes     int64
+	nanoCPUs        int64
+	pidsLimit       int64
+	drainSec        int
+	readyTimeout    time.Duration
+	policies        map[string]egresscore.CompiledPolicy
+	policyMounts    map[string]EgressPolicySecretMounts
+	auditSink       egresscore.AuditSink
+	readyPoll       time.Duration
+	credsStagingDir string
+	credsChown      func(string, int, int) error
+
+	streamMu   sync.Mutex
+	logStreams map[string]*auditStreamHandle
 }
 
 // NewEgressGatewayProvisioner validates options, verifies the dedicated uplink
@@ -348,6 +385,9 @@ func newEgressGatewayProvisionerWithEngine(ctx context.Context, eng egressGatewa
 	if err != nil {
 		return nil, fmt.Errorf("inspect dedicated uplink_network %q: %w", uplink, err)
 	}
+	if uplinkInfo.driver != "bridge" {
+		return nil, fmt.Errorf("uplink_network %q must use driver \"bridge\" (got %q)", uplink, uplinkInfo.driver)
+	}
 	if uplinkInfo.internal {
 		return nil, fmt.Errorf("uplink_network %q must not be internal=true", uplink)
 	}
@@ -383,31 +423,63 @@ func newEgressGatewayProvisionerWithEngine(ctx context.Context, eng egressGatewa
 	for k, v := range opts.Policies {
 		pols[k] = v
 	}
+	mounts := make(map[string]EgressPolicySecretMounts, len(opts.PolicyMounts))
+	for k, v := range opts.PolicyMounts {
+		mounts[k] = v
+	}
 
+	stagingDir := strings.TrimSpace(opts.CredsStagingDir)
+	if stagingDir == "" {
+		dirHash := sha256.Sum256([]byte(opts.Namespace + "\x00" + opts.ControllerID))
+		stagingDir = filepath.Join(os.TempDir(), "sandbox-egw-creds-"+hex.EncodeToString(dirHash[:8]))
+	}
 	return &EgressGatewayProvisioner{
-		engine:       eng,
-		allocator:    alloc,
-		image:        strings.TrimSpace(opts.GatewayImage),
-		pullPolicy:   pullPol,
-		uplink:       uplink,
-		namespace:    opts.Namespace,
-		controllerID: opts.ControllerID,
-		memoryBytes:  mem,
-		nanoCPUs:     cpus,
-		pidsLimit:    pids,
-		drainSec:     drainSec,
-		readyTimeout: readyTimeout,
-		policies:     pols,
-		readyPoll:    50 * time.Millisecond,
+		engine:          eng,
+		allocator:       alloc,
+		image:           strings.TrimSpace(opts.GatewayImage),
+		pullPolicy:      pullPol,
+		uplink:          uplink,
+		namespace:       opts.Namespace,
+		controllerID:    opts.ControllerID,
+		memoryBytes:     mem,
+		nanoCPUs:        cpus,
+		pidsLimit:       pids,
+		drainSec:        drainSec,
+		readyTimeout:    readyTimeout,
+		policies:        pols,
+		policyMounts:    mounts,
+		auditSink:       opts.AuditSink,
+		readyPoll:       50 * time.Millisecond,
+		credsStagingDir: stagingDir,
+		credsChown:      os.Chown,
+		logStreams:      make(map[string]*auditStreamHandle),
 	}, nil
 }
 
-// Close releases underlying Docker client resources.
+// Close cancels active audit log streamers and releases underlying Docker
+// client resources.
 func (p *EgressGatewayProvisioner) Close() error {
-	if p == nil || p.engine == nil {
+	if p == nil {
+		return nil
+	}
+	p.streamMu.Lock()
+	handles := make([]*auditStreamHandle, 0, len(p.logStreams))
+	for k, h := range p.logStreams {
+		delete(p.logStreams, k)
+		handles = append(handles, h)
+	}
+	p.streamMu.Unlock()
+	for _, h := range handles {
+		h.cancel()
+	}
+	if p.engine == nil {
 		return nil
 	}
 	return p.engine.close()
+}
+
+func (p *EgressGatewayProvisioner) stagedCredsPath(gwName string) string {
+	return filepath.Join(p.credsStagingDir, gwName+".creds")
 }
 
 func gatewayResourceToken(namespace, slotID string, slotGen uint64) string {
@@ -480,28 +552,92 @@ func (p *EgressGatewayProvisioner) StartSlotGateway(ctx context.Context, req Slo
 		p.allocator.Release(subnet.Prefix)
 		return SlotGatewayAttachment{}, fmt.Errorf("create internal egress network: %w", createErr)
 	}
-	cleanupNetwork := func() {
+	cleanupNetwork := func() error {
 		cCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		_ = p.engine.removeNetwork(cCtx, netName)
+		if rmErr := p.engine.removeNetwork(cCtx, netName); rmErr != nil && !cerrdefs.IsNotFound(rmErr) {
+			return rmErr
+		}
+		if _, inspectErr := p.engine.inspectNetwork(cCtx, netName); inspectErr == nil {
+			return fmt.Errorf("internal egress network %q still present after removal", netName)
+		} else if !cerrdefs.IsNotFound(inspectErr) {
+			return inspectErr
+		}
 		p.allocator.Release(subnet.Prefix)
+		return nil
 	}
 
 	// Verify actual IPAM after Docker network creation.
 	netInfo, err := p.engine.inspectNetwork(ctx, netName)
 	if err != nil || !netInfo.internal || !slices.Contains(netInfo.subnets, subnet.Prefix) {
-		cleanupNetwork()
+		if netErr := cleanupNetwork(); netErr != nil {
+			return SlotGatewayAttachment{}, fmt.Errorf("%w: verify created internal egress network IPAM: %v (cleanup network: %v)", egresscore.ErrOutcomeUnknown, err, netErr)
+		}
 		return SlotGatewayAttachment{}, fmt.Errorf("verify created internal egress network IPAM: %v", err)
+	}
+
+	var gwMounts []mount.Mount
+	var gwCredsPath, gwCAPath, stagedCreds string
+	cleanupStagedAndNetwork := func(primaryErr error) error {
+		if stagedCreds != "" {
+			if cErr := egressproxy.RemoveStagedCredentials(stagedCreds); cErr != nil {
+				// Preserve the internal network & subnet allocation as a retry anchor
+				// for SweepOrphanedGateways if staged credential cleanup fails.
+				return fmt.Errorf("%w: %v (remove staged credentials: %v)", egresscore.ErrOutcomeUnknown, primaryErr, cErr)
+			}
+		}
+		if netErr := cleanupNetwork(); netErr != nil {
+			return fmt.Errorf("%w: %v (remove internal network: %v)", egresscore.ErrOutcomeUnknown, primaryErr, netErr)
+		}
+		return primaryErr
+	}
+	if secretMounts, hasMounts := p.policyMounts[req.PolicyRef]; hasMounts {
+		if credsSrc := strings.TrimSpace(secretMounts.UpstreamCredentialsFile); credsSrc != "" {
+			mountSrc, staged, err := egressproxy.StageCredentialsForGatewayWithChown(credsSrc, p.stagedCredsPath(gwName), egressGatewayUID, egressGatewayGID, p.credsChown)
+			if err != nil {
+				if netErr := cleanupNetwork(); netErr != nil {
+					return SlotGatewayAttachment{}, fmt.Errorf("%w: prepare upstream_proxy_credentials_file: %v (cleanup network: %v)", egresscore.ErrOutcomeUnknown, err, netErr)
+				}
+				return SlotGatewayAttachment{}, fmt.Errorf("prepare upstream_proxy_credentials_file: %w", err)
+			}
+			if staged {
+				stagedCreds = mountSrc
+			}
+			gwMounts = append(gwMounts, mount.Mount{
+				Type:     mount.TypeBind,
+				Source:   mountSrc,
+				Target:   containerUpstreamCredsPath,
+				ReadOnly: true,
+			})
+			gwCredsPath = containerUpstreamCredsPath
+		}
+		if caSrc := strings.TrimSpace(secretMounts.UpstreamCAFile); caSrc != "" {
+			if _, err := egressproxy.LoadCACertPoolFile(caSrc); err != nil {
+				return SlotGatewayAttachment{}, cleanupStagedAndNetwork(fmt.Errorf("validate upstream_proxy_ca_file: %w", err))
+			}
+			if err := egressproxy.VerifyReadableBy(caSrc, egressGatewayUID, egressGatewayGID); err != nil {
+				return SlotGatewayAttachment{}, cleanupStagedAndNetwork(fmt.Errorf("verify upstream_proxy_ca_file readability: %w", err))
+			}
+			gwMounts = append(gwMounts, mount.Mount{
+				Type:     mount.TypeBind,
+				Source:   caSrc,
+				Target:   containerUpstreamCAPath,
+				ReadOnly: true,
+			})
+			gwCAPath = containerUpstreamCAPath
+		}
 	}
 
 	summary := compiled.Summary()
 	encodedCfg, err := egressgateway.EncodeConfig(egressgateway.Config{
-		GatewayAddress:      subnet.GatewayIP.String(),
-		LeaseID:             leaseID,
-		TenantID:            req.TenantID,
-		WorkspaceID:         req.WorkspaceID,
-		SlotID:              req.SlotID,
-		DrainTimeoutSeconds: p.drainSec,
+		GatewayAddress:          subnet.GatewayIP.String(),
+		LeaseID:                 leaseID,
+		TenantID:                req.TenantID,
+		WorkspaceID:             req.WorkspaceID,
+		SlotID:                  req.SlotID,
+		DrainTimeoutSeconds:     p.drainSec,
+		UpstreamCredentialsFile: gwCredsPath,
+		UpstreamCAFile:          gwCAPath,
 		Policy: egresscore.PolicySpec{
 			Ref:            compiled.Ref(),
 			Transport:      egresscore.TransportRestrictedGateway,
@@ -515,8 +651,7 @@ func (p *EgressGatewayProvisioner) StartSlotGateway(ctx context.Context, req Slo
 		},
 	})
 	if err != nil {
-		cleanupNetwork()
-		return SlotGatewayAttachment{}, fmt.Errorf("encode egress gateway config: %w", err)
+		return SlotGatewayAttachment{}, cleanupStagedAndNetwork(fmt.Errorf("encode egress gateway config: %w", err))
 	}
 
 	if err := p.engine.createGatewayContainer(ctx, gatewayContainerCreateReq{
@@ -526,34 +661,48 @@ func (p *EgressGatewayProvisioner) StartSlotGateway(ctx context.Context, req Slo
 		internalAddress: subnet.GatewayIP,
 		env:             []string{egressgateway.ConfigEnvironment + "=" + encodedCfg},
 		labels:          labels,
+		mounts:          gwMounts,
 		memoryBytes:     p.memoryBytes,
 		nanoCPUs:        p.nanoCPUs,
 		pidsLimit:       p.pidsLimit,
 		stopTimeoutSec:  p.drainSec,
 	}); err != nil {
-		cleanupNetwork()
-		return SlotGatewayAttachment{}, fmt.Errorf("create egress gateway container: %w", err)
+		// Confirm the container is genuinely NotFound before deleting staged
+		// credentials or the internal network; if Docker created the container
+		// before a timeout/response loss (or inspect fails), retain resources
+		// for SweepOrphanedGateways and return ErrOutcomeUnknown.
+		cCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		_, inspectErr := p.engine.inspectContainer(cCtx, gwName)
+		cancel()
+		if !cerrdefs.IsNotFound(inspectErr) {
+			return SlotGatewayAttachment{}, fmt.Errorf("%w: create egress gateway container: %v (confirm absent: %v)", egresscore.ErrOutcomeUnknown, err, inspectErr)
+		}
+		return SlotGatewayAttachment{}, cleanupStagedAndNetwork(fmt.Errorf("create egress gateway container: %w", err))
 	}
-	cleanupAll := func() {
+	cleanupAll := func(primaryErr error) error {
 		cCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		_ = p.engine.removeContainer(cCtx, gwName)
-		cleanupNetwork()
+		if rmErr := p.engine.removeContainer(cCtx, gwName); rmErr != nil && !cerrdefs.IsNotFound(rmErr) {
+			return fmt.Errorf("%w: %v (remove gateway container: %v)", egresscore.ErrOutcomeUnknown, primaryErr, rmErr)
+		}
+		if _, inspectErr := p.engine.inspectContainer(cCtx, gwName); inspectErr == nil || !cerrdefs.IsNotFound(inspectErr) {
+			return fmt.Errorf("%w: %v (confirm gateway container absent: %v)", egresscore.ErrOutcomeUnknown, primaryErr, inspectErr)
+		}
+		return cleanupStagedAndNetwork(primaryErr)
 	}
 
 	if err := p.engine.connectNetwork(ctx, p.uplink, gwName, 1); err != nil {
-		cleanupAll()
-		return SlotGatewayAttachment{}, fmt.Errorf("connect egress gateway to uplink %q: %w", p.uplink, err)
+		return SlotGatewayAttachment{}, cleanupAll(fmt.Errorf("connect egress gateway to uplink %q: %w", p.uplink, err))
 	}
 	if err := p.engine.startContainer(ctx, gwName); err != nil {
-		cleanupAll()
-		return SlotGatewayAttachment{}, fmt.Errorf("start egress gateway container: %w", err)
+		return SlotGatewayAttachment{}, cleanupAll(fmt.Errorf("start egress gateway container: %w", err))
 	}
 
 	if err := p.waitGatewayReady(ctx, gwName); err != nil {
-		cleanupAll()
-		return SlotGatewayAttachment{}, fmt.Errorf("egress gateway readiness failed: %w", err)
+		return SlotGatewayAttachment{}, cleanupAll(fmt.Errorf("egress gateway readiness failed: %w", err))
 	}
+
+	p.startAuditStreamer(gwName, req, leaseID)
 
 	return SlotGatewayAttachment{
 		NetworkName:      netName,
@@ -565,6 +714,76 @@ func (p *EgressGatewayProvisioner) StartSlotGateway(ctx context.Context, req Slo
 		PolicyRef:        compiled.Ref(),
 		PolicyDigest:     compiled.Digest(),
 	}, nil
+}
+
+func (p *EgressGatewayProvisioner) startAuditStreamer(gwName string, req SlotGatewayRequest, leaseID string) {
+	if p == nil || p.auditSink == nil || p.engine == nil {
+		return
+	}
+	streamCtx, cancel := context.WithCancel(context.Background())
+	handle := &auditStreamHandle{cancel: cancel}
+	p.streamMu.Lock()
+	if prev, ok := p.logStreams[gwName]; ok {
+		prev.cancel()
+	}
+	p.logStreams[gwName] = handle
+	p.streamMu.Unlock()
+
+	go func() {
+		defer func() {
+			cancel()
+			p.streamMu.Lock()
+			if cur, ok := p.logStreams[gwName]; ok && cur == handle {
+				delete(p.logStreams, gwName)
+			}
+			p.streamMu.Unlock()
+		}()
+		rc, err := p.engine.streamContainerStderr(streamCtx, gwName)
+		if err != nil || rc == nil {
+			return
+		}
+		defer func() { _ = rc.Close() }()
+		scanner := bufio.NewScanner(rc)
+		scanner.Buffer(make([]byte, 4096), maxGatewayAuditLineBytes)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line == "" || line[0] != '{' {
+				continue
+			}
+			var ev egresscore.AuditEvent
+			if err := json.Unmarshal([]byte(line), &ev); err != nil {
+				continue
+			}
+			if ev.PolicyRef == "" || ev.Decision == "" {
+				continue
+			}
+			if ev.TenantID == "" {
+				ev.TenantID = req.TenantID
+			}
+			if ev.WorkspaceID == "" {
+				ev.WorkspaceID = req.WorkspaceID
+			}
+			if ev.SlotID == "" {
+				ev.SlotID = req.SlotID
+			}
+			if ev.LeaseID == "" {
+				ev.LeaseID = leaseID
+			}
+			_ = p.auditSink.Emit(streamCtx, ev)
+		}
+	}()
+}
+
+func (p *EgressGatewayProvisioner) stopAuditStreamer(gwName string) {
+	if p == nil || gwName == "" {
+		return
+	}
+	p.streamMu.Lock()
+	if handle, ok := p.logStreams[gwName]; ok {
+		delete(p.logStreams, gwName)
+		handle.cancel()
+	}
+	p.streamMu.Unlock()
 }
 
 func (p *EgressGatewayProvisioner) waitGatewayReady(ctx context.Context, gwName string) error {
@@ -630,11 +849,15 @@ func (p *EgressGatewayProvisioner) StopSlotGateway(ctx context.Context, att Slot
 				return fmt.Errorf("%w: remove gateway container: %v", egresscore.ErrOutcomeUnknown, err)
 			}
 		}
-		// Confirm container Absent.
+		// Confirm container Absent before stopping its audit stream or deleting staged creds.
 		if _, err := p.engine.inspectContainer(ctx, att.GatewayContainer); err == nil {
 			return fmt.Errorf("%w: gateway container %q still present after removal", egresscore.ErrOutcomeUnknown, att.GatewayContainer)
 		} else if !cerrdefs.IsNotFound(err) {
 			return fmt.Errorf("%w: verify gateway container absent: %v", egresscore.ErrOutcomeUnknown, err)
+		}
+		p.stopAuditStreamer(att.GatewayContainer)
+		if cErr := egressproxy.RemoveStagedCredentials(p.stagedCredsPath(att.GatewayContainer)); cErr != nil {
+			return fmt.Errorf("%w: remove staged gateway credentials: %v", egresscore.ErrOutcomeUnknown, cErr)
 		}
 	}
 
@@ -792,6 +1015,11 @@ func (p *EgressGatewayProvisioner) SweepOrphanedGateways(ctx context.Context, ac
 			errs = append(errs, fmt.Errorf("%w: remove orphaned gateway %q: %v", egresscore.ErrOutcomeUnknown, c.name, rErr))
 			continue
 		}
+		p.stopAuditStreamer(c.name)
+		if cErr := egressproxy.RemoveStagedCredentials(p.stagedCredsPath(c.name)); cErr != nil {
+			errs = append(errs, fmt.Errorf("%w: remove staged credentials for orphaned gateway %q: %v", egresscore.ErrOutcomeUnknown, c.name, cErr))
+			continue
+		}
 		removedContainers++
 	}
 
@@ -819,6 +1047,27 @@ func (p *EgressGatewayProvisioner) SweepOrphanedGateways(ctx context.Context, ac
 		if len(inspected.containers) > 0 {
 			errs = append(errs, fmt.Errorf("%w: orphaned internal network %q still has attached containers %v", ErrEgressOwnershipConflict, n.name, inspected.containers))
 			continue
+		}
+		// Verify the paired gateway container is genuinely Absent and clean up any
+		// staged credentials BEFORE removing the orphaned internal network; if
+		// container inspect transiently fails, preserve the network so a future
+		// sweep retries credential cleanup cleanly.
+		if strings.HasPrefix(n.name, EgressGatewayNetworkPrefix) {
+			gwName := EgressGatewayContainerPrefix + strings.TrimPrefix(n.name, EgressGatewayNetworkPrefix)
+			_, cInspectErr := p.engine.inspectContainer(ctx, gwName)
+			if cInspectErr == nil {
+				errs = append(errs, fmt.Errorf("%w: orphaned gateway container %q still exists for network %q", ErrEgressOwnershipConflict, gwName, n.name))
+				continue
+			}
+			if !cerrdefs.IsNotFound(cInspectErr) {
+				errs = append(errs, fmt.Errorf("%w: inspect gateway container %q before removing network %q: %v", egresscore.ErrOutcomeUnknown, gwName, n.name, cInspectErr))
+				continue
+			}
+			p.stopAuditStreamer(gwName)
+			if cErr := egressproxy.RemoveStagedCredentials(p.stagedCredsPath(gwName)); cErr != nil {
+				errs = append(errs, fmt.Errorf("%w: remove staged credentials for orphaned network %q: %v", egresscore.ErrOutcomeUnknown, n.name, cErr))
+				continue
+			}
 		}
 		if rErr := p.engine.removeNetwork(ctx, n.name); rErr != nil && !cerrdefs.IsNotFound(rErr) {
 			errs = append(errs, fmt.Errorf("%w: remove orphaned internal network %q: %v", egresscore.ErrOutcomeUnknown, n.name, rErr))
@@ -969,6 +1218,7 @@ func (e *mobyEgressGatewayEngine) createGatewayContainer(ctx context.Context, re
 			SecurityOpt:    []string{"no-new-privileges:true"},
 			ReadonlyRootfs: true,
 			AutoRemove:     false,
+			Mounts:         req.mounts,
 			Sysctls:        map[string]string{"net.ipv4.ip_unprivileged_port_start": "0"},
 			Tmpfs:          map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=16777216,mode=1777"},
 			LogConfig:      container.LogConfig{Type: "local", Config: map[string]string{"max-size": "10m", "max-file": "3"}},
@@ -1063,6 +1313,24 @@ func (e *mobyEgressGatewayEngine) listGatewayContainers(ctx context.Context) ([]
 func (e *mobyEgressGatewayEngine) removeContainer(ctx context.Context, name string) error {
 	_, err := e.client.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	return err
+}
+
+func (e *mobyEgressGatewayEngine) streamContainerStderr(ctx context.Context, name string) (io.ReadCloser, error) {
+	rc, err := e.client.ContainerLogs(ctx, name, client.ContainerLogsOptions{
+		ShowStderr: true,
+		Follow:     true,
+		Tail:       "100",
+	})
+	if err != nil {
+		return nil, err
+	}
+	pr, pw := io.Pipe()
+	go func() {
+		defer func() { _ = rc.Close() }()
+		_, copyErr := stdcopy.StdCopy(io.Discard, pw, rc)
+		_ = pw.CloseWithError(copyErr)
+	}()
+	return pr, nil
 }
 
 var _ egresscore.Revoker = (*EgressGatewayProvisioner)(nil)

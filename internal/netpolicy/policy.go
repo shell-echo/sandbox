@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"regexp"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 var (
@@ -26,8 +28,8 @@ var blockedCIDRs = mustCIDRs([]string{
 	"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
 	"192.0.0.0/24", "192.0.2.0/24", "192.31.196.0/24", "192.52.193.0/24", "192.88.99.0/24", "192.168.0.0/16",
 	"192.175.48.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
-	"::/128", "::1/128", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20",
-	"5f00::/16", "fc00::/7", "fe80::/10", "ff00::/8",
+	"::/96", "::/128", "::1/128", "::ffff:0:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20",
+	"5f00::/16", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
 })
 
 type Policy struct {
@@ -169,6 +171,20 @@ func IsBlockedIP(address net.IP) bool {
 		return true
 	}
 	return isBlocked(address)
+}
+
+// IsUnsafeWildcardRoot reports whether base (the domain portion of "*.base")
+// is itself a public suffix (ICANN or private section of the Public Suffix
+// List, such as "co.uk", "github.io", "s3.amazonaws.com", or "cloudfront.net"),
+// which would grant wildcard allowlist access across unrelated third-party
+// tenants.
+func IsUnsafeWildcardRoot(base string) bool {
+	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(base), "."))
+	if h == "" {
+		return true
+	}
+	_, err := publicsuffix.EffectiveTLDPlusOne(h)
+	return err != nil
 }
 
 func isBlocked(address net.IP) bool {

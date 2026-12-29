@@ -444,6 +444,8 @@ func TestMCPServer_ResponseBodyLimitStrictArgsAndNetworkPolicies(t *testing.T) {
 			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":"coding","adapter":"exec"}]}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/composable/network-policies":
 			_, _ = w.Write([]byte(`{"success":true,"data":[{"ref":"dev-web","allowed_hosts":["docs.python.org"],"allowed_ports":[443],"allow_redirects":false}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/composable/workspaces/ws-net/egress/events":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"workspace_id":"ws-net","events":[{"policy_ref":"dev-web","host":"evil.example.com","decision":"deny","reason":"policy_host_or_port_denied"}],"dropped_allow":0,"dropped_critical":0,"total_recorded":1}}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/composable/workspaces":
 			var buf bytes.Buffer
 			_, _ = buf.ReadFrom(r.Body)
@@ -498,6 +500,12 @@ func TestMCPServer_ResponseBodyLimitStrictArgsAndNetworkPolicies(t *testing.T) {
 	}
 	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_workspace_create", json.RawMessage(`{"id":"ws-net","capabilities":["coding"],"network_policy_ref":"dev-web"}`)); isErr || !strings.Contains(msg, `"network_policy_ref":"dev-web"`) || !strings.Contains(lastWSCreateBody, `"network_policy_ref":"dev-web"`) {
 		t.Fatalf("sandbox_workspace_create with network_policy_ref failed: isErr=%v msg=%q sent=%q", isErr, msg, lastWSCreateBody)
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_workspace_egress_events", json.RawMessage(`{"workspace_id":"ws-net","limit":10}`)); isErr || !strings.Contains(msg, `"reason":"policy_host_or_port_denied"`) {
+		t.Fatalf("sandbox_workspace_egress_events failed: isErr=%v msg=%q", isErr, msg)
+	}
+	if msg, isErr := srv.dispatchTool(context.Background(), "sandbox_workspace_egress_events", json.RawMessage(`{"workspace_id":"ws-net","limit":999}`)); !isErr || !strings.Contains(msg, "invalid limit") {
+		t.Fatalf("sandbox_workspace_egress_events oversized limit should fail closed, got isErr=%v msg=%q", isErr, msg)
 	}
 }
 

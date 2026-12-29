@@ -7,6 +7,10 @@ COPY go.mod go.sum ./
 COPY cmd/browser-egress-gateway ./cmd/browser-egress-gateway
 COPY provider/browser/network/gateway ./provider/browser/network/gateway
 COPY provider/network/restricted ./provider/network/restricted
+COPY internal/netpolicy ./internal/netpolicy
+COPY internal/egresscore ./internal/egresscore
+COPY internal/egressproxy ./internal/egressproxy
+COPY internal/egressgateway ./internal/egressgateway
 
 RUN CGO_ENABLED=0 GOOS=linux go build \
 	-buildvcs=false \
@@ -17,6 +21,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 
 FROM scratch
 
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/browser-egress-gateway /browser-egress-gateway
 
 LABEL org.opencontainers.image.title="sandbox Browser egress gateway" \

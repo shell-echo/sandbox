@@ -123,10 +123,12 @@ func newDriver(ctx context.Context, backend engine, options Options, provenance 
 	}
 	pingCancel()
 	networkCtx, networkCancel := context.WithTimeout(ctx, connectTimeout)
-	if err := network.Ready(networkCtx, options.NetworkPolicyReference); err != nil {
-		result := safeContextError(ErrNetworkUnavailable, networkCtx, err)
-		networkCancel()
-		return nil, result
+	for _, policyRef := range options.policyReferences() {
+		if err := network.Ready(networkCtx, policyRef); err != nil {
+			result := safeContextError(ErrNetworkUnavailable, networkCtx, err)
+			networkCancel()
+			return nil, result
+		}
 	}
 	networkCancel()
 	provenanceCtx, provenanceCancel := context.WithTimeout(ctx, time.Duration(options.ProvenanceTimeoutSeconds)*time.Second)
@@ -222,10 +224,12 @@ func (d *Driver) Ready(ctx context.Context) error {
 		return ErrInvalidDriver
 	}
 	networkCtx, networkCancel := context.WithTimeout(ctx, connectTimeout)
-	if err := d.network.Ready(networkCtx, d.options.NetworkPolicyReference); err != nil {
-		result := safeContextError(ErrNetworkUnavailable, networkCtx, err)
-		networkCancel()
-		return result
+	for _, policyRef := range d.options.policyReferences() {
+		if err := d.network.Ready(networkCtx, policyRef); err != nil {
+			result := safeContextError(ErrNetworkUnavailable, networkCtx, err)
+			networkCancel()
+			return result
+		}
 	}
 	networkCancel()
 	provenanceCtx, provenanceCancel := context.WithTimeout(ctx, time.Duration(d.options.ProvenanceTimeoutSeconds)*time.Second)
@@ -266,7 +270,7 @@ func (d *Driver) allocate(ctx context.Context, allocation providerbrowser.Alloca
 	if err := allocation.Validate(); err != nil {
 		return providerbrowser.AllocationReceipt{}, err
 	}
-	if allocation.Request.NetworkPolicyReference != d.options.NetworkPolicyReference {
+	if !d.options.allowsNetworkPolicy(allocation.Request.NetworkPolicyReference) {
 		return providerbrowser.AllocationReceipt{}, providerbrowser.ErrBrowserUnsupported
 	}
 	now := d.options.Clock.Now().UTC()
@@ -283,7 +287,7 @@ func (d *Driver) allocate(ctx context.Context, allocation providerbrowser.Alloca
 	if err != nil {
 		return providerbrowser.AllocationReceipt{}, err
 	}
-	state, err := loadBrowserState(statePath, d.options.NetworkPolicyReference)
+	state, err := loadBrowserState(statePath, d.options.policyReferences()...)
 	if err == nil {
 		if slot != (sandboxidentity.Slot{}) {
 			// A Creating ticket is a single-executor permit, not a replay
@@ -316,14 +320,14 @@ func (d *Driver) allocate(ctx context.Context, allocation providerbrowser.Alloca
 		}
 		return providerbrowser.AllocationReceipt{}, providerbrowser.ErrBrowserUnsupported
 	}
-	if err := attachment.validate(d.options.NetworkPolicyReference); err != nil || attachment.Slot != slot {
+	if err := attachment.validate(allocation.Request.NetworkPolicyReference); err != nil || attachment.Slot != slot {
 		if releaseErr := d.network.Release(operationCtx, attachment); releaseErr != nil {
 			return providerbrowser.AllocationReceipt{}, providerbrowser.ErrAllocationUnknown
 		}
 		return providerbrowser.AllocationReceipt{}, providerbrowser.ErrBrowserUnsupported
 	}
 	state = newBrowserState(allocation, attachment, specDigest)
-	if err := persistBrowserState(statePath, state, d.options.NetworkPolicyReference); err != nil {
+	if err := persistBrowserState(statePath, state, d.options.policyReferences()...); err != nil {
 		_ = d.network.Release(operationCtx, attachment)
 		return providerbrowser.AllocationReceipt{}, err
 	}
@@ -353,7 +357,7 @@ func (d *Driver) allocate(ctx context.Context, allocation providerbrowser.Alloca
 		return providerbrowser.AllocationReceipt{}, providerbrowser.ErrAllocationUnknown
 	}
 	state.BackendContainerID = info.id
-	if err := persistBrowserState(statePath, state, d.options.NetworkPolicyReference); err != nil {
+	if err := persistBrowserState(statePath, state, d.options.policyReferences()...); err != nil {
 		return providerbrowser.AllocationReceipt{}, errors.Join(providerbrowser.ErrAllocationUnknown, err)
 	}
 	return d.startAndProbe(operationCtx, statePath, state, info)
@@ -380,7 +384,7 @@ func (d *Driver) recoverAllocation(ctx context.Context, statePath string, state 
 	}
 	if state.BackendContainerID == "" {
 		state.BackendContainerID = info.id
-		if err := persistBrowserState(statePath, state, d.options.NetworkPolicyReference); err != nil {
+		if err := persistBrowserState(statePath, state, d.options.policyReferences()...); err != nil {
 			return providerbrowser.AllocationReceipt{}, errors.Join(providerbrowser.ErrAllocationUnknown, err)
 		}
 	}
@@ -413,7 +417,7 @@ func (d *Driver) startAndProbe(ctx context.Context, statePath string, state brow
 		if _, err := d.browserWebSocketPath(ctx, state.BackendContainerID, workloadUser(state.Network.Slot)); err == nil {
 			if !state.Ready {
 				state.Ready = true
-				if err := persistBrowserState(statePath, state, d.options.NetworkPolicyReference); err != nil {
+				if err := persistBrowserState(statePath, state, d.options.policyReferences()...); err != nil {
 					return providerbrowser.AllocationReceipt{}, errors.Join(providerbrowser.ErrAllocationUnknown, err)
 				}
 			}
@@ -457,7 +461,7 @@ func (d *Driver) observe(ctx context.Context, receipt providerbrowser.Allocation
 	if err != nil {
 		return providerbrowser.AllocationObservation{}, err
 	}
-	state, err := loadBrowserState(statePath, d.options.NetworkPolicyReference)
+	state, err := loadBrowserState(statePath, d.options.policyReferences()...)
 	if errors.Is(err, os.ErrNotExist) {
 		observation.State = providerbrowser.AllocationAbsent
 		return observation, observation.Validate()
@@ -537,7 +541,7 @@ func (d *Driver) attach(ctx context.Context, receipt providerbrowser.AllocationR
 	if err != nil {
 		return nil, err
 	}
-	state, err := loadBrowserState(statePath, d.options.NetworkPolicyReference)
+	state, err := loadBrowserState(statePath, d.options.policyReferences()...)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, providerbrowser.ErrBrowserNotFound
 	}
@@ -584,7 +588,7 @@ func (d *Driver) cleanup(ctx context.Context, receipt providerbrowser.Allocation
 	if err != nil {
 		return err
 	}
-	state, err := loadBrowserState(statePath, d.options.NetworkPolicyReference)
+	state, err := loadBrowserState(statePath, d.options.policyReferences()...)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -780,12 +784,12 @@ func (d *Driver) checkCapacity(directory string) error {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
-		if _, err := loadBrowserState(filepath.Join(directory, entry.Name()), d.options.NetworkPolicyReference); err != nil {
+		if _, err := loadBrowserState(filepath.Join(directory, entry.Name()), d.options.policyReferences()...); err != nil {
 			return err
 		}
 		sandboxCount++
 	}
-	controllerCount, err := countBrowserStates(d.dataRoot, d.options.NetworkPolicyReference)
+	controllerCount, err := countBrowserStates(d.dataRoot, d.options.policyReferences()...)
 	if err != nil {
 		return err
 	}

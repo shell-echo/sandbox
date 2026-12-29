@@ -482,7 +482,7 @@ func (d *Driver) openMuxSession(ctx context.Context, open desktopbroker.SessionO
 	if err != nil {
 		return nil, err
 	}
-	state, err := loadDesktopState(statePath, d.options.NetworkPolicyReference)
+	state, err := loadDesktopState(statePath, d.options.policyReferences()...)
 	handoffExpiry, expiryErr := time.Parse(time.RFC3339Nano, open.HandoffExpiresAt)
 	if err != nil || expiryErr != nil || !state.Ready || state.Receipt.Reference != open.AllocationReference ||
 		(d.bound != nil && (state.Version != desktopSlotStateVersion || state.CompletedBound == nil || state.CleanupPending ||

@@ -73,3 +73,49 @@ func TestPublicUpstreamAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestExtendedPolicyModesDeniedHostsWildcardsAndUpstream(t *testing.T) {
+	// 1. Multi-tenant public-suffix wildcard roots must be rejected.
+	for _, unsafe := range []string{"*.github.io", "*.co.uk", "*.s3.amazonaws.com"} {
+		if _, err := NormalizePolicy(Policy{Reference: "unsafe", AllowedHosts: []string{unsafe}}); !errors.Is(err, ErrInvalidConfig) {
+			t.Errorf("unsafe wildcard %q error = %v, want ErrInvalidConfig", unsafe, err)
+		}
+	}
+
+	// 2. public_web mode with denied_hosts, limits, and corporate upstream_proxy produces a v2 digest distinct from legacy.
+	pub, err := NormalizePolicy(Policy{
+		Reference:               "corp-public:v1",
+		Mode:                    "public_web",
+		DeniedHosts:             []string{"corp.example.com", "*.internal.example.org"},
+		AllowRedirects:          true,
+		MaxTunnelsPerSlot:       12,
+		MaxSlotBytesTotal:       1 << 30,
+		UpstreamProxy:           "https://proxy.corp.example.com:8443",
+		UpstreamResolveDNS:      true,
+		UpstreamCredentialsFile: "/etc/sandbox/proxy.creds",
+	})
+	if err != nil {
+		t.Fatalf("NormalizePolicy(public_web): %v", err)
+	}
+	if !pub.Allows("docs.python.org") || pub.Allows("corp.example.com") || pub.Allows("sub.corp.example.com") || pub.Allows("a.internal.example.org") || !pub.Allows("internal.example.org") {
+		t.Fatalf("unexpected public_web Allows behavior for %+v", pub)
+	}
+	digest, err := pub.Digest()
+	if err != nil || digest == "" {
+		t.Fatalf("v2 Digest() = %q, %v", digest, err)
+	}
+	compiled, err := pub.CompileEgressCore()
+	if err != nil {
+		t.Fatalf("CompileEgressCore: %v", err)
+	}
+	if !compiled.AllowsHostPort("docs.python.org", 443) || compiled.AllowsHostPort("sub.corp.example.com", 443) || compiled.Limits().MaxSlotBytesTotal != 1<<30 {
+		t.Fatalf("unexpected compiled egresscore policy: %+v", compiled.Summary())
+	}
+
+	// 3. Reject embedded credentials or loopback upstream_proxy.
+	for _, badUp := range []string{"http://u:p@proxy.corp.example.com:3128", "http://127.0.0.1:7890", "http://host.docker.internal:3128"} {
+		if _, err := NormalizePolicy(Policy{Reference: "bad-up", Mode: "public_web", UpstreamProxy: badUp}); !errors.Is(err, ErrInvalidConfig) {
+			t.Errorf("bad upstream_proxy %q error = %v, want ErrInvalidConfig", badUp, err)
+		}
+	}
+}

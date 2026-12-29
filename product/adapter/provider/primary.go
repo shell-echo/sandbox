@@ -235,7 +235,17 @@ func (c *Client) BuildPreparedCreateRequest(ctx context.Context, work product.Re
 				PIDsLimit:             profile.PIDsLimit,
 			},
 			RequiredCapabilities: requiredCaps,
-			Network:              providerv1.NetworkPolicy{Mode: providerv1.NetworkNone},
+			Network: func() providerv1.NetworkPolicy {
+				if profile.NetworkPolicyReference == "" {
+					return providerv1.NetworkPolicy{Mode: providerv1.NetworkNone}
+				}
+				egressRequired := true
+				return providerv1.NetworkPolicy{
+					Mode:                  providerv1.NetworkRestricted,
+					PolicyReference:       profile.NetworkPolicyReference,
+					EgressGatewayRequired: &egressRequired,
+				}
+			}(),
 			Workspace: providerv1.WorkspacePolicy{
 				Mode:                     providerv1.WorkspaceEphemeral,
 				BaseRevisionID:           profile.BaseRevisionID,

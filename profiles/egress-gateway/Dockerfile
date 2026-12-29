@@ -10,9 +10,12 @@ COPY go.mod go.sum ./
 COPY cmd/sandbox-egress-gateway ./cmd/sandbox-egress-gateway
 COPY internal/netpolicy ./internal/netpolicy
 COPY internal/egresscore ./internal/egresscore
+COPY internal/egressproxy ./internal/egressproxy
 COPY internal/egressgateway ./internal/egressgateway
+COPY internal/telemetry ./internal/telemetry
 
-RUN CGO_ENABLED=0 GOOS=linux go build \
+RUN apk add --no-cache ca-certificates && \
+	CGO_ENABLED=0 GOOS=linux go build \
 	-buildvcs=false \
 	-trimpath \
 	-ldflags='-s -w -buildid=' \
@@ -21,6 +24,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 
 FROM scratch
 
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/sandbox-egress-gateway /sandbox-egress-gateway
 
 LABEL org.opencontainers.image.title="sandbox unified egress gateway" \

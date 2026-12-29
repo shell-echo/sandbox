@@ -12,10 +12,11 @@ import (
 )
 
 const (
-	MaxIdentifierLength   = 200
-	MaxSlotKeyLength      = 128
-	BrowserRuntimeProfile = "sandbox-browser-v1"
-	DesktopRuntimeProfile = "sandbox-desktop-v1"
+	MaxIdentifierLength       = 200
+	MaxSlotKeyLength          = 128
+	CodingShellRuntimeProfile = "sandbox-coding-shell-v1"
+	BrowserRuntimeProfile     = "sandbox-browser-v1"
+	DesktopRuntimeProfile     = "sandbox-desktop-v1"
 )
 
 var (
@@ -418,7 +419,8 @@ func (p NetworkPolicy) Validate(runtimeProfile string) error {
 			return fmt.Errorf("%w: invalid network-none policy", ErrInvalidSpec)
 		}
 	case NetworkRestricted:
-		if runtimeProfile != BrowserRuntimeProfile && runtimeProfile != DesktopRuntimeProfile || !p.EgressGatewayRequired || ValidateIdentifier(p.PolicyReference) != nil {
+		if (runtimeProfile != BrowserRuntimeProfile && runtimeProfile != DesktopRuntimeProfile && runtimeProfile != CodingShellRuntimeProfile) ||
+			!p.EgressGatewayRequired || ValidateIdentifier(p.PolicyReference) != nil {
 			return fmt.Errorf("%w: invalid restricted-network policy", ErrInvalidSpec)
 		}
 	default:

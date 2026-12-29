@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
 	"github.com/spf13/viper"
 
+	"github.com/shell-echo/sandbox/internal/egresscore"
 	"github.com/shell-echo/sandbox/internal/netpolicy"
 )
 
@@ -112,10 +114,14 @@ const (
 
 	maxComposableNetworkPolicies            = 32
 	maxComposableNetworkPolicyDeniedHosts   = 256
+	minComposableEgressMaxResponseBytes     = int64(1024)
 	defaultComposableEgressMaxResponseBytes = int64(32 << 20)
 	hardMaxComposableEgressResponseBytes    = int64(256 << 20)
 	defaultComposableEgressTimeoutSeconds   = 30
-	hardMaxComposableEgressTimeoutSeconds   = 120
+	hardMaxComposableEgressTimeoutSeconds   = 60
+	hardMaxComposableIdleTimeoutSeconds     = 600
+	hardMaxComposableTunnelDurationSeconds  = 3600
+	hardMaxComposableSlotBytesTotal         = int64(64 << 30)
 
 	NetworkPolicyModeAllowlist = "allowlist"
 	NetworkPolicyModePublicWeb = "public_web"
@@ -133,20 +139,25 @@ const (
 //     reserved/internal suffix, private/metadata CIDR, DNS-rebinding, and TLS
 //     SNI checks, plus optional denied_hosts.
 type ComposableNetworkPolicyConfig struct {
-	Mode                    string   `toml:"mode" mapstructure:"mode"`
-	AllowedHosts            []string `toml:"allowed_hosts" mapstructure:"allowed_hosts"`
-	DeniedHosts             []string `toml:"denied_hosts" mapstructure:"denied_hosts"`
-	AllowedPorts            []int    `toml:"allowed_ports" mapstructure:"allowed_ports"`
-	AllowRedirects          bool     `toml:"allow_redirects" mapstructure:"allow_redirects"`
-	MaxResponseBytes        int64    `toml:"max_response_bytes" mapstructure:"max_response_bytes"`
-	TimeoutSeconds          int      `toml:"timeout_seconds" mapstructure:"timeout_seconds"`
-	UpstreamProxy           string   `toml:"upstream_proxy" mapstructure:"upstream_proxy"`
-	UpstreamResolveDNS      bool     `toml:"upstream_resolve_dns" mapstructure:"upstream_resolve_dns"`
-	MaxTunnelsPerSlot       int      `toml:"max_tunnels_per_slot" mapstructure:"max_tunnels_per_slot"`
-	MaxTunnelBytesTotal     int64    `toml:"max_tunnel_bytes_total" mapstructure:"max_tunnel_bytes_total"`
-	MaxTunnelBytesPerSecond int64    `toml:"max_tunnel_bytes_per_second" mapstructure:"max_tunnel_bytes_per_second"`
-	MaxDNSQPS               int      `toml:"max_dns_qps" mapstructure:"max_dns_qps"`
-	MaxConnectQPS           int      `toml:"max_connect_qps" mapstructure:"max_connect_qps"`
+	Mode                         string   `toml:"mode" mapstructure:"mode"`
+	AllowedHosts                 []string `toml:"allowed_hosts" mapstructure:"allowed_hosts"`
+	DeniedHosts                  []string `toml:"denied_hosts" mapstructure:"denied_hosts"`
+	AllowedPorts                 []int    `toml:"allowed_ports" mapstructure:"allowed_ports"`
+	AllowRedirects               bool     `toml:"allow_redirects" mapstructure:"allow_redirects"`
+	MaxResponseBytes             int64    `toml:"max_response_bytes" mapstructure:"max_response_bytes"`
+	TimeoutSeconds               int      `toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	IdleTimeoutSeconds           int      `toml:"idle_timeout_seconds" mapstructure:"idle_timeout_seconds"`
+	MaxTunnelDurationSeconds     int      `toml:"max_tunnel_duration_seconds" mapstructure:"max_tunnel_duration_seconds"`
+	UpstreamProxy                string   `toml:"upstream_proxy" mapstructure:"upstream_proxy"`
+	UpstreamProxyCredentialsFile string   `toml:"upstream_proxy_credentials_file" mapstructure:"upstream_proxy_credentials_file"`
+	UpstreamProxyCAFile          string   `toml:"upstream_proxy_ca_file" mapstructure:"upstream_proxy_ca_file"`
+	UpstreamResolveDNS           bool     `toml:"upstream_resolve_dns" mapstructure:"upstream_resolve_dns"`
+	MaxTunnelsPerSlot            int      `toml:"max_tunnels_per_slot" mapstructure:"max_tunnels_per_slot"`
+	MaxTunnelBytesTotal          int64    `toml:"max_tunnel_bytes_total" mapstructure:"max_tunnel_bytes_total"`
+	MaxSlotBytesTotal            int64    `toml:"max_slot_bytes_total" mapstructure:"max_slot_bytes_total"`
+	MaxTunnelBytesPerSecond      int64    `toml:"max_tunnel_bytes_per_second" mapstructure:"max_tunnel_bytes_per_second"`
+	MaxDNSQPS                    int      `toml:"max_dns_qps" mapstructure:"max_dns_qps"`
+	MaxConnectQPS                int      `toml:"max_connect_qps" mapstructure:"max_connect_qps"`
 }
 
 // EffectiveMode returns the normalized network policy mode (defaults to "allowlist").
@@ -201,43 +212,264 @@ func ValidateNetworkPolicyDeniedHost(raw string) error {
 	return nil
 }
 
-func validateComposableUpstreamProxy(raw string, resolveDNS bool) error {
+func validateCleanAbsPath(field, raw string) error {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		if resolveDNS {
-			return errors.New("upstream_resolve_dns requires upstream_proxy")
-		}
 		return nil
 	}
+	if trimmed != raw || !filepath.IsAbs(trimmed) || filepath.Clean(trimmed) != trimmed || trimmed == "/" {
+		return fmt.Errorf("%s must be a clean non-root absolute path", field)
+	}
+	return nil
+}
+
+func validateComposableUpstreamProxy(raw string, resolveDNS bool, credsFile, caFile string, transport egresscore.Transport) (*egresscore.UpstreamSpec, error) {
+	trimmed := strings.TrimSpace(raw)
+	if err := validateCleanAbsPath("upstream_proxy_credentials_file", credsFile); err != nil {
+		return nil, err
+	}
+	if err := validateCleanAbsPath("upstream_proxy_ca_file", caFile); err != nil {
+		return nil, err
+	}
+	if trimmed == "" {
+		if resolveDNS {
+			return nil, errors.New("upstream_resolve_dns requires upstream_proxy")
+		}
+		if strings.TrimSpace(credsFile) != "" {
+			return nil, errors.New("upstream_proxy_credentials_file requires upstream_proxy")
+		}
+		if strings.TrimSpace(caFile) != "" {
+			return nil, errors.New("upstream_proxy_ca_file requires upstream_proxy")
+		}
+		return nil, nil
+	}
 	if strings.ContainsAny(trimmed, " \t\r\n\x00") {
-		return errors.New("invalid upstream_proxy URL")
+		return nil, errors.New("invalid upstream_proxy URL")
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
-		return errors.New("invalid upstream_proxy URL")
+		return nil, errors.New("invalid upstream_proxy URL")
 	}
-	switch strings.ToLower(u.Scheme) {
-	case "http", "https", "socks5":
+	scheme := strings.ToLower(u.Scheme)
+	var defaultPort uint16
+	switch scheme {
+	case "http":
+		defaultPort = 80
+	case "https":
+		defaultPort = 443
+	case "socks5":
+		defaultPort = 1080
 	default:
-		return errors.New("upstream_proxy scheme must be http, https, or socks5")
+		return nil, errors.New("upstream_proxy scheme must be http, https, or socks5")
+	}
+	if strings.TrimSpace(caFile) != "" && scheme != "https" {
+		return nil, errors.New("upstream_proxy_ca_file requires an https upstream_proxy")
 	}
 	if u.Opaque != "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.Hostname() == "" {
-		return errors.New("upstream_proxy must be a clean scheme://host[:port] URL")
+		return nil, errors.New("upstream_proxy must be a clean scheme://host[:port] URL")
 	}
+	port := defaultPort
 	if portStr := u.Port(); portStr != "" {
 		p, pErr := strconv.Atoi(portStr)
 		if pErr != nil || p < 1 || p > 65535 {
-			return errors.New("invalid upstream_proxy port")
+			return nil, errors.New("invalid upstream_proxy port")
 		}
+		port = uint16(p)
 	}
 	if u.User != nil {
+		if transport == egresscore.TransportRestrictedGateway {
+			return nil, errors.New("upstream_proxy must not embed credentials when egress_gateway is enabled; use upstream_proxy_credentials_file")
+		}
+		if strings.TrimSpace(credsFile) != "" {
+			return nil, errors.New("upstream_proxy cannot embed credentials when upstream_proxy_credentials_file is set")
+		}
 		user := u.User.Username()
 		pass, _ := u.User.Password()
 		if len(user) > 255 || len(pass) > 255 || strings.ContainsAny(user, "\r\n\x00") || strings.ContainsAny(pass, "\r\n\x00") {
-			return errors.New("invalid upstream_proxy credentials")
+			return nil, errors.New("invalid upstream_proxy credentials")
 		}
 	}
+	placement := egresscore.UpstreamHostUDS
+	if transport == egresscore.TransportRestrictedGateway {
+		placement = egresscore.UpstreamNetwork
+	}
+	return &egresscore.UpstreamSpec{
+		Placement:  placement,
+		Scheme:     scheme,
+		Host:       strings.ToLower(u.Hostname()),
+		Port:       port,
+		ResolveDNS: resolveDNS,
+	}, nil
+}
+
+// ValidateNetworkPolicyAllowedHost validates a single allowed_hosts entry:
+// either an exact trimmed lowercase ASCII public FQDN or a single-level
+// wildcard subdomain rule ("*.example.com") whose base is not a public suffix.
+func ValidateNetworkPolicyAllowedHost(raw string) error {
+	if raw == "" || raw != strings.ToLower(strings.TrimSpace(raw)) {
+		return errors.New("allowed_hosts entries must be trimmed lowercase ASCII hostnames")
+	}
+	target := raw
+	wildcard := strings.HasPrefix(target, "*.")
+	if wildcard {
+		target = strings.TrimPrefix(target, "*.")
+	}
+	if err := ValidateNetworkPolicyDeniedHost(target); err != nil {
+		return fmt.Errorf("invalid allowed_hosts entry %q", raw)
+	}
+	if wildcard && netpolicy.IsUnsafeWildcardRoot(target) {
+		return fmt.Errorf("allowed_hosts wildcard root %q is a public or multi-tenant suffix", raw)
+	}
 	return nil
+}
+
+// CompileComposableNetworkPolicy compiles one Local Composable network policy
+// through the shared egresscore compiler so uds_proxy and egress_gateway
+// enforce identical wildcard allowlists, denied_hosts exclusions (including
+// bare-domain subdomain denial), limits, and upstream proxy rules.
+func CompileComposableNetworkPolicy(ref string, pol ComposableNetworkPolicyConfig, transport egresscore.Transport) (egresscore.CompiledPolicy, error) {
+	if !IsValidCapabilityID(ref) {
+		return egresscore.CompiledPolicy{}, fmt.Errorf("invalid policy ref %q", ref)
+	}
+	if transport == "" {
+		transport = egresscore.TransportUDSProxy
+	}
+	mode := pol.EffectiveMode()
+	var egressMode egresscore.Mode
+	switch mode {
+	case NetworkPolicyModeAllowlist:
+		egressMode = egresscore.ModeAllowlist
+		if len(pol.AllowedHosts) == 0 {
+			return egresscore.CompiledPolicy{}, errors.New("allowed_hosts must contain at least one host in allowlist mode")
+		}
+		seenAllowed := make(map[string]struct{}, len(pol.AllowedHosts))
+		for _, h := range pol.AllowedHosts {
+			if err := ValidateNetworkPolicyAllowedHost(h); err != nil {
+				return egresscore.CompiledPolicy{}, err
+			}
+			if _, dup := seenAllowed[h]; dup {
+				return egresscore.CompiledPolicy{}, fmt.Errorf("duplicate allowed_hosts entry %q", h)
+			}
+			seenAllowed[h] = struct{}{}
+		}
+	case NetworkPolicyModePublicWeb:
+		egressMode = egresscore.ModePublicWeb
+		if len(pol.AllowedHosts) > 0 {
+			return egresscore.CompiledPolicy{}, fmt.Errorf("allowed_hosts must be omitted when mode=%q (use mode=%q for explicit host allowlists)", NetworkPolicyModePublicWeb, NetworkPolicyModeAllowlist)
+		}
+	default:
+		return egresscore.CompiledPolicy{}, fmt.Errorf("unsupported mode %q (want %q or %q)", pol.Mode, NetworkPolicyModeAllowlist, NetworkPolicyModePublicWeb)
+	}
+
+	if len(pol.DeniedHosts) > maxComposableNetworkPolicyDeniedHosts {
+		return egresscore.CompiledPolicy{}, fmt.Errorf("denied_hosts exceeds maximum %d entries", maxComposableNetworkPolicyDeniedHosts)
+	}
+	seenDenied := make(map[string]struct{}, len(pol.DeniedHosts))
+	expandedDenied := make([]string, 0, len(pol.DeniedHosts)*2)
+	for _, dh := range pol.DeniedHosts {
+		if err := ValidateNetworkPolicyDeniedHost(dh); err != nil {
+			return egresscore.CompiledPolicy{}, err
+		}
+		if _, dup := seenDenied[dh]; dup {
+			return egresscore.CompiledPolicy{}, fmt.Errorf("duplicate denied_hosts entry %q", dh)
+		}
+		seenDenied[dh] = struct{}{}
+		expandedDenied = append(expandedDenied, dh)
+		// Preserve historical UDS semantics across both transports: a bare
+		// denied_hosts entry ("corp.example.com") denies both the apex and all
+		// subdomains ("*.corp.example.com"), whereas "*.wild.example.org" denies
+		// only subdomains of wild.example.org.
+		if !strings.HasPrefix(dh, "*.") {
+			expandedDenied = append(expandedDenied, "*."+dh)
+		}
+	}
+
+	ports := pol.EffectiveAllowedPorts()
+	if len(ports) == 0 || len(ports) > 64 {
+		return egresscore.CompiledPolicy{}, errors.New("allowed_ports must contain 1..64 ports")
+	}
+	seenPorts := make(map[int]struct{}, len(ports))
+	u16Ports := make([]uint16, 0, len(ports))
+	for _, port := range ports {
+		if port < 1 || port > 65535 {
+			return egresscore.CompiledPolicy{}, fmt.Errorf("invalid port %d", port)
+		}
+		if _, dup := seenPorts[port]; dup {
+			return egresscore.CompiledPolicy{}, fmt.Errorf("duplicate port %d", port)
+		}
+		seenPorts[port] = struct{}{}
+		u16Ports = append(u16Ports, uint16(port))
+	}
+
+	if pol.MaxResponseBytes < 0 || (pol.MaxResponseBytes > 0 && pol.MaxResponseBytes < minComposableEgressMaxResponseBytes) || pol.MaxResponseBytes > hardMaxComposableEgressResponseBytes {
+		return egresscore.CompiledPolicy{}, fmt.Errorf("max_response_bytes must be 0 or between %d and %d", minComposableEgressMaxResponseBytes, hardMaxComposableEgressResponseBytes)
+	}
+	if pol.TimeoutSeconds < 0 || (pol.TimeoutSeconds > 0 && pol.TimeoutSeconds < 5) || pol.TimeoutSeconds > hardMaxComposableEgressTimeoutSeconds {
+		return egresscore.CompiledPolicy{}, fmt.Errorf("timeout_seconds must be 0 (default) or between 5 and %d", hardMaxComposableEgressTimeoutSeconds)
+	}
+	if pol.IdleTimeoutSeconds < 0 || pol.IdleTimeoutSeconds > hardMaxComposableIdleTimeoutSeconds {
+		return egresscore.CompiledPolicy{}, fmt.Errorf("idle_timeout_seconds must be 0 or between 1 and %d", hardMaxComposableIdleTimeoutSeconds)
+	}
+	if pol.MaxTunnelDurationSeconds < 0 || pol.MaxTunnelDurationSeconds > hardMaxComposableTunnelDurationSeconds {
+		return egresscore.CompiledPolicy{}, fmt.Errorf("max_tunnel_duration_seconds must be 0 or between 1 and %d", hardMaxComposableTunnelDurationSeconds)
+	}
+	if pol.MaxTunnelsPerSlot < 0 || pol.MaxTunnelsPerSlot > 256 {
+		return egresscore.CompiledPolicy{}, errors.New("max_tunnels_per_slot must be 0 or 1..256")
+	}
+	if pol.MaxTunnelBytesTotal < 0 || pol.MaxTunnelBytesTotal > (4<<30) {
+		return egresscore.CompiledPolicy{}, errors.New("max_tunnel_bytes_total must be 0..4GiB")
+	}
+	if pol.MaxSlotBytesTotal < 0 || pol.MaxSlotBytesTotal > hardMaxComposableSlotBytesTotal {
+		return egresscore.CompiledPolicy{}, fmt.Errorf("max_slot_bytes_total must be 0..%d", hardMaxComposableSlotBytesTotal)
+	}
+	if pol.MaxTunnelBytesPerSecond < 0 || (pol.MaxTunnelBytesPerSecond > 0 && pol.MaxTunnelBytesPerSecond < 1024) {
+		return egresscore.CompiledPolicy{}, errors.New("max_tunnel_bytes_per_second must be 0 or >= 1024")
+	}
+	if pol.MaxDNSQPS < 0 || pol.MaxDNSQPS > 1000 {
+		return egresscore.CompiledPolicy{}, errors.New("max_dns_qps must be 0..1000")
+	}
+	if pol.MaxConnectQPS < 0 || pol.MaxConnectQPS > 1000 {
+		return egresscore.CompiledPolicy{}, errors.New("max_connect_qps must be 0..1000")
+	}
+
+	upstream, err := validateComposableUpstreamProxy(pol.UpstreamProxy, pol.UpstreamResolveDNS, pol.UpstreamProxyCredentialsFile, pol.UpstreamProxyCAFile, transport)
+	if err != nil {
+		return egresscore.CompiledPolicy{}, err
+	}
+
+	limits := egresscore.Limits{
+		MaxTunnelsPerSlot:       pol.MaxTunnelsPerSlot,
+		MaxTunnelBytesTotal:     pol.MaxTunnelBytesTotal,
+		MaxSlotBytesTotal:       pol.MaxSlotBytesTotal,
+		MaxTunnelBytesPerSecond: pol.MaxTunnelBytesPerSecond,
+		MaxDNSQPS:               pol.MaxDNSQPS,
+		MaxConnectQPS:           pol.MaxConnectQPS,
+		MaxResponseBytes:        pol.MaxResponseBytes,
+	}
+	if pol.MaxTunnelsPerSlot > 64 {
+		limits.MaxTunnelsGlobal = pol.MaxTunnelsPerSlot
+	}
+	if pol.TimeoutSeconds > 0 {
+		limits.DialTimeout = time.Duration(pol.TimeoutSeconds) * time.Second
+	}
+	if pol.IdleTimeoutSeconds > 0 {
+		limits.IdleTimeout = time.Duration(pol.IdleTimeoutSeconds) * time.Second
+	}
+	if pol.MaxTunnelDurationSeconds > 0 {
+		limits.MaxTunnelDuration = time.Duration(pol.MaxTunnelDurationSeconds) * time.Second
+	}
+
+	return egresscore.Compile(egresscore.PolicySpec{
+		Ref:            ref,
+		Transport:      transport,
+		Mode:           egressMode,
+		AllowedHosts:   pol.AllowedHosts,
+		DeniedHosts:    expandedDenied,
+		AllowedPorts:   u16Ports,
+		AllowRedirects: pol.AllowRedirects,
+		Upstream:       upstream,
+		Limits:         limits,
+	})
 }
 func (p ComposableNetworkPolicyConfig) EffectiveMaxResponseBytes() int64 {
 	if p.MaxResponseBytes <= 0 {
@@ -677,79 +909,13 @@ func (c ComposableConfig) Validate() error {
 	if len(c.NetworkPolicies) > maxComposableNetworkPolicies {
 		return fmt.Errorf("composable.network_policies exceeds maximum %d entries", maxComposableNetworkPolicies)
 	}
+	policyTransport := egresscore.TransportUDSProxy
+	if c.EgressGateway.Enabled {
+		policyTransport = egresscore.TransportRestrictedGateway
+	}
 	for ref, pol := range c.NetworkPolicies {
-		if !IsValidCapabilityID(ref) {
-			return fmt.Errorf("composable.network_policies contains invalid policy ref %q", ref)
-		}
-		mode := pol.EffectiveMode()
-		switch mode {
-		case NetworkPolicyModeAllowlist:
-			if len(pol.DeniedHosts) > 0 {
-				return fmt.Errorf("composable.network_policies.%s: denied_hosts is only valid when mode=%q", ref, NetworkPolicyModePublicWeb)
-			}
-			if _, err := netpolicy.New(pol.AllowedHosts, pol.AllowedPorts); err != nil {
-				return fmt.Errorf("composable.network_policies.%s: %w", ref, err)
-			}
-		case NetworkPolicyModePublicWeb:
-			if len(pol.AllowedHosts) > 0 {
-				return fmt.Errorf("composable.network_policies.%s: allowed_hosts must be omitted when mode=%q (use mode=%q for explicit host allowlists)", ref, NetworkPolicyModePublicWeb, NetworkPolicyModeAllowlist)
-			}
-			ports := pol.EffectiveAllowedPorts()
-			if len(ports) == 0 || len(ports) > 64 {
-				return fmt.Errorf("composable.network_policies.%s: allowed_ports must contain 1..64 ports", ref)
-			}
-			seenPorts := make(map[int]struct{}, len(ports))
-			for _, port := range ports {
-				if port < 1 || port > 65535 {
-					return fmt.Errorf("composable.network_policies.%s: invalid port %d", ref, port)
-				}
-				if _, dup := seenPorts[port]; dup {
-					return fmt.Errorf("composable.network_policies.%s: duplicate port %d", ref, port)
-				}
-				seenPorts[port] = struct{}{}
-			}
-			if len(pol.DeniedHosts) > maxComposableNetworkPolicyDeniedHosts {
-				return fmt.Errorf("composable.network_policies.%s: denied_hosts exceeds maximum %d entries", ref, maxComposableNetworkPolicyDeniedHosts)
-			}
-			seenDenied := make(map[string]struct{}, len(pol.DeniedHosts))
-			for _, dh := range pol.DeniedHosts {
-				if err := ValidateNetworkPolicyDeniedHost(dh); err != nil {
-					return fmt.Errorf("composable.network_policies.%s: %w", ref, err)
-				}
-				if _, dup := seenDenied[dh]; dup {
-					return fmt.Errorf("composable.network_policies.%s: duplicate denied_hosts entry %q", ref, dh)
-				}
-				seenDenied[dh] = struct{}{}
-			}
-		default:
-			return fmt.Errorf("composable.network_policies.%s: unsupported mode %q (want %q or %q)", ref, pol.Mode, NetworkPolicyModeAllowlist, NetworkPolicyModePublicWeb)
-		}
-		if pol.MaxResponseBytes < 0 || pol.MaxResponseBytes > hardMaxComposableEgressResponseBytes {
-			return fmt.Errorf("composable.network_policies.%s.max_response_bytes must be between 0 and %d", ref, hardMaxComposableEgressResponseBytes)
-		}
-		if c.EgressGateway.Enabled && strings.TrimSpace(pol.UpstreamProxy) != "" {
-			return fmt.Errorf("composable.network_policies.%s.upstream_proxy is not supported with composable.egress_gateway.enabled=true (fail closed)", ref)
-		}
-		if pol.TimeoutSeconds < 0 || (pol.TimeoutSeconds > 0 && pol.TimeoutSeconds < 5) || pol.TimeoutSeconds > hardMaxComposableEgressTimeoutSeconds {
-			return fmt.Errorf("composable.network_policies.%s.timeout_seconds must be 0 (default) or between 5 and %d", ref, hardMaxComposableEgressTimeoutSeconds)
-		}
-		if err := validateComposableUpstreamProxy(pol.UpstreamProxy, pol.UpstreamResolveDNS); err != nil {
+		if _, err := CompileComposableNetworkPolicy(ref, pol, policyTransport); err != nil {
 			return fmt.Errorf("composable.network_policies.%s: %w", ref, err)
-		}
-		if pol.MaxTunnelsPerSlot < 0 || pol.MaxTunnelsPerSlot > 256 {
-			return fmt.Errorf("composable.network_policies.%s.max_tunnels_per_slot must be 0 or 1..256", ref)
-		}
-		if pol.MaxTunnelBytesTotal < 0 || pol.MaxTunnelBytesTotal > (4<<30) {
-			return fmt.Errorf("composable.network_policies.%s.max_tunnel_bytes_total must be 0..4GiB", ref)
-		}
-		if pol.MaxTunnelBytesPerSecond < 0 || (pol.MaxTunnelBytesPerSecond > 0 && pol.MaxTunnelBytesPerSecond < 1024) {
-			return fmt.Errorf("composable.network_policies.%s.max_tunnel_bytes_per_second must be 0 or >= 1024", ref)
-		}
-		if pol.MaxDNSQPS < 0 || pol.MaxDNSQPS > 1000 {
-			return fmt.Errorf("composable.network_policies.%s.max_dns_qps must be 0..1000", ref)
-		}
-		if pol.MaxConnectQPS < 0 || pol.MaxConnectQPS > 1000 {
-			return fmt.Errorf("composable.network_policies.%s.max_connect_qps must be 0..1000", ref)
 		}
 	}
 	if c.Gateway.Enabled {
@@ -975,20 +1141,25 @@ var (
 		"pids_limit":            {},
 	}
 	allowedComposableNetworkPolicyKeys = map[string]struct{}{
-		"mode":                        {},
-		"allowed_hosts":               {},
-		"denied_hosts":                {},
-		"allowed_ports":               {},
-		"allow_redirects":             {},
-		"max_response_bytes":          {},
-		"timeout_seconds":             {},
-		"upstream_proxy":              {},
-		"upstream_resolve_dns":        {},
-		"max_tunnels_per_slot":        {},
-		"max_tunnel_bytes_total":      {},
-		"max_tunnel_bytes_per_second": {},
-		"max_dns_qps":                 {},
-		"max_connect_qps":             {},
+		"mode":                            {},
+		"allowed_hosts":                   {},
+		"denied_hosts":                    {},
+		"allowed_ports":                   {},
+		"allow_redirects":                 {},
+		"max_response_bytes":              {},
+		"timeout_seconds":                 {},
+		"idle_timeout_seconds":            {},
+		"max_tunnel_duration_seconds":     {},
+		"upstream_proxy":                  {},
+		"upstream_proxy_credentials_file": {},
+		"upstream_proxy_ca_file":          {},
+		"upstream_resolve_dns":            {},
+		"max_tunnels_per_slot":            {},
+		"max_tunnel_bytes_total":          {},
+		"max_slot_bytes_total":            {},
+		"max_tunnel_bytes_per_second":     {},
+		"max_dns_qps":                     {},
+		"max_connect_qps":                 {},
 	}
 	allowedComposableGatewayKeys = map[string]struct{}{
 		"enabled":                  {},

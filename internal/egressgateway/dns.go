@@ -205,7 +205,7 @@ func (s *Server) buildDNSResponse(request dnsmessage.Header, question dnsmessage
 		}
 	}
 	if answer {
-		addr := net.ParseIP(s.cfg.GatewayAddress).To4()
+		addr := net.ParseIP(s.cfg.EffectiveAdvertisedAddress()).To4()
 		if len(addr) != net.IPv4len || builder.StartAnswers() != nil {
 			return nil, false
 		}

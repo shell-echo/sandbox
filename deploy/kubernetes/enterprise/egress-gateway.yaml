@@ -1,7 +1,44 @@
-# Controlled multi-tenant egress gateway tier referenced by
+# Controlled shared-policy egress gateway tier referenced by
 # sandbox-workloads-egress-via-gateway-only NetworkPolicy.
-# Requires external Secret `sandbox-egress-gateway-config` pre-provisioned by
-# External Secrets Operator / Vault Agent before applying this blueprint.
+#
+# Isolation, Policy & Quota Scope:
+#   - Each `sandbox-egress-gateway` Deployment enforces ONE compiled Policy
+#     from Secret `sandbox-egress-gateway-config` (key `config.json`) across
+#     workloads routed to its Service (shared-policy tier).
+#   - Quota Scope: Within a shared Deployment, byte (`SlotByteBudget`), tunnel
+#     concurrency, and DNS/connect QPS limits are enforced **per replica and
+#     shared across all workloads routed to that replica** (scaling replicas
+#     scales aggregate capacity across replicas rather than isolating a single
+#     workload).
+#   - For strict **per-slot** quotas and blast-radius isolation, deploy
+#     dedicated per-slot gateway instances (see the 2-Pod per-slot topology in
+#     `deploy/kubernetes/egress-gateway/`). For per-tenant or per-policy
+#     routing tiers, deploy one Service + Deployment per policy tier matched by
+#     NetworkPolicy labels.
+#   - If mounting `upstream_credentials_file` in Kubernetes, mount it as a
+#     regular `0400` file owned by UID `65532` (for example via `subPath` or
+#     projected/CSI regular file, since `O_NOFOLLOW` rejects symlink targets).
+#
+# Expected Secret `sandbox-egress-gateway-config` (`config.json`, provisioned by
+# External Secrets Operator / Vault Agent before applying this blueprint):
+#   {
+#     "listen_address": "0.0.0.0",
+#     "advertised_address": "<Service ClusterIP of sandbox-egress-gateway>",
+#     "dns_port": 5353,
+#     "http_port": 8080,
+#     "https_port": 8443,
+#     "metrics_listen_address": "0.0.0.0:9090",
+#     "lease_id": "k8s-tier-public-web",
+#     "drain_timeout_seconds": 5,
+#     "policy": {
+#       "Ref": "public-web",
+#       "Transport": "restricted_gateway",
+#       "Mode": "public_web",
+#       "DeniedHosts": ["internal.example.com", "*.corp.example.org"],
+#       "AllowedPorts": [80, 443],
+#       "AllowRedirects": true
+#     }
+#   }
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,8 +61,8 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
+        runAsUser: 65532
+        runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -51,6 +88,9 @@ spec:
             - name: https-proxy
               containerPort: 8443
               protocol: TCP
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -65,7 +105,7 @@ spec:
               memory: "2Gi"
           readinessProbe:
             exec:
-              command: ["/usr/local/bin/sandbox-egress-gateway", "healthcheck"]
+              command: ["/sandbox-egress-gateway", "healthcheck"]
             initialDelaySeconds: 3
             periodSeconds: 5
           volumeMounts:

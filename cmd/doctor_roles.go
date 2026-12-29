@@ -2,9 +2,11 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,6 +16,8 @@ import (
 	"github.com/shell-echo/sandbox/config"
 	productprovider "github.com/shell-echo/sandbox/product/adapter/provider"
 	lifecycledocker "github.com/shell-echo/sandbox/provider/lifecycle/driver/docker"
+	"github.com/shell-echo/sandbox/provider/network/restricted"
+	restricteddocker "github.com/shell-echo/sandbox/provider/network/restricted/docker"
 )
 
 var (
@@ -188,6 +192,9 @@ func runProviderServeDoctorChecks(target string) []doctorCheck {
 			dockerCheck,
 			checkProviderCodingImage(cfg.Coding.Lifecycle, dockerReachable),
 		)
+		if cfg.Coding.RestrictedNetwork != nil {
+			checks = append(checks, checkProviderCodingRestrictedNetwork(*cfg.Coding.RestrictedNetwork, dockerReachable))
+		}
 	}
 
 	checks = append(checks,
@@ -203,6 +210,100 @@ func runProviderServeDoctorChecks(target string) []doctorCheck {
 		),
 	)
 	return checks
+}
+
+func checkProviderCodingRestrictedNetwork(netCfg config.ProviderBrowserNetworkConfig, dockerReachable bool) doctorCheck {
+	if !dockerReachable {
+		return doctorCheck{
+			Name:   "provider_coding_restricted_network",
+			Status: "warn",
+			Detail: fmt.Sprintf("restricted_network enabled (%d policies), but Docker daemon is unreachable to inspect gateway image/uplink", len(netCfg.Policies)),
+			Hint:   "Ensure Docker is reachable, the pinned gateway image is pulled, and the dedicated uplink network exists",
+		}
+	}
+	path, err := exec.LookPath("docker")
+	if err != nil {
+		return doctorCheck{
+			Name:   "provider_coding_restricted_network",
+			Status: "warn",
+			Detail: "docker CLI not found to verify coding restricted_network image and uplink",
+		}
+	}
+	runDocker := func(args ...string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, path, args...)
+		if host := strings.TrimSpace(netCfg.Host); host != "" {
+			cmd.Env = envWithDockerHost(host)
+		}
+		return cmd.Output()
+	}
+	if _, err := runDocker("image", "inspect", netCfg.GatewayImage); err != nil {
+		return doctorCheck{
+			Name:   "provider_coding_restricted_network",
+			Status: "fail",
+			Detail: fmt.Sprintf("pinned coding restricted-network gateway_image %q is not present locally", netCfg.GatewayImage),
+			Hint:   "Pull or build the digest-pinned browser-egress-gateway image before starting provider serve",
+		}
+	}
+	netOut, err := runDocker("network", "inspect", netCfg.UplinkNetwork, "--format", "{{json .}}")
+	if err != nil {
+		return doctorCheck{
+			Name:   "provider_coding_restricted_network",
+			Status: "fail",
+			Detail: fmt.Sprintf("dedicated coding restricted-network uplink_network %q does not exist", netCfg.UplinkNetwork),
+			Hint:   fmt.Sprintf("Create %s as a managed bridge network with required Provider ownership labels", netCfg.UplinkNetwork),
+		}
+	}
+	var netInfo struct {
+		Name       string            `json:"Name"`
+		Driver     string            `json:"Driver"`
+		Scope      string            `json:"Scope"`
+		Internal   bool              `json:"Internal"`
+		Ingress    bool              `json:"Ingress"`
+		ConfigOnly bool              `json:"ConfigOnly"`
+		EnableIPv6 bool              `json:"EnableIPv6"`
+		Labels     map[string]string `json:"Labels"`
+	}
+	if err := json.Unmarshal(netOut, &netInfo); err != nil {
+		return doctorCheck{
+			Name:   "provider_coding_restricted_network",
+			Status: "fail",
+			Detail: fmt.Sprintf("failed to parse Docker inspect output for coding uplink_network %q", netCfg.UplinkNetwork),
+			Hint:   fmt.Sprintf("Inspect %s manually and verify exact name, driver=bridge, scope=local, internal=false, ingress=false, configOnly=false, ipv6=false, and Provider ownership labels", netCfg.UplinkNetwork),
+		}
+	}
+	if netInfo.Name != netCfg.UplinkNetwork {
+		return doctorCheck{
+			Name:   "provider_coding_restricted_network",
+			Status: "fail",
+			Detail: fmt.Sprintf("coding uplink_network %q resolved to Docker network %q (exact network name is required, not a network ID)", netCfg.UplinkNetwork, netInfo.Name),
+			Hint:   fmt.Sprintf("Configure uplink_network = %q (exact Docker network name)", netInfo.Name),
+		}
+	}
+	if netInfo.Driver != "bridge" || netInfo.Scope != "local" || netInfo.Internal || netInfo.Ingress || netInfo.ConfigOnly || netInfo.EnableIPv6 {
+		return doctorCheck{
+			Name:   "provider_coding_restricted_network",
+			Status: "fail",
+			Detail: fmt.Sprintf("coding uplink_network %q has unsafe settings (driver=%q scope=%q internal=%v ingress=%v configOnly=%v ipv6=%v)", netCfg.UplinkNetwork, netInfo.Driver, netInfo.Scope, netInfo.Internal, netInfo.Ingress, netInfo.ConfigOnly, netInfo.EnableIPv6),
+			Hint:   fmt.Sprintf("Recreate %s as a local non-internal IPv4 bridge with required Provider ownership labels", netCfg.UplinkNetwork),
+		}
+	}
+	if netInfo.Labels[restricted.ManagedLabel] != "true" ||
+		netInfo.Labels[restricted.OwnerLabel] != restricteddocker.UplinkRole ||
+		netInfo.Labels[restricted.NamespaceLabel] != netCfg.Namespace {
+		return doctorCheck{
+			Name:   "provider_coding_restricted_network",
+			Status: "fail",
+			Detail: fmt.Sprintf("coding uplink_network %q is missing required Provider ownership labels (managed=true, owner=%s, namespace=%s)", netCfg.UplinkNetwork, restricteddocker.UplinkRole, netCfg.Namespace),
+			Hint:   fmt.Sprintf("Recreate %s with --label %s=true --label %s=%s --label %s=%s", netCfg.UplinkNetwork, restricted.ManagedLabel, restricted.OwnerLabel, restricteddocker.UplinkRole, restricted.NamespaceLabel, netCfg.Namespace),
+		}
+	}
+	return doctorCheck{
+		Name:   "provider_coding_restricted_network",
+		Status: "ok",
+		Detail: fmt.Sprintf("coding restricted_network verified (%d policies, uplink=%s)", len(netCfg.Policies), netCfg.UplinkNetwork),
+	}
 }
 
 func checkProviderCapabilityMetadata(capCfg config.ProviderProcessCapabilityConfig) doctorCheck {

@@ -153,3 +153,48 @@ func TestSixteenAnswerDialSharesOneDeadline(t *testing.T) {
 		t.Fatalf("DNS candidates renewed deadline or continued after cancellation: %v, calls=%d", err, dialer.calls)
 	}
 }
+
+func TestSpecialIPv6BlockedAndPublicAddressesAllowed(t *testing.T) {
+	for _, blocked := range []string{
+		"::127.0.0.1",        // IPv4-compatible IPv6 (::/96)
+		"::ffff:0:127.0.0.1", // RFC 2765 SIIT (::ffff:0:0:0/96)
+		"fec0::1",            // deprecated site-local (fec0::/10)
+		"fd00:ec2::254",      // ULA / AWS IPv6 IMDS
+		"169.254.169.254",    // IPv4 IMDS
+		"100.100.100.200",    // Alibaba IMDS / CGNAT
+	} {
+		ip := net.ParseIP(blocked)
+		if ip == nil {
+			t.Fatalf("parse %q failed", blocked)
+		}
+		if !IsBlockedIP(ip) {
+			t.Fatalf("expected %q to be blocked", blocked)
+		}
+	}
+	for _, public := range []string{
+		"93.184.216.34",
+		"1.1.1.1",
+		"2606:2800:220:1:248:1893:25c8:1946",
+	} {
+		ip := net.ParseIP(public)
+		if ip == nil {
+			t.Fatalf("parse %q failed", public)
+		}
+		if IsBlockedIP(ip) {
+			t.Fatalf("expected public IP %q NOT to be blocked", public)
+		}
+	}
+}
+
+func TestIsUnsafeWildcardRoot(t *testing.T) {
+	for _, unsafe := range []string{"co.uk", "com.cn", "github.io", "s3.amazonaws.com", "cloudfront.net", "pages.dev", "vercel.app"} {
+		if !IsUnsafeWildcardRoot(unsafe) {
+			t.Fatalf("expected %q to be flagged as unsafe wildcard root", unsafe)
+		}
+	}
+	for _, safe := range []string{"github.com", "pythonhosted.org", "npmjs.org", "example.com", "example.test"} {
+		if IsUnsafeWildcardRoot(safe) {
+			t.Fatalf("expected %q to be permitted as wildcard root", safe)
+		}
+	}
+}

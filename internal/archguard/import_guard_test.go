@@ -222,6 +222,7 @@ func runArchitectureImportBoundaries(t *testing.T, buildTags string) {
 				"internal/composable",
 				"server/api",
 				"internal/egresscore",
+				"internal/egressproxy",
 				"internal/egressgateway",
 				"internal/egressrelay",
 				"internal/netpolicy",

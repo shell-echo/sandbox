@@ -491,3 +491,79 @@ func TestBoundedAuditQueuePrioritizesCriticalAndDrainsCleanly(t *testing.T) {
 		t.Fatalf("expected critical deny/revoke prioritized ahead of queued allow events, got %+v", sink.events)
 	}
 }
+
+func TestWildcardPublicSuffixGuardAndRelayOriginTransport(t *testing.T) {
+	// Multi-tenant / public-suffix roots must be rejected in allowlist wildcards.
+	for _, unsafe := range []string{"*.co.uk", "*.github.io", "*.s3.amazonaws.com", "*.cloudfront.net"} {
+		if _, err := Compile(PolicySpec{
+			Ref:          "unsafe-wild",
+			Transport:    TransportRestrictedGateway,
+			Mode:         ModeAllowlist,
+			AllowedHosts: []string{unsafe},
+			AllowedPorts: []uint16{443},
+		}); !errors.Is(err, ErrInvalidPolicy) {
+			t.Fatalf("expected ErrInvalidPolicy for unsafe wildcard %q, got %v", unsafe, err)
+		}
+	}
+	// Denying a multi-tenant suffix in denied_hosts remains permitted.
+	if _, err := Compile(PolicySpec{
+		Ref:          "deny-pages",
+		Transport:    TransportRestrictedGateway,
+		Mode:         ModePublicWeb,
+		DeniedHosts:  []string{"*.github.io", "*.cloudfront.net"},
+		AllowedPorts: []uint16{443},
+	}); err != nil {
+		t.Fatalf("denied_hosts should permit public-suffix wildcards: %v", err)
+	}
+	// TransportRelayOrigin admits explicit non-80/443 HTTPS ports while TransportRestrictedGateway rejects them.
+	if _, err := Compile(PolicySpec{
+		Ref:          "relay-8443",
+		Transport:    TransportRelayOrigin,
+		Mode:         ModeAllowlist,
+		AllowedHosts: []string{"api.example.com"},
+		AllowedPorts: []uint16{8443},
+	}); err != nil {
+		t.Fatalf("TransportRelayOrigin should allow port 8443: %v", err)
+	}
+	if _, err := Compile(PolicySpec{
+		Ref:          "gw-8443",
+		Transport:    TransportRestrictedGateway,
+		Mode:         ModeAllowlist,
+		AllowedHosts: []string{"api.example.com"},
+		AllowedPorts: []uint16{8443},
+	}); !errors.Is(err, ErrInvalidPolicy) {
+		t.Fatalf("TransportRestrictedGateway must keep rejecting port 8443, got %v", err)
+	}
+}
+
+func TestSlotByteBudgetEnforcesCumulativeCapAcrossTunnels(t *testing.T) {
+	budget := NewSlotByteBudget(128)
+	// Tunnel 1 writes 80 bytes (within per-tunnel 1024 cap and within 128 slot cap).
+	c1a, c1b := net.Pipe()
+	defer c1a.Close()
+	defer c1b.Close()
+	go func() {
+		buf := make([]byte, 256)
+		for {
+			if _, err := c1b.Read(buf); err != nil {
+				return
+			}
+		}
+	}()
+	m1 := NewMeteredConn(c1a, MeterConfig{MaxTotalBytes: 1024, SlotBudget: budget})
+	if _, err := m1.Write(make([]byte, 80)); err != nil {
+		t.Fatalf("tunnel 1 write 80 bytes failed: %v", err)
+	}
+
+	// Tunnel 2 attempts 60 bytes -> cumulative 140 > 128 -> must fail with ErrQuotaExceeded!
+	c2a, c2b := net.Pipe()
+	defer c2a.Close()
+	defer c2b.Close()
+	m2 := NewMeteredConn(c2a, MeterConfig{MaxTotalBytes: 1024, SlotBudget: budget})
+	if _, err := m2.Write(make([]byte, 60)); !errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("tunnel 2 exceeding cumulative slot budget want ErrQuotaExceeded, got %v", err)
+	}
+	if budget.Used() != 80 || budget.Remaining() != 48 {
+		t.Fatalf("unexpected slot budget accounting: used=%d remaining=%d", budget.Used(), budget.Remaining())
+	}
+}

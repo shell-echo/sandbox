@@ -66,3 +66,13 @@ To execute the full real-binary Product v2 ↔ Provider v2 CodingShell vertical 
 ```
 
 > **Note**: `--live` runs `TestProductProductionCodingExecutionEndToEnd` with isolated ephemeral test PKI, material agents, DB roles, and container fixtures; it verifies the real binary runtime path rather than executing the unconfigured starter placeholders above.
+
+## Optional Opt-In Restricted Outbound Network (v2 Only)
+
+By default, every Production Coding container runs airgapped (`NetworkMode = "none"`). On Provider v2 (`sandbox.provider-process.v2`), operators who need controlled outbound access (for example, fetching pinned package registries or corporate proxies without allowing RFC1918/cloud metadata access) can explicitly opt in:
+
+1. Configure `[provider_process.coding.restricted_network]` and one or more `[[provider_process.coding.restricted_network.policies]]` entries in `provider.toml` (matching `coding.lifecycle`'s `host`, `namespace`, and `controller_id`, with a digest-pinned gateway image and operator-owned `uplink_network`).
+2. Set matching `network_policy_reference = "<ref>"` under `[product_process.provider_execution.coding_profile]` in `product.toml`.
+3. Re-run `sandbox doctor --strict` on `provider.toml` to verify gateway image, uplink network, and policy configuration before launch.
+
+> **Security Boundary**: Phase 6 v3 Coding (`sandbox.provider-process.v3`) unconditionally rejects `[provider_process.coding.restricted_network]` fail-closed and stays strictly `NetworkMode = "none"`.

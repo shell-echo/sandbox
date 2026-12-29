@@ -137,6 +137,106 @@ func (l *QPSLimiter) Allow() bool {
 	return l.bucket.Allow(1)
 }
 
+// SlotByteBudget enforces a cumulative, process-scoped byte ceiling shared
+// across all concurrent and sequential HTTP/TLS tunnels of one slot lease.
+// It is safe for concurrent use and supports monotonic limit tightening while
+// preserving already-consumed bytes.
+type SlotByteBudget struct {
+	mu    sync.Mutex
+	limit int64
+	used  int64
+}
+
+// NewSlotByteBudget constructs a cumulative byte budget. A non-positive limit
+// represents an unbounded budget (no cumulative cap).
+func NewSlotByteBudget(limit int64) *SlotByteBudget {
+	if limit < 0 {
+		limit = 0
+	}
+	return &SlotByteBudget{limit: limit}
+}
+
+// Reserve atomically claims n bytes from the cumulative slot budget.
+// Returns false if claiming n bytes would exceed the active limit.
+func (b *SlotByteBudget) Reserve(n int64) bool {
+	if b == nil || n <= 0 {
+		return true
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.limit <= 0 {
+		b.used += n
+		return true
+	}
+	if b.used+n > b.limit {
+		return false
+	}
+	b.used += n
+	return true
+}
+
+// Refund releases n previously reserved bytes (e.g., on short write or cancel).
+func (b *SlotByteBudget) Refund(n int64) {
+	if b == nil || n <= 0 {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.used -= n
+	if b.used < 0 {
+		b.used = 0
+	}
+}
+
+// Used returns total bytes consumed so far.
+func (b *SlotByteBudget) Used() int64 {
+	if b == nil {
+		return 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.used
+}
+
+// Limit returns the current cumulative byte cap (0 = unbounded).
+func (b *SlotByteBudget) Limit() int64 {
+	if b == nil {
+		return 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.limit
+}
+
+// Remaining returns remaining bytes available before hitting the cap (-1 if unbounded).
+func (b *SlotByteBudget) Remaining() int64 {
+	if b == nil {
+		return -1
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.limit <= 0 {
+		return -1
+	}
+	if b.used >= b.limit {
+		return 0
+	}
+	return b.limit - b.used
+}
+
+// TightenLimit monotonically reduces the active byte cap while retaining all
+// previously consumed bytes.
+func (b *SlotByteBudget) TightenLimit(newLimit int64) {
+	if b == nil || newLimit <= 0 {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.limit == 0 || newLimit < b.limit {
+		b.limit = newLimit
+	}
+}
+
 // MeterConfig configures byte caps, bandwidth throttling, and idle deadlines
 // on a MeteredConn wrapping an outbound tunnel connection.
 type MeterConfig struct {
@@ -146,12 +246,14 @@ type MeterConfig struct {
 	MaxRxBytes     int64
 	BytesPerSecond int64
 	IdleTimeout    time.Duration
+	SlotBudget     *SlotByteBudget
 	OnQuotaExceed  func(direction string, tx, rx int64)
 }
 
 // MeteredConn wraps an upstream net.Conn to enforce exact TX/RX/total byte
-// caps, context-cancellable token-bucket throttling, and sliding idle
-// deadlines across HTTP, TLS, CONNECT, and WebSocket streams.
+// caps, optional cumulative per-slot byte caps, context-cancellable token-bucket
+// throttling, and sliding idle deadlines across HTTP, TLS, CONNECT, and
+// WebSocket streams.
 type MeteredConn struct {
 	net.Conn
 	ctx           context.Context
@@ -161,6 +263,7 @@ type MeteredConn struct {
 	idleTimeout   time.Duration
 	txLimiter     *TokenBucket
 	rxLimiter     *TokenBucket
+	slotBudget    *SlotByteBudget
 	onQuotaExceed func(direction string, tx, rx int64)
 
 	budgetMu   sync.Mutex
@@ -194,6 +297,7 @@ func NewMeteredConn(conn net.Conn, cfg MeterConfig) *MeteredConn {
 		idleTimeout:   cfg.IdleTimeout,
 		txLimiter:     txLim,
 		rxLimiter:     rxLim,
+		slotBudget:    cfg.SlotBudget,
 		onQuotaExceed: cfg.OnQuotaExceed,
 	}
 }
@@ -213,7 +317,8 @@ func (m *MeteredConn) failQuota(direction string) error {
 	return ErrQuotaExceeded
 }
 
-// Read meters inbound upstream bytes (rx) and enforces rx/total caps and bandwidth limits.
+// Read meters inbound upstream bytes (rx) and enforces rx/total caps,
+// cumulative slot byte caps, and bandwidth limits.
 func (m *MeteredConn) Read(p []byte) (int, error) {
 	if err := m.ctx.Err(); err != nil {
 		_ = m.Conn.Close()
@@ -228,6 +333,9 @@ func (m *MeteredConn) Read(p []byte) (int, error) {
 		rx := m.rxBytes.Add(int64(n))
 		tx := m.txBytes.Load()
 		over := (m.maxRx > 0 && rx > m.maxRx) || (m.maxTotal > 0 && tx+rx > m.maxTotal)
+		if !over && m.slotBudget != nil && !m.slotBudget.Reserve(int64(n)) {
+			over = true
+		}
 		m.budgetMu.Unlock()
 		if over {
 			return 0, m.failQuota("rx")
@@ -242,8 +350,9 @@ func (m *MeteredConn) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// Write meters outbound bytes (tx) and atomically reserves tx/total byte budget
-// BEFORE forwarding over the wire so concurrent writers cannot bypass limits.
+// Write meters outbound bytes (tx) and atomically reserves tx/total and
+// cumulative slot byte budgets BEFORE forwarding over the wire so concurrent
+// writers cannot bypass limits.
 func (m *MeteredConn) Write(p []byte) (int, error) {
 	if err := m.ctx.Err(); err != nil {
 		_ = m.Conn.Close()
@@ -259,6 +368,10 @@ func (m *MeteredConn) Write(p []byte) (int, error) {
 			m.budgetMu.Unlock()
 			return 0, m.failQuota("tx")
 		}
+		if m.slotBudget != nil && !m.slotBudget.Reserve(reserved) {
+			m.budgetMu.Unlock()
+			return 0, m.failQuota("tx")
+		}
 		m.txBytes.Store(newTx)
 		m.budgetMu.Unlock()
 
@@ -266,6 +379,9 @@ func (m *MeteredConn) Write(p []byte) (int, error) {
 			if waitErr := m.txLimiter.Wait(m.ctx, reserved); waitErr != nil {
 				m.budgetMu.Lock()
 				m.txBytes.Add(-reserved)
+				if m.slotBudget != nil {
+					m.slotBudget.Refund(reserved)
+				}
 				m.budgetMu.Unlock()
 				_ = m.Conn.Close()
 				return 0, waitErr
@@ -279,6 +395,9 @@ func (m *MeteredConn) Write(p []byte) (int, error) {
 	if unused := reserved - int64(n); unused > 0 {
 		m.budgetMu.Lock()
 		m.txBytes.Add(-unused)
+		if m.slotBudget != nil {
+			m.slotBudget.Refund(unused)
+		}
 		m.budgetMu.Unlock()
 	}
 	return n, err

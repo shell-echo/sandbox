@@ -2,8 +2,13 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -73,11 +78,16 @@ func TestSubnetAllocator_OverlapCollisionRetryAndQuarantine(t *testing.T) {
 }
 
 type fakeEgressGatewayEngine struct {
-	mu           sync.Mutex
-	networks     map[string]egressNetworkInfo
-	containers   map[string]egressContainerInfo
-	stoppedNames []string
-	disconnected []string
+	mu            sync.Mutex
+	networks      map[string]egressNetworkInfo
+	containers    map[string]egressContainerInfo
+	createReqs    map[string]gatewayContainerCreateReq
+	stderrLogs    map[string]string
+	streamHook    func(ctx context.Context, name string) (io.ReadCloser, error)
+	stopErr       error
+	inspectCtrErr error
+	stoppedNames  []string
+	disconnected  []string
 }
 
 func newFakeEgressGatewayEngine() *fakeEgressGatewayEngine {
@@ -92,6 +102,8 @@ func newFakeEgressGatewayEngine() *fakeEgressGatewayEngine {
 			},
 		},
 		containers: make(map[string]egressContainerInfo),
+		createReqs: make(map[string]gatewayContainerCreateReq),
+		stderrLogs: make(map[string]string),
 	}
 }
 
@@ -141,6 +153,10 @@ func (f *fakeEgressGatewayEngine) ensureImage(context.Context, string, PullPolic
 func (f *fakeEgressGatewayEngine) createGatewayContainer(_ context.Context, req gatewayContainerCreateReq) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.createReqs == nil {
+		f.createReqs = make(map[string]gatewayContainerCreateReq)
+	}
+	f.createReqs[req.name] = req
 	f.containers[req.name] = egressContainerInfo{
 		id:      "cid-" + req.name,
 		name:    req.name,
@@ -175,6 +191,9 @@ func (f *fakeEgressGatewayEngine) startContainer(_ context.Context, name string)
 func (f *fakeEgressGatewayEngine) stopContainer(_ context.Context, name string, _ int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.stopErr != nil {
+		return f.stopErr
+	}
 	f.stoppedNames = append(f.stoppedNames, name)
 	if c, ok := f.containers[name]; ok {
 		c.running = false
@@ -186,6 +205,9 @@ func (f *fakeEgressGatewayEngine) stopContainer(_ context.Context, name string, 
 func (f *fakeEgressGatewayEngine) inspectContainer(_ context.Context, name string) (egressContainerInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.inspectCtrErr != nil {
+		return egressContainerInfo{}, f.inspectCtrErr
+	}
 	c, ok := f.containers[name]
 	if !ok {
 		return egressContainerInfo{}, cerrdefs.ErrNotFound
@@ -208,6 +230,20 @@ func (f *fakeEgressGatewayEngine) removeContainer(_ context.Context, name string
 	defer f.mu.Unlock()
 	delete(f.containers, name)
 	return nil
+}
+
+func (f *fakeEgressGatewayEngine) streamContainerStderr(ctx context.Context, name string) (io.ReadCloser, error) {
+	f.mu.Lock()
+	hook := f.streamHook
+	data := f.stderrLogs[name]
+	f.mu.Unlock()
+	if hook != nil {
+		return hook(ctx, name)
+	}
+	if data == "" {
+		return nil, nil
+	}
+	return io.NopCloser(strings.NewReader(data)), nil
 }
 
 func (f *fakeEgressGatewayEngine) close() error { return nil }
@@ -469,5 +505,316 @@ func TestEgressGatewayProvisioner_SweepOrphanedGateways(t *testing.T) {
 	}
 	if _, ok := eng.networks[busyNet]; !ok {
 		t.Fatal("non-empty internal network must not be deleted")
+	}
+}
+
+type testGatewayAuditSink struct {
+	mu     sync.Mutex
+	events []egresscore.AuditEvent
+	ch     chan egresscore.AuditEvent
+}
+
+func (s *testGatewayAuditSink) Emit(_ context.Context, ev egresscore.AuditEvent) error {
+	s.mu.Lock()
+	s.events = append(s.events, ev)
+	s.mu.Unlock()
+	select {
+	case s.ch <- ev:
+	default:
+	}
+	return nil
+}
+
+func TestEgressGatewayProvisioner_UplinkDriverSecretMountsAndAuditStreaming(t *testing.T) {
+	ctx := context.Background()
+	pol, err := egresscore.Compile(egresscore.PolicySpec{
+		Ref:          "corp-up",
+		Transport:    egresscore.TransportRestrictedGateway,
+		Mode:         egresscore.ModeAllowlist,
+		AllowedHosts: []string{"api.github.com"},
+		AllowedPorts: []uint16{443},
+		Upstream: &egresscore.UpstreamSpec{
+			Placement: egresscore.UpstreamNetwork,
+			Scheme:    "http",
+			Host:      "proxy.corp.example.com",
+			Port:      3128,
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+
+	// 1. Non-bridge uplink driver MUST fail closed.
+	eng := newFakeEgressGatewayEngine()
+	eng.networks["macvlan-uplink"] = egressNetworkInfo{
+		id:       "net-mv",
+		name:     "macvlan-uplink",
+		driver:   "macvlan",
+		internal: false,
+	}
+	if _, err := newEgressGatewayProvisionerWithEngine(ctx, eng, EgressGatewayOptions{
+		GatewayImage:  "sandbox/egress-gateway:local",
+		UplinkNetwork: "macvlan-uplink",
+		Namespace:     "dev",
+		ControllerID:  "ctrl-1",
+		Policies:      map[string]egresscore.CompiledPolicy{"corp-up": pol},
+	}); err == nil {
+		t.Fatal("expected non-bridge uplink driver rejected")
+	}
+
+	// 2. Read-only secret mount for upstream_proxy_credentials_file + stderr AuditEvent streaming.
+	credsFile := filepath.Join(t.TempDir(), "upstream.creds")
+	if err := os.WriteFile(credsFile, []byte("svcuser:svcpass\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stagingDir := filepath.Join(t.TempDir(), "staged-creds")
+	sink := &testGatewayAuditSink{ch: make(chan egresscore.AuditEvent, 4)}
+	prov, err := newEgressGatewayProvisionerWithEngine(ctx, eng, EgressGatewayOptions{
+		GatewayImage:    "sandbox/egress-gateway:local",
+		UplinkNetwork:   "sandbox-uplink",
+		Namespace:       "dev",
+		ControllerID:    "ctrl-1",
+		CredsStagingDir: stagingDir,
+		Policies:        map[string]egresscore.CompiledPolicy{"corp-up": pol},
+		PolicyMounts: map[string]EgressPolicySecretMounts{
+			"corp-up": {UpstreamCredentialsFile: credsFile},
+		},
+		AuditSink: sink,
+	})
+	if err != nil {
+		t.Fatalf("newEgressGatewayProvisionerWithEngine: %v", err)
+	}
+	defer func() { _ = prov.Close() }()
+
+	// Fail closed when creds file cannot be chowned to gateway UID 65532.
+	prov.credsChown = func(string, int, int) error { return errors.New("operation not permitted") }
+	if _, err := prov.StartSlotGateway(ctx, SlotGatewayRequest{
+		SlotID:         "slot-gw-audit",
+		SlotGeneration: 1,
+		TenantID:       "tenant-x",
+		WorkspaceID:    "ws-audit",
+		PolicyRef:      "corp-up",
+	}); err == nil {
+		t.Fatal("expected StartSlotGateway to fail closed when credentials cannot be made readable by UID 65532")
+	}
+
+	// Succeed when staging transfers ownership to gateway UID 65532 (0400) and clean up on StopSlotGateway.
+	var stagedUID, stagedGID int
+	prov.credsChown = func(_ string, uid, gid int) error {
+		stagedUID, stagedGID = uid, gid
+		return nil
+	}
+
+	tok := gatewayResourceToken("dev", "slot-gw-audit", 1)
+	gwName := EgressGatewayContainerPrefix + tok
+	auditLine, _ := json.Marshal(egresscore.AuditEvent{
+		PolicyRef: "corp-up",
+		Proto:     "tls",
+		Host:      "evil.example.com",
+		Port:      443,
+		Decision:  egresscore.DecisionDeny,
+		Reason:    "sni_denied",
+	})
+	eng.stderrLogs[gwName] = string(auditLine) + "\n"
+
+	att, err := prov.StartSlotGateway(ctx, SlotGatewayRequest{
+		SlotID:         "slot-gw-audit",
+		SlotGeneration: 1,
+		TenantID:       "tenant-x",
+		WorkspaceID:    "ws-audit",
+		PolicyRef:      "corp-up",
+	})
+	if err != nil {
+		t.Fatalf("StartSlotGateway: %v", err)
+	}
+	expectedStaged := filepath.Join(stagingDir, gwName+".creds")
+	if stagedUID != int(egressGatewayUID) || stagedGID != int(egressGatewayGID) {
+		t.Fatalf("expected chown to %d:%d, got %d:%d", egressGatewayUID, egressGatewayGID, stagedUID, stagedGID)
+	}
+	req := eng.createReqs[gwName]
+	if len(req.mounts) != 1 || !req.mounts[0].ReadOnly || req.mounts[0].Source != expectedStaged || req.mounts[0].Target != containerUpstreamCredsPath {
+		t.Fatalf("expected single read-only staged credential bind mount %q, got %+v", expectedStaged, req.mounts)
+	}
+	for _, env := range req.env {
+		if strings.Contains(env, "svcpass") {
+			t.Fatalf("gateway env leaked credential secret: %q", env)
+		}
+	}
+
+	select {
+	case ev := <-sink.ch:
+		if ev.TenantID != "tenant-x" || ev.WorkspaceID != "ws-audit" || ev.Decision != egresscore.DecisionDeny || ev.Host != "evil.example.com" {
+			t.Fatalf("unexpected streamed audit event: %+v", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for streamed gateway AuditEvent")
+	}
+
+	if err := prov.StopSlotGateway(ctx, att); err != nil {
+		t.Fatalf("StopSlotGateway: %v", err)
+	}
+	if _, statErr := os.Stat(expectedStaged); !os.IsNotExist(statErr) {
+		t.Fatalf("expected staged credentials file %q to be deleted after StopSlotGateway, statErr=%v", expectedStaged, statErr)
+	}
+}
+
+func TestEgressGatewayProvisioner_AuditStreamerM4StopFailureAndM5GenerationSafety(t *testing.T) {
+	ctx := context.Background()
+	eng := newFakeEgressGatewayEngine()
+	pol, err := egresscore.Compile(egresscore.PolicySpec{
+		Ref:          "web-ok",
+		Transport:    egresscore.TransportRestrictedGateway,
+		Mode:         egresscore.ModeAllowlist,
+		AllowedHosts: []string{"example.com"},
+		AllowedPorts: []uint16{443},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := &testGatewayAuditSink{ch: make(chan egresscore.AuditEvent, 8)}
+	prov, err := newEgressGatewayProvisionerWithEngine(ctx, eng, EgressGatewayOptions{
+		GatewayImage:  "sandbox/egress-gateway:local",
+		UplinkNetwork: "sandbox-uplink",
+		Namespace:     "dev",
+		ControllerID:  "ctrl-1",
+		Policies:      map[string]egresscore.CompiledPolicy{"web-ok": pol},
+		AuditSink:     sink,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = prov.Close() }()
+
+	// Stream 1 blocks on a pipe until explicitly released (simulating delayed old goroutine exit).
+	pr1, pw1 := io.Pipe()
+	pr2, pw2 := io.Pipe()
+	defer func() { _ = pw1.Close(); _ = pw2.Close() }()
+	var stream1Ctx, stream2Ctx context.Context
+	var callNum int
+	streamStarted := make(chan int, 2)
+	eng.streamHook = func(sCtx context.Context, _ string) (io.ReadCloser, error) {
+		callNum++
+		if callNum == 1 {
+			stream1Ctx = sCtx
+			streamStarted <- 1
+			return pr1, nil
+		}
+		stream2Ctx = sCtx
+		streamStarted <- 2
+		return pr2, nil
+	}
+
+	att, err := prov.StartSlotGateway(ctx, SlotGatewayRequest{
+		SlotID:         "slot-m45",
+		SlotGeneration: 1,
+		TenantID:       "tenant-1",
+		WorkspaceID:    "ws-1",
+		PolicyRef:      "web-ok",
+	})
+	if err != nil {
+		t.Fatalf("StartSlotGateway: %v", err)
+	}
+	<-streamStarted
+
+	// M4: Failing StopSlotGateway (container stop fails) MUST NOT cancel the live audit stream!
+	eng.stopErr = errors.New("transient docker stop error")
+	if err := prov.StopSlotGateway(ctx, att); err == nil {
+		t.Fatal("expected StopSlotGateway to fail when stopContainer errors")
+	}
+	select {
+	case <-stream1Ctx.Done():
+		t.Fatal("M4 regression: failed StopSlotGateway prematurely cancelled active audit stream")
+	default:
+	}
+
+	// M5: Re-registering streamer for the same gwName and letting stream 1 exit later MUST NOT cancel stream 2!
+	prov.startAuditStreamer(att.GatewayContainer, SlotGatewayRequest{
+		SlotID: "slot-m45", SlotGeneration: 1, TenantID: "tenant-1", WorkspaceID: "ws-1", PolicyRef: "web-ok",
+	}, att.LeaseID)
+	<-streamStarted
+	<-stream1Ctx.Done()
+	// Close pipe 1 so old goroutine runs its defer AFTER stream 2 is registered.
+	_ = pw1.Close()
+	time.Sleep(50 * time.Millisecond)
+	select {
+	case <-stream2Ctx.Done():
+		t.Fatal("M5 regression: exiting old audit goroutine cancelled replacement audit stream")
+	default:
+	}
+
+	// Clean StopSlotGateway (now succeeding) stops stream 2 cleanly.
+	eng.stopErr = nil
+	if err := prov.StopSlotGateway(ctx, att); err != nil {
+		t.Fatalf("clean StopSlotGateway: %v", err)
+	}
+	select {
+	case <-stream2Ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("expected successful StopSlotGateway to cancel audit stream")
+	}
+
+	// M6: Orphan network sweep removes staged credentials even when container is already absent.
+	orphanTok := "deadbeef00112233"
+	orphanNet := EgressGatewayNetworkPrefix + orphanTok
+	orphanGW := EgressGatewayContainerPrefix + orphanTok
+	orphanCreds := prov.stagedCredsPath(orphanGW)
+	if err := os.MkdirAll(filepath.Dir(orphanCreds), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(orphanCreds, []byte("u:p\n"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	eng.networks[orphanNet] = egressNetworkInfo{
+		id:       "net-orphan",
+		name:     orphanNet,
+		driver:   "bridge",
+		internal: true,
+		labels: map[string]string{
+			managedLabel:       "true",
+			resourceKindLabel:  ResourceKindEgressGateway,
+			namespaceLabel:     "dev",
+			controllerLabel:    "ctrl-1",
+			LabelEgressLeaseID: "lease-orphan-only-net",
+		},
+	}
+	// Round 3 M6: If container inspect transiently fails during orphan network sweep,
+	// preserve the network and return ErrOutcomeUnknown so a retry cleans up BOTH staged creds and network.
+	eng.inspectCtrErr = errors.New("transient docker inspect timeout")
+	_, removedNets, sweepErr := prov.SweepOrphanedGateways(ctx, nil)
+	if !errors.Is(sweepErr, egresscore.ErrOutcomeUnknown) || removedNets != 0 {
+		t.Fatalf("M6 regression: expected ErrOutcomeUnknown and 0 removed networks on transient inspect error, got nets=%d err=%v", removedNets, sweepErr)
+	}
+	if _, stillExists := eng.networks[orphanNet]; !stillExists {
+		t.Fatal("M6 regression: orphan network was deleted despite transient container inspect failure")
+	}
+	if _, statErr := os.Stat(orphanCreds); statErr != nil {
+		t.Fatalf("expected staged creds preserved until retry: %v", statErr)
+	}
+
+	// Round 4 M6: If staged credentials deletion fails (e.g., non-empty dir/read-only parent),
+	// orphan network sweep MUST return ErrOutcomeUnknown and preserve the network for retry!
+	if os.Geteuid() != 0 {
+		if err := os.Chmod(filepath.Dir(orphanCreds), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		eng.inspectCtrErr = nil
+		_, removedNets, sweepErr = prov.SweepOrphanedGateways(ctx, nil)
+		_ = os.Chmod(filepath.Dir(orphanCreds), 0o700)
+		if !errors.Is(sweepErr, egresscore.ErrOutcomeUnknown) || removedNets != 0 {
+			t.Fatalf("M6 regression: expected ErrOutcomeUnknown and 0 removed networks when creds removal fails, got nets=%d err=%v", removedNets, sweepErr)
+		}
+		if _, stillExists := eng.networks[orphanNet]; !stillExists {
+			t.Fatal("M6 regression: orphan network was deleted despite staged creds removal failure")
+		}
+	}
+
+	// Retry once transient errors clear -> cleans up BOTH staged creds and orphan network!
+	eng.inspectCtrErr = nil
+	_, removedNets, sweepErr = prov.SweepOrphanedGateways(ctx, nil)
+	if sweepErr != nil || removedNets != 1 {
+		t.Fatalf("SweepOrphanedGateways retry = nets=%d err=%v", removedNets, sweepErr)
+	}
+	if _, statErr := os.Stat(orphanCreds); !os.IsNotExist(statErr) {
+		t.Fatalf("M6 regression: orphan network sweep did not remove staged creds %q (err=%v)", orphanCreds, statErr)
 	}
 }

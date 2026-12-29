@@ -23,6 +23,7 @@ import (
 	"github.com/shell-echo/sandbox/config"
 	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/internal/composable/uds"
+	"github.com/shell-echo/sandbox/internal/egresscore"
 	"github.com/shell-echo/sandbox/internal/warmpool"
 )
 
@@ -63,14 +64,23 @@ var (
 )
 
 // NetworkPolicySummary is a safe public summary of one server-preconfigured
-// outbound network allowlist policy.
+// outbound network policy. It omits upstream proxy topology and credentials.
 type NetworkPolicySummary struct {
-	Ref            string   `json:"ref"`
-	Mode           string   `json:"mode"`
-	AllowedHosts   []string `json:"allowed_hosts"`
-	DeniedHosts    []string `json:"denied_hosts,omitempty"`
-	AllowedPorts   []int    `json:"allowed_ports"`
-	AllowRedirects bool     `json:"allow_redirects"`
+	Ref                      string   `json:"ref"`
+	Transport                string   `json:"transport,omitempty"`
+	Mode                     string   `json:"mode"`
+	AllowedHosts             []string `json:"allowed_hosts"`
+	DeniedHosts              []string `json:"denied_hosts,omitempty"`
+	AllowedPorts             []int    `json:"allowed_ports"`
+	AllowRedirects           bool     `json:"allow_redirects"`
+	Digest                   string   `json:"digest,omitempty"`
+	MaxTunnelsPerSlot        int      `json:"max_tunnels_per_slot,omitempty"`
+	MaxTunnelBytesTotal      int64    `json:"max_tunnel_bytes_total,omitempty"`
+	MaxSlotBytesTotal        int64    `json:"max_slot_bytes_total,omitempty"`
+	MaxDNSQPS                int      `json:"max_dns_qps,omitempty"`
+	MaxConnectQPS            int      `json:"max_connect_qps,omitempty"`
+	IdleTimeoutSeconds       int      `json:"idle_timeout_seconds,omitempty"`
+	MaxTunnelDurationSeconds int      `json:"max_tunnel_duration_seconds,omitempty"`
 }
 
 // WorkspaceSpec declares initial capability composition for one Workspace.
@@ -342,6 +352,7 @@ type Manager struct {
 	networkPolicies          map[string]NetworkPolicySummary
 	networkPolicyOrder       []string
 	egressEnabled            bool
+	egressEvents             *EgressEventStore
 	quotaCtrl                QuotaController
 	usageSink                UsageSink
 	lifecycleMetrics         LifecycleMetrics
@@ -451,18 +462,49 @@ func WithNetworkPolicies(policies []NetworkPolicySummary, egressEnabled bool) Ma
 				continue
 			}
 			cp := NetworkPolicySummary{
-				Ref:            p.Ref,
-				Mode:           p.Mode,
-				AllowedHosts:   append([]string(nil), p.AllowedHosts...),
-				DeniedHosts:    append([]string(nil), p.DeniedHosts...),
-				AllowedPorts:   append([]int(nil), p.AllowedPorts...),
-				AllowRedirects: p.AllowRedirects,
+				Ref:                      p.Ref,
+				Transport:                p.Transport,
+				Mode:                     p.Mode,
+				AllowedHosts:             append([]string(nil), p.AllowedHosts...),
+				DeniedHosts:              append([]string(nil), p.DeniedHosts...),
+				AllowedPorts:             append([]int(nil), p.AllowedPorts...),
+				AllowRedirects:           p.AllowRedirects,
+				Digest:                   p.Digest,
+				MaxTunnelsPerSlot:        p.MaxTunnelsPerSlot,
+				MaxTunnelBytesTotal:      p.MaxTunnelBytesTotal,
+				MaxSlotBytesTotal:        p.MaxSlotBytesTotal,
+				MaxDNSQPS:                p.MaxDNSQPS,
+				MaxConnectQPS:            p.MaxConnectQPS,
+				IdleTimeoutSeconds:       p.IdleTimeoutSeconds,
+				MaxTunnelDurationSeconds: p.MaxTunnelDurationSeconds,
 			}
 			m.networkPolicies[p.Ref] = cp
 			m.networkPolicyOrder = append(m.networkPolicyOrder, p.Ref)
 		}
 		slices.Sort(m.networkPolicyOrder)
 	}
+}
+
+// WithEgressEvents attaches a bounded per-workspace egress audit event store.
+func WithEgressEvents(store *EgressEventStore) ManagerOption {
+	return func(m *Manager) {
+		m.egressEvents = store
+	}
+}
+
+// ListWorkspaceEgressEventsForTenant verifies tenant ownership of workspaceID
+// and returns up to limit recent sanitized outbound egress audit events.
+func (m *Manager) ListWorkspaceEgressEventsForTenant(tenantID, workspaceID string, limit int) (WorkspaceEgressEvents, error) {
+	if _, err := m.SnapshotForTenant(tenantID, workspaceID); err != nil {
+		return WorkspaceEgressEvents{}, err
+	}
+	if m.egressEvents == nil {
+		return WorkspaceEgressEvents{
+			WorkspaceID: workspaceID,
+			Events:      []egresscore.AuditEvent{},
+		}, nil
+	}
+	return m.egressEvents.List(tenantID, workspaceID, limit), nil
 }
 
 // ListNetworkPolicies returns safe summaries of all operator-preconfigured
@@ -479,12 +521,21 @@ func (m *Manager) ListNetworkPolicies() []NetworkPolicySummary {
 			mode = config.NetworkPolicyModeAllowlist
 		}
 		out = append(out, NetworkPolicySummary{
-			Ref:            p.Ref,
-			Mode:           mode,
-			AllowedHosts:   append([]string(nil), p.AllowedHosts...),
-			DeniedHosts:    append([]string(nil), p.DeniedHosts...),
-			AllowedPorts:   append([]int(nil), p.AllowedPorts...),
-			AllowRedirects: p.AllowRedirects,
+			Ref:                      p.Ref,
+			Transport:                p.Transport,
+			Mode:                     mode,
+			AllowedHosts:             append([]string(nil), p.AllowedHosts...),
+			DeniedHosts:              append([]string(nil), p.DeniedHosts...),
+			AllowedPorts:             append([]int(nil), p.AllowedPorts...),
+			AllowRedirects:           p.AllowRedirects,
+			Digest:                   p.Digest,
+			MaxTunnelsPerSlot:        p.MaxTunnelsPerSlot,
+			MaxTunnelBytesTotal:      p.MaxTunnelBytesTotal,
+			MaxSlotBytesTotal:        p.MaxSlotBytesTotal,
+			MaxDNSQPS:                p.MaxDNSQPS,
+			MaxConnectQPS:            p.MaxConnectQPS,
+			IdleTimeoutSeconds:       p.IdleTimeoutSeconds,
+			MaxTunnelDurationSeconds: p.MaxTunnelDurationSeconds,
 		})
 	}
 	return out
@@ -2311,6 +2362,9 @@ func (m *Manager) DestroyWorkspaceWithOptions(ctx context.Context, tenantID, wor
 
 	m.closeCodeContextsForWorkspace(wsTenantID, workspaceID)
 	m.clearWorkspaceActivity(wsTenantID, workspaceID)
+	if m.egressEvents != nil {
+		m.egressEvents.ClearWorkspace(wsTenantID, workspaceID)
+	}
 	if m.snapshotPolicy.CascadeDeleteOnWorkspaceDestroy && !opts.PreserveSnapshots {
 		m.DeleteWorkspaceSnapshotsForTenant(wsTenantID, workspaceID)
 	}

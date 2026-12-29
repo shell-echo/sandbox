@@ -63,7 +63,7 @@ func newBrowserState(allocation providerbrowser.Allocation, network NetworkAttac
 	}
 }
 
-func (s browserState) validate(networkPolicy string) error {
+func (s browserState) validate(allowedPolicies ...string) error {
 	token := allocationToken(s.Request.SandboxID, s.Request.BrowserSessionID)
 	if (s.Version != browserStateVersion && s.Version != browserSlotStateVersion) ||
 		(s.Version == browserStateVersion && s.Network.Slot != (sandboxidentity.Slot{})) ||
@@ -72,7 +72,8 @@ func (s browserState) validate(networkPolicy string) error {
 		s.Request.Validate(s.Receipt.AllocatedAt) != nil ||
 		s.Receipt.Validate() != nil || !s.Receipt.Matches(s.Request) ||
 		s.Receipt.Reference != "ref:browser/"+token || s.Receipt.ConnectionGeneration != connectionGeneration ||
-		s.Network.validate(networkPolicy) != nil || !digestPattern.MatchString(s.SpecDigest) ||
+		s.Network.PolicyReference != s.Request.NetworkPolicyReference ||
+		s.Network.validate(allowedPolicies...) != nil || !digestPattern.MatchString(s.SpecDigest) ||
 		(s.BackendContainerID != "" && !backendIDPattern.MatchString(s.BackendContainerID)) ||
 		(s.Ready && s.BackendContainerID == "") {
 		return ErrInvalidRuntime
@@ -118,7 +119,7 @@ func sameReceipt(left, right providerbrowser.AllocationReceipt) bool {
 		left.AllocatedAt.Equal(right.AllocatedAt) && left.ExpiresAt.Equal(right.ExpiresAt)
 }
 
-func loadBrowserState(path, networkPolicy string) (browserState, error) {
+func loadBrowserState(path string, allowedPolicies ...string) (browserState, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return browserState{}, err
@@ -138,14 +139,14 @@ func loadBrowserState(path, networkPolicy string) (browserState, error) {
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		return browserState{}, ErrInvalidRuntime
 	}
-	if err := state.validate(networkPolicy); err != nil {
+	if err := state.validate(allowedPolicies...); err != nil {
 		return browserState{}, err
 	}
 	return state, nil
 }
 
-func persistBrowserState(path string, state browserState, networkPolicy string) error {
-	if err := state.validate(networkPolicy); err != nil {
+func persistBrowserState(path string, state browserState, allowedPolicies ...string) error {
+	if err := state.validate(allowedPolicies...); err != nil {
 		return err
 	}
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".browser-state-*.tmp")
@@ -214,7 +215,7 @@ func ensureDirectory(path string, mode os.FileMode) error {
 	return os.Chmod(path, mode)
 }
 
-func countBrowserStates(dataRoot, networkPolicy string) (int, error) {
+func countBrowserStates(dataRoot string, allowedPolicies ...string) (int, error) {
 	entries, err := os.ReadDir(dataRoot)
 	if err != nil {
 		return 0, err
@@ -236,7 +237,7 @@ func countBrowserStates(dataRoot, networkPolicy string) (int, error) {
 			if session.IsDir() || filepath.Ext(session.Name()) != ".json" {
 				continue
 			}
-			if _, err := loadBrowserState(filepath.Join(directory, session.Name()), networkPolicy); err != nil {
+			if _, err := loadBrowserState(filepath.Join(directory, session.Name()), allowedPolicies...); err != nil {
 				return 0, err
 			}
 			total++

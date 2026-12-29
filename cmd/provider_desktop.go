@@ -41,7 +41,6 @@ import (
 	desktopusage "github.com/shell-echo/sandbox/provider/desktop/usage"
 	"github.com/shell-echo/sandbox/provider/lifecycle"
 	lifecycleapplication "github.com/shell-echo/sandbox/provider/lifecycle/application"
-	"github.com/shell-echo/sandbox/provider/network/restricted"
 	provideroperation "github.com/shell-echo/sandbox/provider/operation"
 	"github.com/shell-echo/sandbox/provider/usage"
 	"github.com/shell-echo/sandbox/providerapi"
@@ -68,13 +67,11 @@ func newProductionDesktopProvider(ctx context.Context, cfg *config.ProviderProce
 	stack := &providerCloseStack{}
 	fail := func(err error) (*productionProviderComposition, error) { return nil, errors.Join(err, stack.close()) }
 	desktopConfig := cfg.Desktop
-	policies := make([]restricted.Policy, len(desktopConfig.RestrictedNetwork.Policies))
-	for index, policy := range desktopConfig.RestrictedNetwork.Policies {
-		policies[index] = restricted.Policy{Reference: policy.Reference, AllowedHosts: append([]string(nil), policy.AllowedHosts...)}
-	}
+	policies := desktopConfig.RestrictedNetwork.ToRestrictedPolicies()
 	network, err := desktopnetworkdocker.New(ctx, desktopnetworkdocker.Options{
 		Host: desktopConfig.RestrictedNetwork.Host, GatewayImage: desktopConfig.RestrictedNetwork.GatewayImage,
-		UplinkNetwork: desktopConfig.RestrictedNetwork.UplinkNetwork, Namespace: desktopConfig.RestrictedNetwork.Namespace,
+		UplinkNetwork: desktopConfig.RestrictedNetwork.UplinkNetwork, Supernet: desktopConfig.RestrictedNetwork.Supernet,
+		Namespace:    desktopConfig.RestrictedNetwork.Namespace,
 		ControllerID: desktopConfig.RestrictedNetwork.ControllerID, Policies: policies,
 		MemoryBytes: desktopConfig.RestrictedNetwork.MemoryBytes, NanoCPUs: desktopConfig.RestrictedNetwork.NanoCPUs,
 		PidsLimit: desktopConfig.RestrictedNetwork.PidsLimit, OperationTimeoutSeconds: desktopConfig.RestrictedNetwork.OperationTimeoutSeconds,
@@ -113,8 +110,10 @@ func newProductionDesktopProvider(ctx context.Context, cfg *config.ProviderProce
 		OperationTimeoutSeconds: dockerConfig.OperationTimeoutSeconds, ProvenanceTimeoutSeconds: dockerConfig.ProvenanceTimeoutSeconds,
 		PullTimeoutSeconds: dockerConfig.PullTimeoutSeconds, StopTimeoutSeconds: dockerConfig.StopTimeoutSeconds,
 		DataRoot: dockerConfig.DataRoot, ProductionManifestPath: dockerConfig.ProductionManifestPath, CandidateManifestPath: dockerConfig.CandidateManifestPath, Namespace: dockerConfig.Namespace, ControllerID: dockerConfig.ControllerID,
-		NetworkPolicyReference: dockerConfig.NetworkPolicyReference, MaxSessionsPerSandbox: dockerConfig.MaxSessionsPerSandbox,
-		MaxSessionsPerController: dockerConfig.MaxSessionsPerController, Clock: systemAdmissionClock{}, BridgeKeyID: desktopConfig.ExecutorBridgeKeyID, BridgePublicKey: bridgePublicKey,
+		NetworkPolicyReference:         dockerConfig.NetworkPolicyReference,
+		AllowedNetworkPolicyReferences: desktopConfig.RestrictedNetwork.PolicyReferences(),
+		MaxSessionsPerSandbox:          dockerConfig.MaxSessionsPerSandbox,
+		MaxSessionsPerController:       dockerConfig.MaxSessionsPerController, Clock: systemAdmissionClock{}, BridgeKeyID: desktopConfig.ExecutorBridgeKeyID, BridgePublicKey: bridgePublicKey,
 	}
 	var desktopRuntime *desktopdocker.Driver
 	var identityLedger *providerpostgres.DesktopBoundIdentityRepository
@@ -189,7 +188,7 @@ func newProductionDesktopProvider(ctx context.Context, cfg *config.ProviderProce
 		}
 		sessionRuntime, attacher, readiness = boundRuntime, boundRuntime, boundRuntime
 	}
-	lifecycleDriver, err := desktoplifecycle.New(readiness, dockerConfig.NetworkPolicyReference)
+	lifecycleDriver, err := desktoplifecycle.NewWithPolicies(readiness, desktopConfig.RestrictedNetwork.PolicyReferences()...)
 	if err != nil {
 		return fail(err)
 	}

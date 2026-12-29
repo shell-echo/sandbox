@@ -6,7 +6,7 @@ This guide describes the production Enterprise multi-tenant deployment topology 
 
 - **Control Plane (`sandbox product serve`)**: 3+ stateless replicas behind HTTPS ingress, backed by PostgreSQL 16 (durable authority) and Valkey 8 (shared ticket/lease/revocation acceleration).
 - **Live Streaming Gateway (`sandbox gateway serve`)**: 3–24 stateless HPA replicas serving `wss://.../live/rfb`, `wss://.../live/terminal`, and WebRTC signaling, routing verified `(tenant_id, workspace_id, slot_id, slot_generation)` bindings directly to target workload Pod IPs over internal cluster networking.
-- **Controlled Egress Gateway (`deploy/kubernetes/enterprise/egress-gateway.yaml`)**: Hardened non-root multi-replica proxy/DNS relay (`app.kubernetes.io/component: egress-gateway`) enforcing per-tenant policy catalogs (`air-gapped`, `allowlist`, `public_web`, tenant upstream proxy), blocking private/RFC1918 and cloud metadata (`169.254.169.254`) egress, with bandwidth/connection/DNS QPS quotas and redacted audit logs.
+- **Controlled Egress Gateway (`deploy/kubernetes/enterprise/egress-gateway.yaml`)**: Hardened non-root multi-replica transparent DNS/HTTP/TLS gateway (`app.kubernetes.io/component: egress-gateway`, `USER 65532`, unprivileged ports `5353/8080/8443` behind ClusterIP Service `:53/:80/:443` with decoupled `listen_address` / `advertised_address` and zero unsafe sysctls). Each Deployment enforces one compiled `config.json` policy (`allowlist` or `public_web`, optional corporate `upstream_proxy`), blocking RFC1918/CGNAT/loopback/link-local and cloud metadata (`169.254.169.254`, `100.100.100.200`) egress, with **per-replica, per-policy shared** byte, connection, and DNS QPS quotas, `/metrics`, and redacted stderr audit logs. Deploy one Service+Deployment per policy tier for per-tenant/per-tier routing, or use dedicated per-slot instances (`deploy/kubernetes/egress-gateway/`) when strict per-slot quotas and blast-radius isolation are required.
 - **Dedicated Workload Node Pools** (`driver/kubernetes/`):
   - **`coding` pool**: High-density CPU nodes (`standard` or `hardened`/`gvisor`), default base slot for every workspace (`13 MiB` image, ~50–100 pods/node).
   - **`gui` pool**: High-memory nodes (`4 GiB/slot` budget) for on-demand `full`/`desktop`/`browser` slots with `chromium-seccomp.json` and TigerVNC RFB.
@@ -20,7 +20,7 @@ The blueprint intentionally references external Kubernetes Secrets (never commit
 
 1. `sandbox-control-plane-config` (`config.toml` with PostgreSQL DSN, Valkey TLS credentials, S3/KMS config, and JWT/mTLS keys)
 2. `sandbox-live-gateway-config` (`gateway.toml` with Valkey/PostgreSQL revocation store and internal mTLS keys)
-3. `sandbox-egress-gateway-config` (`egress.toml` with per-tenant policy catalog and upstream proxy bindings)
+3. `sandbox-egress-gateway-config` (`config.json` for `SANDBOX_EGRESS_GATEWAY_CONFIG` with `listen_address`, `advertised_address`, `dns_port`/`http_port`/`https_port`, compiled `policy`, and optional corporate upstream proxy bindings)
 
 Pre-flight verification and apply:
 

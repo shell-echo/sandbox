@@ -33,7 +33,6 @@ import (
 	browserremote "github.com/shell-echo/sandbox/provider/browser/driver/remote"
 	browserlifecycle "github.com/shell-echo/sandbox/provider/browser/lifecycle"
 	browsernetworkdocker "github.com/shell-echo/sandbox/provider/browser/network/docker"
-	browsernetworkgateway "github.com/shell-echo/sandbox/provider/browser/network/gateway"
 	browserprovenance "github.com/shell-echo/sandbox/provider/browser/provenance/ghcli"
 	browserreference "github.com/shell-echo/sandbox/provider/browser/reference"
 	browserreferencefile "github.com/shell-echo/sandbox/provider/browser/reference/repository/file"
@@ -636,14 +635,11 @@ func newProviderBrowserRuntime(ctx context.Context, browserConfig config.Provide
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("construct Provider Browser provenance verifier: %w", err), references.Close(), sessions.Close())
 	}
-	policies := make([]browsernetworkgateway.Policy, len(browserConfig.RestrictedNetwork.Policies))
-	for index, configured := range browserConfig.RestrictedNetwork.Policies {
-		policies[index] = browsernetworkgateway.Policy{Reference: configured.Reference, AllowedHosts: append([]string(nil), configured.AllowedHosts...)}
-	}
 	networkConfig := browserConfig.RestrictedNetwork
+	policies := networkConfig.ToRestrictedPolicies()
 	network, err := browsernetworkdocker.New(ctx, browsernetworkdocker.Options{
 		Host: networkConfig.Host, GatewayImage: networkConfig.GatewayImage, UplinkNetwork: networkConfig.UplinkNetwork,
-		Namespace: networkConfig.Namespace, ControllerID: networkConfig.ControllerID, Policies: policies,
+		Supernet: networkConfig.Supernet, Namespace: networkConfig.Namespace, ControllerID: networkConfig.ControllerID, Policies: policies,
 		MemoryBytes: networkConfig.MemoryBytes, NanoCPUs: networkConfig.NanoCPUs, PidsLimit: networkConfig.PidsLimit,
 		OperationTimeoutSeconds: networkConfig.OperationTimeoutSeconds, StopTimeoutSeconds: networkConfig.StopTimeoutSeconds,
 	})
@@ -668,8 +664,9 @@ func newProviderBrowserRuntime(ctx context.Context, browserConfig config.Provide
 		PullTimeoutSeconds: dockerConfig.PullTimeoutSeconds, StopTimeoutSeconds: dockerConfig.StopTimeoutSeconds,
 		DataRoot: dockerConfig.DataRoot, ManifestPath: manifestPath, SeccompPath: seccompPath,
 		Namespace: dockerConfig.Namespace, ControllerID: dockerConfig.ControllerID,
-		NetworkPolicyReference: dockerConfig.NetworkPolicyReference,
-		MaxSessionsPerSandbox:  dockerConfig.MaxSessionsPerSandbox, MaxSessionsPerController: dockerConfig.MaxSessionsPerController,
+		NetworkPolicyReference:         dockerConfig.NetworkPolicyReference,
+		AllowedNetworkPolicyReferences: networkConfig.PolicyReferences(),
+		MaxSessionsPerSandbox:          dockerConfig.MaxSessionsPerSandbox, MaxSessionsPerController: dockerConfig.MaxSessionsPerController,
 		Clock: systemAdmissionClock{},
 	}, verifier, network)
 	if err != nil {
@@ -691,7 +688,7 @@ func newProviderBrowserRuntime(ctx context.Context, browserConfig config.Provide
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("construct Provider Browser reference resolver: %w", err), runtime.Close(), network.Close(), references.Close(), sessions.Close())
 	}
-	readiness, err := browserlifecycle.New(runtime, dockerConfig.NetworkPolicyReference)
+	readiness, err := browserlifecycle.NewWithPolicies(runtime, networkConfig.PolicyReferences()...)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("construct Provider Browser lifecycle readiness: %w", err), runtime.Close(), network.Close(), references.Close(), sessions.Close())
 	}

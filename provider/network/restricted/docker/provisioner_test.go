@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -26,9 +28,11 @@ type fakeEngine struct {
 	networkCreates     int
 	containerCreates   int
 	connects, starts   int
+	containerStops     int
 	containerRemoves   int
 	networkRemoves     int
 	pingErr            error
+	listSubnetsErr     error
 	createNetworkErr   error
 	createContainerErr error
 	connectErr         error
@@ -62,9 +66,31 @@ func newDesktopTestProvisioner(ctx context.Context, backend engine, options Opti
 	})
 }
 
+func newCodingTestProvisioner(ctx context.Context, backend engine, options Options) (*Provisioner, error) {
+	return newProvisioner(ctx, backend, options, "coding", func(request Request) (restricted.Identity, error) {
+		return restricted.CodingIdentity(request.Namespace, request.ControllerID, request.SandboxID, request.SessionID, request.Generation, request.Fence)
+	})
+}
+
 func (e *fakeEngine) ping(context.Context) error { return e.pingErr }
 func (e *fakeEngine) inspectImage(context.Context, string) (imageInfo, error) {
 	return e.image, nil
+}
+func (e *fakeEngine) listNetworkSubnets(context.Context) ([]netip.Prefix, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.listSubnetsErr != nil {
+		return nil, e.listSubnetsErr
+	}
+	var out []netip.Prefix
+	for _, n := range e.networks {
+		for _, ipam := range n.ipam {
+			if ipam.subnet.IsValid() {
+				out = append(out, ipam.subnet)
+			}
+		}
+	}
+	return out, nil
 }
 func (e *fakeEngine) inspectNetwork(_ context.Context, name string) (networkInfo, error) {
 	e.mu.Lock()
@@ -119,6 +145,8 @@ func (e *fakeEngine) createContainer(_ context.Context, request containerRequest
 		user: request.user, entrypoint: []string{GatewayEntrypoint}, command: []string{"serve"}, workingDirectory: "/",
 		stopTimeout: request.stopTimeout,
 		environment: environment, readOnlyRoot: true, capDrop: []string{"ALL"},
+		mounts:          len(request.mounts),
+		mountSpecs:      append([]mountSpec(nil), request.mounts...),
 		securityOptions: []string{"no-new-privileges:true"},
 		tmpfs:           map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=16777216,mode=1777"},
 		memoryBytes:     request.memoryBytes, nanoCPUs: request.nanoCPUs, pidsLimit: request.pidsLimit,
@@ -154,6 +182,18 @@ func (e *fakeEngine) startContainer(_ context.Context, name string) error {
 	container := e.containers[name]
 	container.running = true
 	container.health = e.healthAfterStart
+	e.containers[name] = container
+	return nil
+}
+func (e *fakeEngine) stopContainer(_ context.Context, name string, _ int) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.containerStops++
+	container, ok := e.containers[name]
+	if !ok {
+		return cerrdefs.ErrNotFound
+	}
+	container.running = false
 	e.containers[name] = container
 	return nil
 }
@@ -367,7 +407,7 @@ func TestAcquireFailsClosedOnOwnershipDriftAndUnhealthyGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := validNetworkRequest(options)
-	desired, networkRequest, _, err := provisioner.desired(request, options.Policies[0])
+	desired, networkRequest, _, err := provisioner.desired(request, options.Policies[0], netip.Prefix{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -664,6 +704,7 @@ func cloneContainerInfo(value containerInfo) containerInfo {
 	value.capDrop = append([]string(nil), value.capDrop...)
 	value.securityOptions = append([]string(nil), value.securityOptions...)
 	value.tmpfs = cloneMap(value.tmpfs)
+	value.mountSpecs = append([]mountSpec(nil), value.mountSpecs...)
 	value.sysctls = cloneMap(value.sysctls)
 	value.logConfig = cloneMap(value.logConfig)
 	value.networks = make(map[string]netip.Addr, len(networks))
@@ -671,4 +712,178 @@ func cloneContainerInfo(value containerInfo) containerInfo {
 		value.networks[name] = address
 	}
 	return value
+}
+
+func TestProvisionerSupernetCollisionRetryGracefulStopSecretMountsAndCodingRole(t *testing.T) {
+	credsFile := filepath.Join(t.TempDir(), "proxy.creds")
+	if err := os.WriteFile(credsFile, []byte("svcuser:svcpass\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	options := validOptions()
+	options.Supernet = "10.220.0.0/24"
+	options.Policies = []restricted.Policy{
+		{
+			Reference:               "coding-corp",
+			Mode:                    restricted.PolicyModeAllowlist,
+			AllowedHosts:            []string{"pypi.org", "*.pythonhosted.org"},
+			DeniedHosts:             []string{"evil.pythonhosted.org"},
+			MaxTunnelsPerSlot:       8,
+			MaxSlotBytesTotal:       512 << 20,
+			UpstreamProxy:           "http://proxy.corp.example.com:3128",
+			UpstreamCredentialsFile: credsFile,
+		},
+	}
+	backend := newFakeEngine(options)
+	// Occupy the entire lower half of 10.220.0.0/24 so allocator must avoid colliding subnets.
+	backend.networks["occupied-corp"] = networkInfo{
+		id:   "occ",
+		name: "occupied-corp",
+		ipam: []ipamInfo{{subnet: netip.MustParsePrefix("10.220.0.0/25")}},
+	}
+	prov, err := newCodingTestProvisioner(context.Background(), backend, options)
+	if err != nil {
+		t.Fatalf("newCodingTestProvisioner: %v", err)
+	}
+	prov.credsStagingDir = filepath.Join(t.TempDir(), "provider-staged")
+	req := Request{
+		SandboxID:       "sbx-coding-1",
+		SessionID:       "alloc-1",
+		Namespace:       options.Namespace,
+		ControllerID:    options.ControllerID,
+		PolicyReference: "coding-corp",
+		Generation:      1,
+		Fence:           1,
+	}
+
+	// M6: Fail closed if credentials file cannot be made readable by gateway UID 65532.
+	prov.credsChown = func(string, int, int) error { return errors.New("operation not permitted") }
+	if _, err := prov.Acquire(context.Background(), req); !errors.Is(err, ErrPolicyUnavailable) {
+		t.Fatalf("expected ErrPolicyUnavailable when gateway creds chown fails, got %v", err)
+	}
+
+	// Succeed when staging transfers ownership to gateway UID 65532 (0400).
+	var chownedUID, chownedGID int
+	prov.credsChown = func(_ string, uid, gid int) error {
+		chownedUID, chownedGID = uid, gid
+		return nil
+	}
+	att, err := prov.Acquire(context.Background(), req)
+	if err != nil {
+		t.Fatalf("Acquire coding network: %v", err)
+	}
+	if !strings.HasPrefix(att.DockerName, "sandbox-coding-egress-") || !strings.HasPrefix(att.GatewayContainer, "sandbox-coding-gateway-") {
+		t.Fatalf("unexpected coding attachment names: %+v", att)
+	}
+	if chownedUID != 65532 || chownedGID != 65532 {
+		t.Fatalf("expected chown to 65532:65532, got %d:%d", chownedUID, chownedGID)
+	}
+	expectedStaged := filepath.Join(prov.credsStagingDir, att.GatewayContainer+".creds")
+	gw := backend.containers[att.GatewayContainer]
+	if len(gw.mountSpecs) != 1 || gw.mountSpecs[0].source != expectedStaged || gw.mountSpecs[0].target != containerUpstreamCredsPath || !gw.mountSpecs[0].readOnly {
+		t.Fatalf("expected verified read-only staged credential mount %q, got %+v", expectedStaged, gw.mountSpecs)
+	}
+	for _, env := range gw.environment {
+		if strings.Contains(env, "svcpass") {
+			t.Fatalf("gateway env leaked credential secret: %q", env)
+		}
+	}
+	netSubnet := backend.networks[att.DockerName].ipam[0].subnet
+	if !netip.MustParsePrefix("10.220.0.128/25").Contains(netSubnet.Addr()) {
+		t.Fatalf("expected collision-free subnet in upper half of 10.220.0.0/24, got %s", netSubnet)
+	}
+
+	// Idempotent Acquire reuses the same collision-checked subnet without creating a new network.
+	att2, err := prov.Acquire(context.Background(), req)
+	if err != nil || att2 != att {
+		t.Fatalf("idempotent Acquire = %+v, %v (want %+v)", att2, err, att)
+	}
+
+	// Release performs graceful SIGTERM stopContainer before removeContainer and deletes staged creds.
+	if err := prov.Release(context.Background(), att); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	if backend.containerStops != 1 || backend.containerRemoves != 1 || backend.networkRemoves != 1 {
+		t.Fatalf("expected graceful stop + remove + network remove, got stops=%d removes=%d netRemoves=%d", backend.containerStops, backend.containerRemoves, backend.networkRemoves)
+	}
+	if _, statErr := os.Stat(expectedStaged); !os.IsNotExist(statErr) {
+		t.Fatalf("expected staged credential file %q to be deleted after Release, statErr=%v", expectedStaged, statErr)
+	}
+}
+
+func TestProvisionerFailsClosedWhenListNetworkSubnetsFails(t *testing.T) {
+	options := validOptions()
+	options.Supernet = "10.221.0.0/24"
+	backend := newFakeEngine(options)
+	backend.listSubnetsErr = errors.New("docker network list timeout")
+	prov, err := newCodingTestProvisioner(context.Background(), backend, options)
+	if err != nil {
+		t.Fatalf("newCodingTestProvisioner: %v", err)
+	}
+	_, err = prov.Acquire(context.Background(), Request{
+		SandboxID:       "sbx-list-fail",
+		SessionID:       "alloc-1",
+		Namespace:       options.Namespace,
+		ControllerID:    options.ControllerID,
+		PolicyReference: options.Policies[0].Reference,
+		Generation:      1,
+		Fence:           1,
+	})
+	if !errors.Is(err, ErrNetworkUnavailable) {
+		t.Fatalf("expected ErrNetworkUnavailable when listNetworkSubnets fails, got %v", err)
+	}
+	if backend.networkCreates != 0 {
+		t.Fatalf("M3 regression: provisioner created %d network(s) despite listNetworkSubnets failure", backend.networkCreates)
+	}
+}
+
+func TestProvisionerRejectsPausedHealthyGateway(t *testing.T) {
+	options := validOptions()
+	backend := newFakeEngine(options)
+	prov, err := newCodingTestProvisioner(context.Background(), backend, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := Request{
+		SandboxID:       "sbx-paused-gw",
+		SessionID:       "alloc-1",
+		Namespace:       options.Namespace,
+		ControllerID:    options.ControllerID,
+		PolicyReference: options.Policies[0].Reference,
+		Generation:      1,
+		Fence:           1,
+	}
+	att, err := prov.Acquire(context.Background(), req)
+	if err != nil {
+		t.Fatalf("Acquire: %v", err)
+	}
+	attachFakeWorkload(t, backend, prov, req, att)
+	if err := prov.Inspect(context.Background(), att); err != nil {
+		t.Fatalf("healthy Inspect before pause: %v", err)
+	}
+	// Simulate Docker paused container retaining running=true and health="healthy".
+	gw := backend.containers[att.GatewayContainer]
+	gw.paused = true
+	backend.containers[att.GatewayContainer] = gw
+	if err := prov.Inspect(context.Background(), att); !errors.Is(err, ErrNetworkUnavailable) {
+		t.Fatalf("H3 regression: Inspect accepted paused healthy gateway: got %v, want ErrNetworkUnavailable", err)
+	}
+	detachFakeWorkload(backend, prov, req, att)
+	if _, err := prov.Acquire(context.Background(), req); !errors.Is(err, ErrNetworkUnavailable) {
+		t.Fatalf("H3 regression: Acquire accepted paused healthy gateway: got %v, want ErrNetworkUnavailable", err)
+	}
+
+	// Round 5: Release MUST reject mismatched WorkloadIdentityDigest even when internal network is already absent.
+	att2, err := prov.Acquire(context.Background(), req)
+	if err != nil {
+		t.Fatalf("Acquire(att2): %v", err)
+	}
+	delete(backend.networks, att2.DockerName)
+	badAtt := att2
+	badAtt.WorkloadIdentityDigest = "sha256:" + strings.Repeat("f", 64)
+	if err := prov.Release(context.Background(), badAtt); !errors.Is(err, ErrOwnershipConflict) {
+		t.Fatalf("Release(mismatched WorkloadIdentityDigest) = %v, want ErrOwnershipConflict", err)
+	}
+	if _, stillPresent := backend.containers[att2.GatewayContainer]; !stillPresent {
+		t.Fatal("mismatched WorkloadIdentityDigest Release deleted gateway container")
+	}
 }

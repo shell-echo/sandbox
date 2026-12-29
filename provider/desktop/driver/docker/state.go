@@ -60,7 +60,7 @@ func newDesktopState(allocation providerdesktop.Allocation, network NetworkAttac
 	}
 }
 
-func (s desktopState) validate(networkPolicy string) error {
+func (s desktopState) validate(allowedPolicies ...string) error {
 	token := allocationToken(s.Request.SandboxID, s.Request.DesktopSessionID)
 	if (s.Version != desktopStateVersion && s.Version != desktopSlotStateVersion) ||
 		(s.Version == desktopStateVersion && (s.Network.Slot != (sandboxidentity.Slot{}) || s.CleanupPending || s.CompletedBound != nil)) ||
@@ -68,7 +68,8 @@ func (s desktopState) validate(networkPolicy string) error {
 		s.Request.Validate(s.Receipt.AllocatedAt) != nil ||
 		s.Receipt.Validate() != nil || !s.Receipt.Matches(s.Request) ||
 		s.Receipt.Reference != "ref:desktop/"+token || s.Receipt.ConnectionGeneration != connectionGeneration ||
-		s.Network.validate(networkPolicy) != nil || !digestPattern.MatchString(s.SpecDigest) ||
+		s.Network.PolicyReference != s.Request.NetworkPolicyReference ||
+		s.Network.validate(allowedPolicies...) != nil || !digestPattern.MatchString(s.SpecDigest) ||
 		(s.BackendContainerID != "" && !backendIDPattern.MatchString(s.BackendContainerID)) ||
 		(s.Ready && s.BackendContainerID == "") {
 		return ErrInvalidRuntime
@@ -113,7 +114,7 @@ func sameReceipt(left, right providerdesktop.AllocationReceipt) bool {
 		left.AllocatedAt.Equal(right.AllocatedAt) && left.ExpiresAt.Equal(right.ExpiresAt)
 }
 
-func loadDesktopState(path, networkPolicy string) (desktopState, error) {
+func loadDesktopState(path string, allowedPolicies ...string) (desktopState, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return desktopState{}, err
@@ -133,14 +134,14 @@ func loadDesktopState(path, networkPolicy string) (desktopState, error) {
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		return desktopState{}, ErrInvalidRuntime
 	}
-	if err := state.validate(networkPolicy); err != nil {
+	if err := state.validate(allowedPolicies...); err != nil {
 		return desktopState{}, err
 	}
 	return state, nil
 }
 
-func persistDesktopState(path string, state desktopState, networkPolicy string) error {
-	if err := state.validate(networkPolicy); err != nil {
+func persistDesktopState(path string, state desktopState, allowedPolicies ...string) error {
+	if err := state.validate(allowedPolicies...); err != nil {
 		return err
 	}
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".desktop-state-*.tmp")
@@ -209,7 +210,7 @@ func ensureDirectory(path string, mode os.FileMode) error {
 	return os.Chmod(path, mode)
 }
 
-func countDesktopStates(dataRoot, networkPolicy string) (int, error) {
+func countDesktopStates(dataRoot string, allowedPolicies ...string) (int, error) {
 	entries, err := os.ReadDir(dataRoot)
 	if err != nil {
 		return 0, err
@@ -231,7 +232,7 @@ func countDesktopStates(dataRoot, networkPolicy string) (int, error) {
 			if session.IsDir() || filepath.Ext(session.Name()) != ".json" {
 				continue
 			}
-			if _, err := loadDesktopState(filepath.Join(directory, session.Name()), networkPolicy); err != nil {
+			if _, err := loadDesktopState(filepath.Join(directory, session.Name()), allowedPolicies...); err != nil {
 				return 0, err
 			}
 			total++

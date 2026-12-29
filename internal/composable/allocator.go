@@ -100,6 +100,12 @@ type EgressProvisioner interface {
 	StopSlotEgress(relDir string) error
 }
 
+// MetadataEgressProvisioner is optionally implemented by EgressProvisioner
+// backends to tag emitted egress audit events with tenant and workspace IDs.
+type MetadataEgressProvisioner interface {
+	StartSlotEgressWithMeta(tenantID, workspaceID, slotID string, slotGen uint64, policyRef string) (hostDir string, relDir string, err error)
+}
+
 // GatewayEgressProvisioner manages per-slot /29 internal=true Docker bridges
 // and unprivileged transparent egress gateway containers (ADR 0056).
 type GatewayEgressProvisioner interface {
@@ -379,7 +385,13 @@ func (a *DualSlotAllocator) Allocate(ctx context.Context, req AllocationRequest)
 			}
 			gwAttachment = &att
 		case a.egress != nil:
-			eHost, eRel, err := a.egress.StartSlotEgress(req.SlotID, req.SlotGeneration, req.NetworkPolicyRef)
+			var eHost, eRel string
+			var err error
+			if metaProv, ok := a.egress.(MetadataEgressProvisioner); ok {
+				eHost, eRel, err = metaProv.StartSlotEgressWithMeta(req.TenantID, req.WorkspaceID, req.SlotID, req.SlotGeneration, req.NetworkPolicyRef)
+			} else {
+				eHost, eRel, err = a.egress.StartSlotEgress(req.SlotID, req.SlotGeneration, req.NetworkPolicyRef)
+			}
 			if err != nil {
 				if attachedSession {
 					_ = a.sessionMembers.DetachSessionMember(context.WithoutCancel(ctx), req.SessionID, req.SlotID)

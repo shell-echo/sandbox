@@ -92,10 +92,11 @@ type ProviderPostgresConfig struct {
 }
 
 type ProviderProcessCodingConfig struct {
-	Lifecycle       ProviderLifecycleDockerConfig        `mapstructure:"lifecycle"`
-	Terminal        ProviderTerminalConfig               `mapstructure:"terminal"`
-	Artifact        ProviderArtifactConfig               `mapstructure:"artifact"`
-	PrivateServices *ProviderCodingPrivateServicesConfig `mapstructure:"private_services"`
+	Lifecycle         ProviderLifecycleDockerConfig        `mapstructure:"lifecycle"`
+	Terminal          ProviderTerminalConfig               `mapstructure:"terminal"`
+	Artifact          ProviderArtifactConfig               `mapstructure:"artifact"`
+	RestrictedNetwork *ProviderBrowserNetworkConfig        `mapstructure:"restricted_network"`
+	PrivateServices   *ProviderCodingPrivateServicesConfig `mapstructure:"private_services"`
 }
 
 // PrivateServices is a held v3 startup input, never a Provider wire DTO.
@@ -302,7 +303,7 @@ func (c *ProviderProcessConfig) Validate() error { //nolint:cyclop
 		if err := c.validateDesktop(materialSchema); err != nil {
 			return err
 		}
-		if c.Coding.Lifecycle.Image != "" {
+		if c.Coding.Lifecycle.Image != "" || c.Coding.RestrictedNetwork != nil {
 			return errors.New("coding runtime authority is forbidden for the desktop Provider profile")
 		}
 	case ProviderProcessBrowserProfile:
@@ -319,7 +320,7 @@ func (c *ProviderProcessConfig) Validate() error { //nolint:cyclop
 		defaults := defaultProviderProcessConfig()
 		codingNorm := normalizeCodingLegacyForCompare(c.Coding)
 		wantCoding := normalizeCodingLegacyForCompare(defaults.Coding)
-		codingOK := c.Coding.PrivateServices == nil && (reflect.DeepEqual(codingNorm, wantCoding) || reflect.DeepEqual(codingNorm, ProviderProcessCodingConfig{}))
+		codingOK := c.Coding.PrivateServices == nil && c.Coding.RestrictedNetwork == nil && (reflect.DeepEqual(codingNorm, wantCoding) || reflect.DeepEqual(codingNorm, ProviderProcessCodingConfig{}))
 		desktopOK := reflect.DeepEqual(c.Desktop, defaults.Desktop) || reflect.DeepEqual(c.Desktop, ProviderProcessDesktopConfig{})
 		if !codingOK || !desktopOK {
 			return errors.New("coding/Desktop runtime authority is forbidden for the Browser Provider profile")
@@ -452,6 +453,9 @@ func normalizeCodingLegacyForCompare(c ProviderProcessCodingConfig) ProviderProc
 
 func (c *ProviderProcessConfig) validateCoding() error {
 	if c.SchemaVersion == ProviderProductionSchemaV3 {
+		if c.Coding.RestrictedNetwork != nil {
+			return errors.New("Coding v3 forbids restricted_network overrides; v3 coding remains strictly network-none")
+		}
 		legacy := normalizeCodingLegacyForCompare(c.Coding)
 		want := normalizeCodingLegacyForCompare(defaultProviderProcessConfig().Coding)
 		empty := ProviderProcessCodingConfig{}
@@ -469,6 +473,16 @@ func (c *ProviderProcessConfig) validateCoding() error {
 	}
 	if !filepath.IsAbs(c.Coding.Lifecycle.DataRoot) {
 		return errors.New("provider_process.coding.lifecycle.data_root must be absolute")
+	}
+	if c.Coding.RestrictedNetwork != nil {
+		if err := c.Coding.RestrictedNetwork.validate(""); err != nil {
+			return fmt.Errorf("provider_process.coding.restricted_network: %w", err)
+		}
+		if c.Coding.RestrictedNetwork.Namespace != c.Coding.Lifecycle.Namespace ||
+			c.Coding.RestrictedNetwork.ControllerID != c.Coding.Lifecycle.ControllerID ||
+			strings.TrimSpace(c.Coding.RestrictedNetwork.Host) != strings.TrimSpace(c.Coding.Lifecycle.Host) {
+			return errors.New("provider_process.coding lifecycle and restricted_network ownership and Docker host must match")
+		}
 	}
 	terminal := c.Coding.Terminal
 	terminal.Enabled, terminal.ConnectEnabled = true, true

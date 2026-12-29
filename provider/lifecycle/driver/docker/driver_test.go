@@ -315,7 +315,7 @@ func (e *fakeEngine) create(_ context.Context, request createRequest) (string, e
 	}
 	e.lastCreate = request
 	id := "docker-" + request.name
-	e.containers[request.name] = containerInfo{id: id, labels: request.labels, status: "created"}
+	e.containers[request.name] = containerInfo{id: id, labels: request.labels, status: "created", networkMode: request.networkMode, dns: append([]string(nil), request.dns...)}
 	return id, e.createErrAfterEffect
 }
 

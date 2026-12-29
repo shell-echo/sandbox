@@ -11,11 +11,14 @@ package egressrelay
 
 import (
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -23,6 +26,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox/internal/egresscore"
+	"github.com/shell-echo/sandbox/internal/egressproxy"
 )
 
 const (
@@ -69,6 +73,8 @@ const (
 	AuthTypeBearer AuthType = "bearer"
 	// AuthTypeHeader injects "<AuthHeader>: <AuthPrefix><secret>".
 	AuthTypeHeader AuthType = "header"
+	// AuthTypeSigV4 re-signs requests with AWS Signature Version 4 outside the sandbox.
+	AuthTypeSigV4 AuthType = "aws_sigv4"
 )
 
 // Limits bounds concurrency, QPS, payload sizes, and request/idle lifetimes for a relay.
@@ -85,54 +91,115 @@ type Limits struct {
 
 // RelaySpec declares one operator-owned Scoped API Relay.
 type RelaySpec struct {
-	Name                string   `json:"name"`
-	UpstreamOrigin      string   `json:"upstream_origin"`
-	AllowedMethods      []string `json:"allowed_methods"`
-	AllowedPathPrefixes []string `json:"allowed_path_prefixes"`
-	AuthType            AuthType `json:"auth_type"`
-	AuthHeader          string   `json:"auth_header,omitempty"`
-	AuthPrefix          string   `json:"auth_prefix,omitempty"`
-	Limits              Limits   `json:"limits,omitempty"`
+	Name                    string                   `json:"name"`
+	UpstreamOrigin          string                   `json:"upstream_origin"`
+	PinnedPrivateIP         string                   `json:"pinned_private_ip,omitempty"`
+	AllowInternalHostname   bool                     `json:"allow_internal_hostname,omitempty"`
+	CAFile                  string                   `json:"ca_file,omitempty"`
+	UpstreamProxy           *egresscore.UpstreamSpec `json:"upstream_proxy,omitempty"`
+	UpstreamCredentialsFile string                   `json:"upstream_credentials_file,omitempty"`
+	UpstreamCAFile          string                   `json:"upstream_ca_file,omitempty"`
+	AllowedMethods          []string                 `json:"allowed_methods"`
+	AllowedPathPrefixes     []string                 `json:"allowed_path_prefixes"`
+	AuthType                AuthType                 `json:"auth_type"`
+	AuthHeader              string                   `json:"auth_header,omitempty"`
+	AuthPrefix              string                   `json:"auth_prefix,omitempty"`
+	SigV4Signer             *SigV4RequestSigner      `json:"-"`
+	RootCAs                 *x509.CertPool           `json:"-"`
+	Limits                  Limits                   `json:"limits,omitempty"`
 }
 
 // CompiledRelay is an immutable, validated Scoped API Relay specification paired
 // with its underlying egresscore.CompiledPolicy and deterministic PolicyDigest.
 type CompiledRelay struct {
-	Name                string
-	UpstreamScheme      string
-	UpstreamHost        string
-	UpstreamPort        uint16
-	UpstreamOrigin      string
-	AllowedMethods      []string
-	allowedMethodSet    map[string]struct{}
-	AllowedPathPrefixes []string
-	AuthType            AuthType
-	AuthHeader          string
-	AuthPrefix          string
-	SecretSourceID      string
-	Limits              Limits
+	Name                  string
+	UpstreamScheme        string
+	UpstreamHost          string
+	UpstreamPort          uint16
+	UpstreamOrigin        string
+	PinnedPrivateIP       string
+	AllowInternalHostname bool
+	CAFile                string
+	AllowedMethods        []string
+	allowedMethodSet      map[string]struct{}
+	AllowedPathPrefixes   []string
+	AuthType              AuthType
+	AuthHeader            string
+	AuthPrefix            string
+	SecretSourceID        string
+	Limits                Limits
 
-	policy *egresscore.CompiledPolicy
-	secret SecretSource
-	digest string
+	policy         *egresscore.CompiledPolicy
+	upstreamDialer *egressproxy.Dialer
+	upstreamSpec   *egresscore.UpstreamSpec
+	rootCAs        *x509.CertPool
+	secret         SecretSource
+	sigv4Signer    *SigV4RequestSigner
+	digest         string
+}
+
+var alibabaIMDSAddr = netip.MustParseAddr("100.100.100.200")
+
+func validatePinnedPrivateIP(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	addr, err := netip.ParseAddr(trimmed)
+	if err != nil || !addr.Is4() || addr.Is4In6() {
+		return "", errors.New("pinned_private_ip must be a plain IPv4 address")
+	}
+	if addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsUnspecified() || addr.IsMulticast() || addr == alibabaIMDSAddr {
+		return "", fmt.Errorf("pinned_private_ip %q is forbidden (loopback/link-local/IMDS/unspecified)", trimmed)
+	}
+	// Permit only RFC1918 private or RFC6598 CGNAT (excluding Alibaba IMDS above).
+	cgnat := netip.MustParsePrefix("100.64.0.0/10")
+	if !addr.IsPrivate() && !cgnat.Contains(addr) {
+		return "", fmt.Errorf("pinned_private_ip %q must be an RFC1918 or RFC6598 private IPv4 address", trimmed)
+	}
+	return addr.String(), nil
 }
 
 // Compile validates spec and compiles a fail-closed CompiledRelay.
-// secret is required and must have a non-empty stable ID().
+// secret is required for bearer/header auth; SigV4Signer is required for aws_sigv4.
 func Compile(spec RelaySpec, secret SecretSource) (*CompiledRelay, error) {
 	name := strings.TrimSpace(spec.Name)
 	if !isValidRelayName(name) {
 		return nil, fmt.Errorf("%w: invalid relay name %q", ErrInvalidRelaySpec, spec.Name)
 	}
-	if secret == nil {
-		return nil, fmt.Errorf("%w: relay %q requires a secret source", ErrInvalidRelaySpec, name)
+
+	var secretID string
+	if spec.AuthType == AuthTypeSigV4 {
+		if spec.SigV4Signer == nil {
+			return nil, fmt.Errorf("%w: relay %q with auth_type=aws_sigv4 requires a SigV4Signer", ErrInvalidRelaySpec, name)
+		}
+		if secret != nil {
+			return nil, fmt.Errorf("%w: relay %q with auth_type=aws_sigv4 must not also supply static SecretSource", ErrInvalidRelaySpec, name)
+		}
+		secretID = strings.TrimSpace(spec.SigV4Signer.creds.ID())
+	} else {
+		if secret == nil {
+			return nil, fmt.Errorf("%w: relay %q requires a secret source", ErrInvalidRelaySpec, name)
+		}
+		secretID = strings.TrimSpace(secret.ID())
 	}
-	secretID := strings.TrimSpace(secret.ID())
 	if secretID == "" || len(secretID) > 256 || hasControlChars(secretID) {
 		return nil, fmt.Errorf("%w: relay %q has invalid secret source ID", ErrInvalidRelaySpec, name)
 	}
 
-	originHost, originPort, canonicalOrigin, err := parseStrictHTTPSOrigin(spec.UpstreamOrigin)
+	pinnedIP := strings.TrimSpace(spec.PinnedPrivateIP)
+	if spec.AllowInternalHostname && pinnedIP == "" {
+		return nil, fmt.Errorf("%w: relay %q allow_internal_hostname requires pinned_private_ip", ErrInvalidRelaySpec, name)
+	}
+	if pinnedIP != "" {
+		var ipErr error
+		pinnedIP, ipErr = validatePinnedPrivateIP(pinnedIP)
+		if ipErr != nil {
+			return nil, fmt.Errorf("%w: relay %q: %v", ErrInvalidRelaySpec, name, ipErr)
+		}
+		if spec.UpstreamProxy != nil {
+			return nil, fmt.Errorf("%w: relay %q pinned_private_ip cannot be combined with upstream_proxy", ErrInvalidRelaySpec, name)
+		}
+	}
+
+	originHost, originPort, canonicalOrigin, err := parseStrictHTTPSOriginWithMode(spec.UpstreamOrigin, spec.AllowInternalHostname)
 	if err != nil {
 		return nil, fmt.Errorf("%w: relay %q upstream_origin: %v", ErrInvalidRelaySpec, name, err)
 	}
@@ -157,59 +224,109 @@ func Compile(spec RelaySpec, secret SecretSource) (*CompiledRelay, error) {
 		return nil, fmt.Errorf("%w: relay %q: %v", ErrInvalidRelaySpec, name, err)
 	}
 
-	// Delegate outbound DNS validation and dialing to egresscore.CompiledPolicy
-	// so every relay automatically inherits single-resolution DNS, full private/
-	// loopback/metadata/NAT64/ULA CIDR blocks, and verified IP literal dialing.
-	coreIdle := limits.IdleTimeout
-	if coreIdle < time.Second {
-		coreIdle = time.Second
+	rootCAs := spec.RootCAs
+	caFile := strings.TrimSpace(spec.CAFile)
+	if rootCAs == nil && caFile != "" {
+		pool, caErr := egressproxy.LoadCACertPoolFile(caFile)
+		if caErr != nil {
+			return nil, fmt.Errorf("%w: relay %q ca_file: %v", ErrInvalidRelaySpec, name, caErr)
+		}
+		rootCAs = pool
 	}
-	coreMaxDur := limits.RequestTimeout
-	if coreMaxDur < time.Second {
-		coreMaxDur = time.Second
-	}
-	coreMaxResp := limits.MaxResponseBytes
-	if coreMaxResp < 4096 {
-		coreMaxResp = 4096
-	}
-	policy, err := egresscore.Compile(egresscore.PolicySpec{
-		Ref:          "relay-" + name,
-		Transport:    egresscore.TransportRestrictedGateway,
-		Mode:         egresscore.ModeAllowlist,
-		AllowedHosts: []string{originHost},
-		AllowedPorts: []uint16{originPort},
-		Limits: egresscore.Limits{
-			MaxResponseBytes:    coreMaxResp,
-			DialTimeout:         defaultDialTimeout,
-			IdleTimeout:         coreIdle,
-			MaxTunnelDuration:   coreMaxDur,
-			MaxTunnelsPerSlot:   limits.MaxConcurrent,
-			MaxTunnelsGlobal:    limits.MaxConcurrent,
-			MaxTunnelBytesTotal: coreMaxResp + limits.MaxRequestBytes,
-			MaxConnectQPS:       limits.MaxQPS,
-			MaxDNSQPS:           limits.MaxQPS,
-		},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("%w: relay %q egress policy: %v", ErrInvalidRelaySpec, name, err)
+
+	var compiledPolicy *egresscore.CompiledPolicy
+	var upDialer *egressproxy.Dialer
+	var upSpecCopy *egresscore.UpstreamSpec
+	if pinnedIP == "" {
+		coreIdle := limits.IdleTimeout
+		if coreIdle < time.Second {
+			coreIdle = time.Second
+		}
+		coreMaxDur := limits.RequestTimeout
+		if coreMaxDur < time.Second {
+			coreMaxDur = time.Second
+		}
+		coreMaxResp := limits.MaxResponseBytes
+		if coreMaxResp < 4096 {
+			coreMaxResp = 4096
+		}
+		policy, pErr := egresscore.Compile(egresscore.PolicySpec{
+			Ref:          "relay-" + name,
+			Transport:    egresscore.TransportRelayOrigin,
+			Mode:         egresscore.ModeAllowlist,
+			AllowedHosts: []string{originHost},
+			AllowedPorts: []uint16{originPort},
+			Upstream:     spec.UpstreamProxy,
+			Limits: egresscore.Limits{
+				MaxResponseBytes:    coreMaxResp,
+				DialTimeout:         defaultDialTimeout,
+				IdleTimeout:         coreIdle,
+				MaxTunnelDuration:   coreMaxDur,
+				MaxTunnelsPerSlot:   limits.MaxConcurrent,
+				MaxTunnelsGlobal:    limits.MaxConcurrent,
+				MaxTunnelBytesTotal: coreMaxResp + limits.MaxRequestBytes,
+				MaxConnectQPS:       limits.MaxQPS,
+				MaxDNSQPS:           limits.MaxQPS,
+			},
+		})
+		if pErr != nil {
+			return nil, fmt.Errorf("%w: relay %q egress policy: %v", ErrInvalidRelaySpec, name, pErr)
+		}
+		compiledPolicy = &policy
+		if up := policy.Upstream(); up != nil {
+			var upCreds *egressproxy.Credentials
+			if cf := strings.TrimSpace(spec.UpstreamCredentialsFile); cf != "" {
+				loaded, cErr := egressproxy.LoadCredentialsFile(cf)
+				if cErr != nil {
+					return nil, fmt.Errorf("%w: relay %q upstream_credentials_file: %v", ErrInvalidRelaySpec, name, cErr)
+				}
+				upCreds = &loaded
+			}
+			var upCAs *x509.CertPool
+			if caf := strings.TrimSpace(spec.UpstreamCAFile); caf != "" {
+				pool, caErr := egressproxy.LoadCACertPoolFile(caf)
+				if caErr != nil {
+					return nil, fmt.Errorf("%w: relay %q upstream_ca_file: %v", ErrInvalidRelaySpec, name, caErr)
+				}
+				upCAs = pool
+			}
+			d, dErr := egressproxy.NewDialer(egressproxy.Options{
+				Spec:        *up,
+				Credentials: upCreds,
+				RootCAs:     upCAs,
+			})
+			if dErr != nil {
+				return nil, fmt.Errorf("%w: relay %q upstream_proxy: %v", ErrInvalidRelaySpec, name, dErr)
+			}
+			upDialer = d
+			upCopy := *up
+			upSpecCopy = &upCopy
+		}
 	}
 
 	compiled := &CompiledRelay{
-		Name:                name,
-		UpstreamScheme:      "https",
-		UpstreamHost:        originHost,
-		UpstreamPort:        originPort,
-		UpstreamOrigin:      canonicalOrigin,
-		AllowedMethods:      methods,
-		allowedMethodSet:    methodSet,
-		AllowedPathPrefixes: prefixes,
-		AuthType:            authType,
-		AuthHeader:          authHeader,
-		AuthPrefix:          authPrefix,
-		SecretSourceID:      secretID,
-		Limits:              limits,
-		policy:              &policy,
-		secret:              secret,
+		Name:                  name,
+		UpstreamScheme:        "https",
+		UpstreamHost:          originHost,
+		UpstreamPort:          originPort,
+		UpstreamOrigin:        canonicalOrigin,
+		PinnedPrivateIP:       pinnedIP,
+		AllowInternalHostname: spec.AllowInternalHostname,
+		CAFile:                caFile,
+		AllowedMethods:        methods,
+		allowedMethodSet:      methodSet,
+		AllowedPathPrefixes:   prefixes,
+		AuthType:              authType,
+		AuthHeader:            authHeader,
+		AuthPrefix:            authPrefix,
+		SecretSourceID:        secretID,
+		Limits:                limits,
+		policy:                compiledPolicy,
+		upstreamDialer:        upDialer,
+		upstreamSpec:          upSpecCopy,
+		rootCAs:               rootCAs,
+		secret:                secret,
+		sigv4Signer:           spec.SigV4Signer,
 	}
 	compiled.digest = computeRelayDigest(compiled)
 	return compiled, nil
@@ -265,14 +382,19 @@ type Summary struct {
 	Digest              string   `json:"digest"`
 }
 
-// Summary produces a caller-safe descriptor omitting secrets and secret paths.
+// Summary produces a caller-safe descriptor omitting secrets, secret paths,
+// and internal private-service topology.
 func (c *CompiledRelay) Summary() Summary {
 	if c == nil {
 		return Summary{}
 	}
+	origin := c.UpstreamOrigin
+	if c.PinnedPrivateIP != "" {
+		origin = "private-pinned:" + c.Name
+	}
 	return Summary{
 		Name:                c.Name,
-		UpstreamOrigin:      c.UpstreamOrigin,
+		UpstreamOrigin:      origin,
 		AllowedMethods:      slices.Clone(c.AllowedMethods),
 		AllowedPathPrefixes: slices.Clone(c.AllowedPathPrefixes),
 		AuthType:            c.AuthType,
@@ -301,7 +423,7 @@ func isValidRelayName(name string) bool {
 	return true
 }
 
-func parseStrictHTTPSOrigin(raw string) (host string, port uint16, canonical string, err error) {
+func parseStrictHTTPSOriginWithMode(raw string, allowInternal bool) (host string, port uint16, canonical string, err error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || hasControlChars(trimmed) {
 		return "", 0, "", errors.New("must be a non-empty https:// origin")
@@ -334,7 +456,12 @@ func parseStrictHTTPSOrigin(raw string) (host string, port uint16, canonical str
 			return "", 0, "", errors.New("non-ASCII hostname is forbidden (use punycode)")
 		}
 	}
-	normHost, err := egresscore.NormalizeHost(rawHost)
+	var normHost string
+	if allowInternal {
+		normHost, err = normalizeInternalRelayHostname(rawHost)
+	} else {
+		normHost, err = egresscore.NormalizeHost(rawHost)
+	}
 	if err != nil {
 		return "", 0, "", fmt.Errorf("invalid or blocked hostname %q", rawHost)
 	}
@@ -353,6 +480,29 @@ func parseStrictHTTPSOrigin(raw string) (host string, port uint16, canonical str
 		canonical = fmt.Sprintf("https://%s:%d", normHost, port)
 	}
 	return normHost, port, canonical, nil
+}
+
+func normalizeInternalRelayHostname(raw string) (string, error) {
+	h := strings.ToLower(strings.TrimSpace(raw))
+	if h == "" || len(h) > 253 || h == "localhost" || strings.HasSuffix(h, ".localhost") || net.ParseIP(h) != nil {
+		return "", errors.New("invalid internal hostname")
+	}
+	if strings.HasPrefix(h, ".") || strings.HasSuffix(h, ".") || strings.Contains(h, "..") {
+		return "", errors.New("invalid internal hostname")
+	}
+	labels := strings.Split(h, ".")
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return "", errors.New("invalid internal hostname label")
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+				return "", errors.New("invalid character in internal hostname")
+			}
+		}
+	}
+	return h, nil
 }
 
 func compileAllowedMethods(raw []string) ([]string, map[string]struct{}, error) {
@@ -443,8 +593,14 @@ func compileAuthSpec(authType AuthType, authHeader, authPrefix string) (AuthType
 		}
 		return AuthTypeHeader, hdr, authPrefix, nil
 
+	case AuthTypeSigV4:
+		if strings.TrimSpace(authHeader) != "" || authPrefix != "" {
+			return "", "", "", errors.New("auth_type=aws_sigv4 does not accept auth_header or auth_prefix")
+		}
+		return AuthTypeSigV4, "Authorization", "", nil
+
 	default:
-		return "", "", "", fmt.Errorf("unsupported auth_type %q (must be 'bearer' or 'header')", authType)
+		return "", "", "", fmt.Errorf("unsupported auth_type %q (must be 'bearer', 'header', or 'aws_sigv4')", authType)
 	}
 }
 
@@ -559,44 +715,52 @@ func hasControlChars(s string) bool {
 }
 
 type canonicalRelayDigestDoc struct {
-	Schema              string   `json:"schema"`
-	Name                string   `json:"name"`
-	UpstreamOrigin      string   `json:"upstream_origin"`
-	AllowedMethods      []string `json:"allowed_methods"`
-	AllowedPathPrefixes []string `json:"allowed_path_prefixes"`
-	AuthType            AuthType `json:"auth_type"`
-	AuthHeader          string   `json:"auth_header"`
-	AuthPrefix          string   `json:"auth_prefix"`
-	SecretSourceID      string   `json:"secret_source_id"`
-	MaxConcurrent       int      `json:"max_concurrent"`
-	MaxQPS              int      `json:"max_qps"`
-	MaxRequestBytes     int64    `json:"max_request_bytes"`
-	MaxResponseBytes    int64    `json:"max_response_bytes"`
-	MaxQueryBytes       int      `json:"max_query_bytes"`
-	RequestTimeoutMs    int64    `json:"request_timeout_ms"`
-	IdleTimeoutMs       int64    `json:"idle_timeout_ms"`
-	RespHeaderTimeoutMs int64    `json:"resp_header_timeout_ms"`
+	Schema                string                   `json:"schema"`
+	Name                  string                   `json:"name"`
+	UpstreamOrigin        string                   `json:"upstream_origin"`
+	PinnedPrivateIP       string                   `json:"pinned_private_ip,omitempty"`
+	AllowInternalHostname bool                     `json:"allow_internal_hostname,omitempty"`
+	CustomCA              bool                     `json:"custom_ca,omitempty"`
+	UpstreamProxy         *egresscore.UpstreamSpec `json:"upstream_proxy,omitempty"`
+	AllowedMethods        []string                 `json:"allowed_methods"`
+	AllowedPathPrefixes   []string                 `json:"allowed_path_prefixes"`
+	AuthType              AuthType                 `json:"auth_type"`
+	AuthHeader            string                   `json:"auth_header"`
+	AuthPrefix            string                   `json:"auth_prefix"`
+	SecretSourceID        string                   `json:"secret_source_id"`
+	MaxConcurrent         int                      `json:"max_concurrent"`
+	MaxQPS                int                      `json:"max_qps"`
+	MaxRequestBytes       int64                    `json:"max_request_bytes"`
+	MaxResponseBytes      int64                    `json:"max_response_bytes"`
+	MaxQueryBytes         int                      `json:"max_query_bytes"`
+	RequestTimeoutMs      int64                    `json:"request_timeout_ms"`
+	IdleTimeoutMs         int64                    `json:"idle_timeout_ms"`
+	RespHeaderTimeoutMs   int64                    `json:"resp_header_timeout_ms"`
 }
 
 func computeRelayDigest(c *CompiledRelay) string {
 	doc := canonicalRelayDigestDoc{
-		Schema:              RelaySchemaVersion,
-		Name:                c.Name,
-		UpstreamOrigin:      c.UpstreamOrigin,
-		AllowedMethods:      c.AllowedMethods,
-		AllowedPathPrefixes: c.AllowedPathPrefixes,
-		AuthType:            c.AuthType,
-		AuthHeader:          c.AuthHeader,
-		AuthPrefix:          c.AuthPrefix,
-		SecretSourceID:      c.SecretSourceID,
-		MaxConcurrent:       c.Limits.MaxConcurrent,
-		MaxQPS:              c.Limits.MaxQPS,
-		MaxRequestBytes:     c.Limits.MaxRequestBytes,
-		MaxResponseBytes:    c.Limits.MaxResponseBytes,
-		MaxQueryBytes:       c.Limits.MaxQueryBytes,
-		RequestTimeoutMs:    c.Limits.RequestTimeout.Milliseconds(),
-		IdleTimeoutMs:       c.Limits.IdleTimeout.Milliseconds(),
-		RespHeaderTimeoutMs: c.Limits.ResponseHeaderTimeout.Milliseconds(),
+		Schema:                RelaySchemaVersion,
+		Name:                  c.Name,
+		UpstreamOrigin:        c.UpstreamOrigin,
+		PinnedPrivateIP:       c.PinnedPrivateIP,
+		AllowInternalHostname: c.AllowInternalHostname,
+		CustomCA:              c.rootCAs != nil,
+		UpstreamProxy:         c.upstreamSpec,
+		AllowedMethods:        c.AllowedMethods,
+		AllowedPathPrefixes:   c.AllowedPathPrefixes,
+		AuthType:              c.AuthType,
+		AuthHeader:            c.AuthHeader,
+		AuthPrefix:            c.AuthPrefix,
+		SecretSourceID:        c.SecretSourceID,
+		MaxConcurrent:         c.Limits.MaxConcurrent,
+		MaxQPS:                c.Limits.MaxQPS,
+		MaxRequestBytes:       c.Limits.MaxRequestBytes,
+		MaxResponseBytes:      c.Limits.MaxResponseBytes,
+		MaxQueryBytes:         c.Limits.MaxQueryBytes,
+		RequestTimeoutMs:      c.Limits.RequestTimeout.Milliseconds(),
+		IdleTimeoutMs:         c.Limits.IdleTimeout.Milliseconds(),
+		RespHeaderTimeoutMs:   c.Limits.ResponseHeaderTimeout.Milliseconds(),
 	}
 	raw, _ := json.Marshal(doc)
 	sum := sha256.Sum256(raw)

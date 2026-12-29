@@ -17,6 +17,14 @@ func TestSealedBrowserAndDesktopIdentitiesAreDistinct(t *testing.T) {
 	if browser.WorkloadName() != "sandbox-browser-36709253cbdcb9fb6c6243c00fc84c8f" || desktop.WorkloadName() != "sandbox-desktop-36709253cbdcb9fb6c6243c00fc84c8f" {
 		t.Fatalf("names = %q, %q", browser.WorkloadName(), desktop.WorkloadName())
 	}
+	coding, err := CodingIdentity("namespace-1", "controller-1", "sandbox-1", "alloc-1", 2, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if coding.Role() != "coding" || coding.Owner() != "provider-lifecycle" || coding.RuntimeProfile() != "sandbox-coding-shell-v1" ||
+		coding.SessionLabel() != CodingAllocationLabel || coding.Digest() == browser.Digest() || coding.Digest() == desktop.Digest() {
+		t.Fatalf("unexpected coding identity: %#v", coding)
+	}
 }
 
 func TestIdentityRejectsUnboundedOrMissingAuthority(t *testing.T) {

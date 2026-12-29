@@ -30,29 +30,31 @@ const (
 	// PolicySchemaVersion pins the canonical digest format for CompiledPolicy.
 	PolicySchemaVersion = "sandbox.egress-policy/v1"
 
-	maxPolicyHosts     = 256
-	maxPolicyPorts     = 64
-	maxDNSAnswers      = 32
-	maxRefLength       = 128
-	maxHostLength      = 253
-	defaultMaxResponse = 32 << 20  // 32 MiB
-	hardMaxResponse    = 512 << 20 // 512 MiB
-	defaultDialTimeout = 10 * time.Second
-	hardMaxDialTimeout = 60 * time.Second
-	defaultIdleTimeout = 60 * time.Second
-	hardMaxIdleTimeout = 10 * time.Minute
-	defaultMaxDuration = 10 * time.Minute
-	hardMaxDuration    = time.Hour
-	defaultMaxTunnels  = 16
-	hardMaxTunnels     = 256
-	defaultGlobalTuns  = 64
-	hardMaxGlobalTuns  = 4096
-	defaultTunnelBytes = 256 << 20 // 256 MiB
-	hardMaxTunnelBytes = 4 << 30   // 4 GiB
-	defaultDNSQPS      = 30
-	hardMaxDNSQPS      = 1000
-	defaultConnectQPS  = 20
-	hardMaxConnectQPS  = 1000
+	maxPolicyHosts       = 256
+	maxPolicyDeniedHosts = 512
+	maxPolicyPorts       = 64
+	maxDNSAnswers        = 32
+	maxRefLength         = 128
+	maxHostLength        = 253
+	defaultMaxResponse   = 32 << 20  // 32 MiB
+	hardMaxResponse      = 512 << 20 // 512 MiB
+	defaultDialTimeout   = 10 * time.Second
+	hardMaxDialTimeout   = 60 * time.Second
+	defaultIdleTimeout   = 60 * time.Second
+	hardMaxIdleTimeout   = 10 * time.Minute
+	defaultMaxDuration   = 10 * time.Minute
+	hardMaxDuration      = time.Hour
+	defaultMaxTunnels    = 16
+	hardMaxTunnels       = 256
+	defaultGlobalTuns    = 64
+	hardMaxGlobalTuns    = 4096
+	defaultTunnelBytes   = 256 << 20 // 256 MiB
+	hardMaxTunnelBytes   = 4 << 30   // 4 GiB
+	hardMaxSlotBytes     = 64 << 30  // 64 GiB cumulative per-slot cap
+	defaultDNSQPS        = 30
+	hardMaxDNSQPS        = 1000
+	defaultConnectQPS    = 20
+	hardMaxConnectQPS    = 1000
 )
 
 var (
@@ -83,12 +85,16 @@ const (
 	// TransportUDSProxy routes explicit HTTP/HTTPS proxy traffic over a same-kernel
 	// Linux host Unix Domain Socket while keeping containers NetworkMode="none".
 	TransportUDSProxy Transport = "uds_proxy"
+	// TransportRelayOrigin pins a single fixed HTTPS upstream origin (explicit port
+	// 1..65535) for cmd/sandbox-egress-relay without relaxing transparent gateway
+	// port restrictions.
+	TransportRelayOrigin Transport = "relay_origin"
 )
 
 // IsValid reports whether t is a recognized explicit transport mode.
 func (t Transport) IsValid() bool {
 	switch t {
-	case TransportNone, TransportRestrictedGateway, TransportUDSProxy:
+	case TransportNone, TransportRestrictedGateway, TransportUDSProxy, TransportRelayOrigin:
 		return true
 	default:
 		return false
@@ -139,6 +145,7 @@ type Limits struct {
 	MaxTunnelBytesTx        int64
 	MaxTunnelBytesRx        int64
 	MaxTunnelBytesPerSecond int64
+	MaxSlotBytesTotal       int64 // 0 = no additional cumulative slot cap beyond per-tunnel limits
 	MaxDNSQPS               int
 	MaxConnectQPS           int
 	MaxResponseBytes        int64
@@ -187,15 +194,19 @@ type hostMatcher struct {
 	suffixes []string // stored with leading ".", e.g. ".example.com"
 }
 
-func compileHostMatcher(patterns []string, allowEmpty bool) (hostMatcher, error) {
+func compileHostMatcher(patterns []string, allowEmpty bool, enforceSafeWildcard bool) (hostMatcher, error) {
 	if len(patterns) == 0 {
 		if !allowEmpty {
 			return hostMatcher{}, fmt.Errorf("%w: at least one host pattern is required", ErrInvalidPolicy)
 		}
 		return hostMatcher{}, nil
 	}
-	if len(patterns) > maxPolicyHosts {
-		return hostMatcher{}, fmt.Errorf("%w: host pattern count exceeds %d", ErrInvalidPolicy, maxPolicyHosts)
+	maxLimit := maxPolicyHosts
+	if !enforceSafeWildcard {
+		maxLimit = maxPolicyDeniedHosts
+	}
+	if len(patterns) > maxLimit {
+		return hostMatcher{}, fmt.Errorf("%w: host pattern count exceeds %d", ErrInvalidPolicy, maxLimit)
 	}
 	seen := make(map[string]struct{}, len(patterns))
 	raw := make([]string, 0, len(patterns))
@@ -214,6 +225,9 @@ func compileHostMatcher(patterns []string, allowEmpty bool) (hostMatcher, error)
 		}
 		if !isValidPublicFQDN(base) {
 			return hostMatcher{}, fmt.Errorf("%w: invalid or non-public host pattern %q", ErrInvalidPolicy, entry)
+		}
+		if wildcard && enforceSafeWildcard && netpolicy.IsUnsafeWildcardRoot(base) {
+			return hostMatcher{}, fmt.Errorf("%w: wildcard root %q is a public or multi-tenant suffix", ErrInvalidPolicy, entry)
 		}
 		if _, dup := seen[p]; dup {
 			continue
@@ -241,6 +255,34 @@ func (m hostMatcher) matches(normalizedHost string) bool {
 		}
 	}
 	return false
+}
+
+// coversWildcard reports whether m covers every subdomain matched by "*.base"
+// (i.e. m contains "*.base" itself or a broader ancestor wildcard suffix).
+func (m hostMatcher) coversWildcard(base string) bool {
+	dotBase := "." + base
+	for _, suffix := range m.suffixes {
+		if dotBase == suffix || strings.HasSuffix(dotBase, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// covers reports whether every hostname matched by sub is also matched by m.
+func (m hostMatcher) covers(sub hostMatcher) bool {
+	for _, entry := range sub.raw {
+		if strings.HasPrefix(entry, "*.") {
+			if !m.coversWildcard(strings.TrimPrefix(entry, "*.")) {
+				return false
+			}
+		} else {
+			if !m.matches(entry) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // CompiledPolicy is an immutable, normalized, digest-bound egress policy.
@@ -275,6 +317,7 @@ type canonicalLimits struct {
 	MaxTunnelBytesTx        int64 `json:"max_tunnel_bytes_tx"`
 	MaxTunnelBytesRx        int64 `json:"max_tunnel_bytes_rx"`
 	MaxTunnelBytesPerSecond int64 `json:"max_tunnel_bytes_per_second"`
+	MaxSlotBytesTotal       int64 `json:"max_slot_bytes_total,omitempty"`
 	MaxDNSQPS               int   `json:"max_dns_qps"`
 	MaxConnectQPS           int   `json:"max_connect_qps"`
 	MaxResponseBytes        int64 `json:"max_response_bytes"`
@@ -331,7 +374,7 @@ func Compile(spec PolicySpec) (CompiledPolicy, error) {
 	if transport != TransportNone {
 		switch mode {
 		case ModeAllowlist:
-			allowed, err = compileHostMatcher(spec.AllowedHosts, false)
+			allowed, err = compileHostMatcher(spec.AllowedHosts, false, true)
 			if err != nil {
 				return CompiledPolicy{}, err
 			}
@@ -341,7 +384,7 @@ func Compile(spec PolicySpec) (CompiledPolicy, error) {
 			}
 		}
 	}
-	denied, err := compileHostMatcher(spec.DeniedHosts, true)
+	denied, err := compileHostMatcher(spec.DeniedHosts, true, false)
 	if err != nil {
 		return CompiledPolicy{}, err
 	}
@@ -387,6 +430,7 @@ func Compile(spec PolicySpec) (CompiledPolicy, error) {
 			MaxTunnelBytesTx:        limits.MaxTunnelBytesTx,
 			MaxTunnelBytesRx:        limits.MaxTunnelBytesRx,
 			MaxTunnelBytesPerSecond: limits.MaxTunnelBytesPerSecond,
+			MaxSlotBytesTotal:       limits.MaxSlotBytesTotal,
 			MaxDNSQPS:               limits.MaxDNSQPS,
 			MaxConnectQPS:           limits.MaxConnectQPS,
 			MaxResponseBytes:        limits.MaxResponseBytes,
@@ -547,6 +591,9 @@ func normalizeLimits(in Limits) (Limits, error) {
 	}
 	if out.MaxTunnelBytesPerSecond < 0 {
 		return Limits{}, fmt.Errorf("%w: max_tunnel_bytes_per_second must be >= 0", ErrInvalidPolicy)
+	}
+	if out.MaxSlotBytesTotal < 0 || out.MaxSlotBytesTotal > hardMaxSlotBytes {
+		return Limits{}, fmt.Errorf("%w: max_slot_bytes_total must be 0..%d", ErrInvalidPolicy, hardMaxSlotBytes)
 	}
 	if out.MaxDNSQPS == 0 {
 		out.MaxDNSQPS = defaultDNSQPS

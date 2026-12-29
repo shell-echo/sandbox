@@ -30,10 +30,12 @@
 
 ## 透明出站网关、镜像摘要锁定与监听边界
 
-- **透明出站网关（`internal/egressgateway/`，ADR 0056）**：
-  - **DNS（`:53`，`dns.go`）**：在 UDP/TCP 路径上执行域名策略与每租约 DNS QPS 限流（`dnsLimiter`）。
-  - **HTTP（`:80`，`server.go`）**：校验明文 `Host` 头与明文 `3xx` 重定向目标，对入站 HTTP 连接施加并发上限（默认 `64`），并执行连接 QPS（`connLimit`）与单槽位字节/时长/并发隧道配额。
-  - **TLS（`:443`，`server.go`）**：解析 `ClientHello` SNI 校验策略，单次 DNS 解析后由 `ValidateResolvedIPs` 通过 `To4()` 规范化 IPv4 表示并拒绝全部私网/回环/链路本地/云元数据（`169.254.169.254`）/组播/非公网地址（独立辅助函数 `ValidateResolvedAddr` 亦直接拒绝 IPv4 映射 IPv6），随后直连已校验公网 IP；对握手前 pending TLS 连接施加有界上限（默认 `32`）且在停机时立即关闭未完成握手连接，随后端到端透传 TLS 密文（不做 TLS MITM 解密）。
+- **统一透明出站网关与密钥注入中继（`internal/egressgateway/`、`internal/egressproxy/`、`internal/egressrelay/`，ADR 0056）**：
+  - **跨运行面统一内核**：Local Composable（`[composable.egress_gateway]`）、生产 Provider Browser/Desktop（支持单控制器多策略）与按需开启的非 v3 生产 Coding（`[provider_process.coding.restricted_network]`；Phase 6 v3 Coding 始终保持严格断网 `NetworkMode = "none"`）共用同一套 `internal/egresscore` 策略编译器与 `internal/egressgateway` 运行时（在 Kubernetes 下支持解耦的 `listen_address`/`advertised_address` 与非特权高端口 `5353/8080/8443`）。
+  - **DNS（`:53` 或自定义 `dns_port`，`dns.go`）**：在 UDP/TCP 路径上执行编译后域名策略（精确域名、PSL 校验的 `*.example.com` 通配及 `allowlist`/`public_web` 双模式 `denied_hosts`）与每租约 DNS QPS 限流（`dnsLimiter`）。
+  - **HTTP（`:80` 或自定义 `http_port`，`server.go`）**：校验明文 `Host` 头与明文 `3xx` 重定向目标，拒绝 HTTP `Upgrade` 与重复 `Location` 走私，清理 RFC 7230 `Connection` 指定的逐跳头，对入站 HTTP 连接施加并发上限（默认 `64`），并执行连接 QPS（`connLimit`）与每隧道/每槽位累计字节（`SlotByteBudget`）、时长及并发隧道配额。
+  - **TLS（`:443` 或自定义 `https_port`，`server.go`）**：在拨号上游之前解析 `ClientHello` SNI 校验策略，单次 DNS 解析并拒绝 RFC1918/回环/链路本地/云元数据（`169.254.169.254`）/IPv6 ULA/站点本地（`fec0::/10`）/IPv4 兼容与映射 IPv6（`::/96`、`::ffff:0:0:0/96`）/NAT64（`64:ff9b::/96`）/组播/非公网地址后直连已校验公网 IP（或经 `internal/egressproxy` 走企业 `upstream_proxy`，通过 `O_NOFOLLOW` 安全加载只读凭据/CA 文件、严禁直连降级且禁止 SOCKS5 `0x00` 降级）；对握手前 pending TLS 连接施加有界上限（默认 `32`）且在停机时立即关闭未完成握手连接，随后端到端透传 TLS 密文（不做 TLS MITM 解密）。
+  - **密钥注入出站中继（`internal/egressrelay/`）**：支持显式端口（`1..65535`）、运维钉死私网服务（`PinnedPrivateIP`/`AllowInternalHostname` + 自定义 CA）、企业 `UpstreamProxy` 以及互斥的三种凭据来源（`secret_file`、`oauth2_m2m`、`sigv4`），确保全部上游密钥不进入沙箱容器。
   - **显式 L7 边界**：由于 `:443` 采用 SNI 级透传而非 TLS MITM，网关无法读取或校验密文内部的 HTTP `Host` / HTTP/2 `:authority`、路径或加密重定向是否与 SNI 一致。如需防御共享 IP CDN 上的 Domain Fronting 并强制精确 L7 域名授权，应配合独立的 L7 终结代理。
 - **镜像摘要锁定（Digest Pinning）边界**：
   - 生产态 `sandbox serve` 的 Docker 运行时（`cmd/serve.go`）强制要求 `runtime.docker.image` 使用 `@sha256:` 摘要钉死，生产 Provider/Product/Browser 角色同样强制摘要校验。

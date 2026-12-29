@@ -9,8 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,23 +25,78 @@ import (
 
 	"github.com/shell-echo/sandbox/provider/lifecycle"
 	"github.com/shell-echo/sandbox/provider/lifecycle/coordinator"
+	"github.com/shell-echo/sandbox/provider/network/restricted"
 )
 
 const (
 	CodingShellRuntimeProfile = "sandbox-coding-shell-v1"
 
-	managedLabel        = "io.github.shell-echo.sandbox.managed"
-	ownerLabel          = "io.github.shell-echo.sandbox.owner"
-	sandboxLabel        = "io.github.shell-echo.sandbox.provider-sandbox-id"
-	namespaceLabel      = "io.github.shell-echo.sandbox.namespace"
-	controllerLabel     = "io.github.shell-echo.sandbox.controller-id"
-	runtimeProfileLabel = "io.github.shell-echo.sandbox.runtime-profile"
-	generationLabel     = "io.github.shell-echo.sandbox.generation"
-	specDigestLabel     = "io.github.shell-echo.sandbox.provider-spec-digest"
-	providerOwner       = "provider-lifecycle"
-	containerPrefix     = "sandbox-provider-"
-	connectTimeout      = 10 * time.Second
+	managedLabel            = "io.github.shell-echo.sandbox.managed"
+	ownerLabel              = "io.github.shell-echo.sandbox.owner"
+	sandboxLabel            = "io.github.shell-echo.sandbox.provider-sandbox-id"
+	namespaceLabel          = "io.github.shell-echo.sandbox.namespace"
+	controllerLabel         = "io.github.shell-echo.sandbox.controller-id"
+	runtimeProfileLabel     = "io.github.shell-echo.sandbox.runtime-profile"
+	generationLabel         = "io.github.shell-echo.sandbox.generation"
+	specDigestLabel         = "io.github.shell-echo.sandbox.provider-spec-digest"
+	providerOwner           = "provider-lifecycle"
+	containerPrefix         = "sandbox-provider-"
+	connectTimeout          = 10 * time.Second
+	networkAttachmentFile   = "network-attachment.json"
+	maxNetworkAttachmentLen = 16 << 10
 )
+
+// CodingNetworkRequest describes one opt-in restricted-egress gateway lease for
+// a non-v3 Docker Coding sandbox.
+type CodingNetworkRequest struct {
+	SandboxID       string
+	AllocationID    string
+	Namespace       string
+	ControllerID    string
+	PolicyReference string
+	Generation      int64
+	Fence           int64
+}
+
+// CodingNetworkAttachment records the Provider-local per-sandbox internal
+// network and gateway binding persisted durably under the sandbox mount root.
+type CodingNetworkAttachment struct {
+	AllocationID           string `json:"allocation_id"`
+	DockerName             string `json:"docker_name"`
+	GatewayContainer       string `json:"gateway_container"`
+	GatewayAddress         string `json:"gateway_address"`
+	LeaseID                string `json:"lease_id"`
+	PolicyReference        string `json:"policy_reference"`
+	PolicyDigest           string `json:"policy_digest"`
+	WorkloadIdentityDigest string `json:"workload_identity_digest"`
+	Generation             int64  `json:"generation"`
+	Fence                  int64  `json:"fence"`
+	EgressGateway          bool   `json:"egress_gateway"`
+	Public                 bool   `json:"public"`
+}
+
+func (a CodingNetworkAttachment) validate(expectedPolicy string) error {
+	addr, err := netip.ParseAddr(a.GatewayAddress)
+	if a.DockerName == "" || a.DockerName == "none" || a.DockerName == "host" || a.DockerName == "bridge" || a.DockerName == "default" ||
+		a.GatewayContainer == "" || a.LeaseID == "" || a.AllocationID == "" ||
+		!a.EgressGateway || a.Public || a.Generation < 1 || a.Fence < 1 ||
+		err != nil || !addr.Is4() || !addr.IsPrivate() ||
+		lifecycle.ValidateDigest(a.PolicyDigest) != nil || lifecycle.ValidateDigest(a.WorkloadIdentityDigest) != nil ||
+		(expectedPolicy != "" && a.PolicyReference != expectedPolicy) ||
+		lifecycle.ValidateIdentifier(a.PolicyReference) != nil {
+		return ErrInvalidRuntime
+	}
+	return nil
+}
+
+// RestrictedNetwork abstracts the optional Provider-local Coding restricted
+// egress provisioner (wired strictly on non-v3 opt-in Coding deployments).
+type RestrictedNetwork interface {
+	Ready(ctx context.Context, policyReference string) error
+	Acquire(ctx context.Context, req CodingNetworkRequest) (CodingNetworkAttachment, error)
+	Inspect(ctx context.Context, att CodingNetworkAttachment) error
+	Release(ctx context.Context, att CodingNetworkAttachment) error
+}
 
 var (
 	ErrInvalidDriver     = errors.New("invalid Provider Docker lifecycle driver")
@@ -74,6 +132,8 @@ type Options struct {
 	DataRoot                string
 	Namespace               string
 	ControllerID            string
+	RestrictedNetwork       RestrictedNetwork
+	AllowedNetworkPolicies  []string
 }
 
 func (o Options) validate() (int, int, error) {
@@ -103,6 +163,18 @@ func (o Options) validate() (int, int, error) {
 	if !validOwnershipValue(o.Namespace) || !validOwnershipValue(o.ControllerID) {
 		return 0, 0, fmt.Errorf("%w: invalid namespace or controller ID", ErrInvalidOptions)
 	}
+	if o.RestrictedNetwork != nil {
+		if len(o.AllowedNetworkPolicies) == 0 || len(o.AllowedNetworkPolicies) > 64 {
+			return 0, 0, fmt.Errorf("%w: restricted network requires 1..64 allowed policies", ErrInvalidOptions)
+		}
+		for _, ref := range o.AllowedNetworkPolicies {
+			if lifecycle.ValidateIdentifier(ref) != nil {
+				return 0, 0, fmt.Errorf("%w: invalid allowed network policy reference", ErrInvalidOptions)
+			}
+		}
+	} else if len(o.AllowedNetworkPolicies) > 0 {
+		return 0, 0, fmt.Errorf("%w: allowed network policies require a restricted network provisioner", ErrInvalidOptions)
+	}
 	uid, gid, err := parseNumericUser(o.User)
 	if err != nil {
 		return 0, 0, err
@@ -113,13 +185,14 @@ func (o Options) validate() (int, int, error) {
 // Driver creates only Provider-owned resources and returns backend-neutral
 // lifecycle observations. It provides single-controller development evidence.
 type Driver struct {
-	engine       engine
-	options      Options
-	dataRoot     string
-	uid          int
-	gid          int
-	execMu       sync.Mutex
-	execCaptures map[string]chan struct{}
+	engine            engine
+	options           Options
+	restrictedNetwork RestrictedNetwork
+	dataRoot          string
+	uid               int
+	gid               int
+	execMu            sync.Mutex
+	execCaptures      map[string]chan struct{}
 }
 
 func New(ctx context.Context, options Options) (*Driver, error) {
@@ -156,6 +229,16 @@ func newDriverWithStartupVerify(ctx context.Context, backend engine, options Opt
 		if err != nil {
 			return nil, fmt.Errorf("verify Provider runtime image architecture: %w", err)
 		}
+	}
+	if driver.restrictedNetwork != nil {
+		netCtx, netCancel := context.WithTimeout(ctx, connectTimeout)
+		for _, ref := range driver.options.AllowedNetworkPolicies {
+			if err := driver.restrictedNetwork.Ready(netCtx, ref); err != nil {
+				netCancel()
+				return nil, fmt.Errorf("verify Provider Coding restricted network %q: %w", ref, ErrInvalidDriver)
+			}
+		}
+		netCancel()
 	}
 	return driver, nil
 }
@@ -194,7 +277,8 @@ func newDriver(backend engine, options Options) (*Driver, error) {
 		return nil, err
 	}
 	options.Command = append([]string(nil), options.Command...)
-	return &Driver{engine: backend, options: options, dataRoot: root, uid: uid, gid: gid, execCaptures: make(map[string]chan struct{})}, nil
+	options.AllowedNetworkPolicies = append([]string(nil), options.AllowedNetworkPolicies...)
+	return &Driver{engine: backend, options: options, restrictedNetwork: options.RestrictedNetwork, dataRoot: root, uid: uid, gid: gid, execCaptures: make(map[string]chan struct{})}, nil
 }
 
 func (d *Driver) Create(ctx context.Context, sandbox lifecycle.Sandbox) error {
@@ -210,6 +294,9 @@ func (d *Driver) Create(ctx context.Context, sandbox lifecycle.Sandbox) error {
 	if sandbox.RuntimeProfile != CodingShellRuntimeProfile {
 		return fmt.Errorf("%w: unsupported runtime profile", ErrInvalidDriver)
 	}
+	if sandbox.Network.Mode == lifecycle.NetworkRestricted {
+		return d.createRestricted(ctx, sandbox)
+	}
 	inspectCtx, inspectCancel := d.operationContext(ctx)
 	info, found, err := d.inspectOwned(inspectCtx, sandbox)
 	if err != nil {
@@ -217,6 +304,10 @@ func (d *Driver) Create(ctx context.Context, sandbox lifecycle.Sandbox) error {
 		return err
 	}
 	if found {
+		if info.networkMode != "" && info.networkMode != "none" {
+			inspectCancel()
+			return ErrOwnershipConflict
+		}
 		if err := d.verifyImageArchitecture(inspectCtx); err != nil {
 			inspectCancel()
 			return fmt.Errorf("verify Provider runtime image: %w", err)
@@ -251,7 +342,7 @@ func (d *Driver) Create(ctx context.Context, sandbox lifecycle.Sandbox) error {
 		return err
 	}
 	if !found {
-		request, requestErr := d.createRequest(sandbox, paths)
+		request, requestErr := d.createRequest(sandbox, paths, nil)
 		if requestErr != nil {
 			return requestErr
 		}
@@ -277,7 +368,162 @@ func (d *Driver) Create(ctx context.Context, sandbox lifecycle.Sandbox) error {
 	return d.startAndConfirm(operationCtx, sandbox, info)
 }
 
+func (d *Driver) createRestricted(ctx context.Context, sandbox lifecycle.Sandbox) error {
+	if d.restrictedNetwork == nil || !slices.Contains(d.options.AllowedNetworkPolicies, sandbox.Network.PolicyReference) {
+		return fmt.Errorf("%w: restricted coding network policy %q is not enabled", ErrInvalidDriver, sandbox.Network.PolicyReference)
+	}
+	pullCtx, pullCancel := context.WithTimeout(ctx, time.Duration(d.options.PullTimeoutSeconds)*time.Second)
+	err := d.engine.ensureImage(pullCtx, d.options.Image, d.options.PullPolicy)
+	if err == nil {
+		err = d.verifyImageArchitecture(pullCtx)
+	}
+	pullCancel()
+	if err != nil {
+		return fmt.Errorf("prepare Provider runtime image: %w", err)
+	}
+	paths, err := d.prepareMounts(sandbox.ID)
+	if err != nil {
+		return err
+	}
+
+	operationCtx, cancel := d.operationContext(ctx)
+	defer cancel()
+	if err := contextError(operationCtx); err != nil {
+		return err
+	}
+
+	allocID := fmt.Sprintf("gen-%d", sandbox.Generation)
+	att, err := d.restrictedNetwork.Acquire(operationCtx, CodingNetworkRequest{
+		SandboxID:       sandbox.ID,
+		AllocationID:    allocID,
+		Namespace:       d.options.Namespace,
+		ControllerID:    d.options.ControllerID,
+		PolicyReference: sandbox.Network.PolicyReference,
+		Generation:      int64(sandbox.Generation),
+		Fence:           1,
+	})
+	if err != nil {
+		return unknownRuntime(operationCtx)
+	}
+	att.AllocationID = allocID
+	att.Generation = int64(sandbox.Generation)
+	att.Fence = 1
+	if err := d.verifyAttachmentOwnership(sandbox.ID, att); err != nil {
+		return ErrOwnershipConflict
+	}
+	compContext := func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	}
+	releaseAndCleanAttachment := func() error {
+		cCtx, cCancel := compContext()
+		defer cCancel()
+		if relErr := d.restrictedNetwork.Release(cCtx, att); relErr != nil {
+			return relErr
+		}
+		_ = removeNetworkAttachment(paths)
+		return nil
+	}
+	if err := att.validate(sandbox.Network.PolicyReference); err != nil {
+		cCtx, cCancel := compContext()
+		_ = d.restrictedNetwork.Release(cCtx, att)
+		cCancel()
+		return ErrInvalidRuntime
+	}
+	if err := saveNetworkAttachment(paths, att); err != nil {
+		cCtx, cCancel := compContext()
+		_ = d.restrictedNetwork.Release(cCtx, att)
+		cCancel()
+		return err
+	}
+
+	// Restricted coding containers MUST match a network-bound specDigest and
+	// NEVER accept a legacy network-unaware digest.
+	expectedDigest, err := d.restrictedSpecDigest(sandbox, att.PolicyDigest)
+	if err != nil {
+		return err
+	}
+	info, found, err := d.inspectOwnedWithDigests(operationCtx, sandbox.ID, expectedDigest)
+	if err != nil {
+		return err
+	}
+	if found {
+		if info.networkMode != att.DockerName {
+			return ErrOwnershipConflict
+		}
+		if err := d.startAndConfirmWithDigests(operationCtx, sandbox.ID, info, expectedDigest); err != nil {
+			return err
+		}
+		if err := d.restrictedNetwork.Inspect(operationCtx, att); err != nil {
+			return unknownRuntime(operationCtx)
+		}
+		return nil
+	}
+
+	request, requestErr := d.createRequest(sandbox, paths, &att)
+	if requestErr != nil {
+		if relErr := releaseAndCleanAttachment(); relErr != nil {
+			return unknownRuntime(ctx)
+		}
+		return requestErr
+	}
+	if _, createErr := d.engine.create(operationCtx, request); createErr != nil {
+		if cerrdefs.IsInvalidArgument(createErr) || cerrdefs.IsPermissionDenied(createErr) || cerrdefs.IsNotFound(createErr) {
+			if relErr := releaseAndCleanAttachment(); relErr != nil {
+				return unknownRuntime(ctx)
+			}
+			return ErrInvalidRuntime
+		}
+		if !cerrdefs.IsConflict(createErr) {
+			return unknownRuntime(operationCtx)
+		}
+	}
+	info, found, err = d.inspectOwnedWithDigests(operationCtx, sandbox.ID, expectedDigest)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return unknownRuntime(operationCtx)
+	}
+	if info.networkMode != att.DockerName {
+		return ErrOwnershipConflict
+	}
+	compensateContainerAndNetwork := func(primaryErr error) error {
+		cCtx, cCancel := compContext()
+		defer cCancel()
+		rmErr := d.engine.remove(cCtx, info.id)
+		if rmErr != nil && !cerrdefs.IsNotFound(rmErr) {
+			// Preserve network-attachment.json so subsequent Remove() can finish teardown.
+			return unknownRuntime(ctx)
+		}
+		if relErr := d.restrictedNetwork.Release(cCtx, att); relErr != nil {
+			// Preserve network-attachment.json so subsequent Remove() can release the gateway/network.
+			return unknownRuntime(ctx)
+		}
+		_ = removeNetworkAttachment(paths)
+		return primaryErr
+	}
+	if err := d.startAndConfirmWithDigests(operationCtx, sandbox.ID, info, expectedDigest); err != nil {
+		return compensateContainerAndNetwork(err)
+	}
+	if err := d.restrictedNetwork.Inspect(operationCtx, att); err != nil {
+		return compensateContainerAndNetwork(unknownRuntime(operationCtx))
+	}
+	return nil
+}
+
 func (d *Driver) startAndConfirm(ctx context.Context, sandbox lifecycle.Sandbox, info containerInfo) error {
+	digest, err := d.specDigest(sandbox)
+	if err != nil {
+		return err
+	}
+	legacyDigest, err := d.legacySpecDigest(sandbox)
+	if err != nil {
+		return err
+	}
+	return d.startAndConfirmWithDigests(ctx, sandbox.ID, info, digest, legacyDigest)
+}
+
+func (d *Driver) startAndConfirmWithDigests(ctx context.Context, sandboxID string, info containerInfo, allowedDigests ...string) error {
 	if err := contextError(ctx); err != nil {
 		return err
 	}
@@ -290,7 +536,7 @@ func (d *Driver) startAndConfirm(ctx context.Context, sandbox lifecycle.Sandbox,
 	if err := d.engine.start(ctx, info.id); err != nil {
 		return unknownRuntime(ctx)
 	}
-	confirmed, found, err := d.inspectOwned(ctx, sandbox)
+	confirmed, found, err := d.inspectOwnedWithDigests(ctx, sandboxID, allowedDigests...)
 	if err != nil {
 		return err
 	}
@@ -316,11 +562,42 @@ func (d *Driver) Inspect(ctx context.Context, sandboxID string) (coordinator.Run
 	if err != nil {
 		return coordinator.RuntimeObservation{}, err
 	}
+	att, hasAtt, attErr := d.loadSandboxNetworkAttachment(sandboxID)
+	if attErr != nil {
+		return coordinator.RuntimeObservation{}, ErrInvalidRuntime
+	}
+	if hasAtt {
+		if err := d.verifyAttachmentOwnership(sandboxID, att); err != nil {
+			return coordinator.RuntimeObservation{}, err
+		}
+	}
 	if !found {
+		if hasAtt {
+			// Residual restricted-egress attachment remains on disk (for example,
+			// container removal succeeded while network Release failed). Report
+			// non-absent so termination invokes Remove() to release the gateway,
+			// internal network, and staged credentials before marking terminated.
+			return coordinator.RuntimeObservation{State: coordinator.RuntimeProvisioning}, nil
+		}
 		return coordinator.RuntimeObservation{State: coordinator.RuntimeAbsent}, nil
+	}
+	if hasAtt {
+		if info.networkMode != att.DockerName {
+			return coordinator.RuntimeObservation{}, ErrOwnershipConflict
+		}
+	} else if info.networkMode != "" && info.networkMode != "none" {
+		return coordinator.RuntimeObservation{}, ErrOwnershipConflict
 	}
 	switch {
 	case info.running && info.status == "running" && !info.paused && !info.restarting && !info.dead:
+		if hasAtt {
+			if d.restrictedNetwork == nil {
+				return coordinator.RuntimeObservation{}, ErrInvalidRuntime
+			}
+			if err := d.restrictedNetwork.Inspect(operationCtx, att); err != nil {
+				return coordinator.RuntimeObservation{}, ErrInvalidRuntime
+			}
+		}
 		return coordinator.RuntimeObservation{State: coordinator.RuntimeReady}, nil
 	case info.running && info.paused && !info.restarting && !info.dead:
 		return coordinator.RuntimeObservation{State: coordinator.RuntimeSuspended}, nil
@@ -331,6 +608,52 @@ func (d *Driver) Inspect(ctx context.Context, sandboxID string) (coordinator.Run
 	default:
 		return coordinator.RuntimeObservation{}, ErrInvalidRuntime
 	}
+}
+
+// InspectForTermination implements coordinator.TerminationPresenceInspector.
+// It enforces full ownership and attachment integrity checks while reporting
+// owned sandboxes with unhealthy/paused auxiliary gateways (or exited
+// containers / residual network attachments) as non-absent so termination can
+// invoke Remove() instead of getting wedged in OperationOutcomeUnknown.
+func (d *Driver) InspectForTermination(ctx context.Context, sandboxID string) (coordinator.RuntimeObservation, error) {
+	if err := contextError(ctx); err != nil {
+		return coordinator.RuntimeObservation{}, err
+	}
+	if d == nil || d.engine == nil {
+		return coordinator.RuntimeObservation{}, ErrInvalidDriver
+	}
+	if err := lifecycle.ValidateIdentifier(sandboxID); err != nil {
+		return coordinator.RuntimeObservation{}, err
+	}
+	operationCtx, cancel := d.operationContext(ctx)
+	defer cancel()
+	info, found, err := d.inspectOwnedID(operationCtx, sandboxID)
+	if err != nil {
+		return coordinator.RuntimeObservation{}, err
+	}
+	att, hasAtt, attErr := d.loadSandboxNetworkAttachment(sandboxID)
+	if attErr != nil {
+		return coordinator.RuntimeObservation{}, ErrInvalidRuntime
+	}
+	if hasAtt {
+		if err := d.verifyAttachmentOwnership(sandboxID, att); err != nil {
+			return coordinator.RuntimeObservation{}, err
+		}
+	}
+	if !found {
+		if hasAtt {
+			return coordinator.RuntimeObservation{State: coordinator.RuntimeProvisioning}, nil
+		}
+		return coordinator.RuntimeObservation{State: coordinator.RuntimeAbsent}, nil
+	}
+	if hasAtt {
+		if info.networkMode != att.DockerName {
+			return coordinator.RuntimeObservation{}, ErrOwnershipConflict
+		}
+	} else if info.networkMode != "" && info.networkMode != "none" {
+		return coordinator.RuntimeObservation{}, ErrOwnershipConflict
+	}
+	return coordinator.RuntimeObservation{State: coordinator.RuntimeProvisioning}, nil
 }
 
 func (d *Driver) Suspend(ctx context.Context, sandboxID string) error {
@@ -364,6 +687,30 @@ func (d *Driver) controlState(ctx context.Context, sandboxID string, suspend boo
 	if !found {
 		return ErrInvalidRuntime
 	}
+	var (
+		att    CodingNetworkAttachment
+		hasAtt bool
+	)
+	if !suspend {
+		var attErr error
+		att, hasAtt, attErr = d.loadSandboxNetworkAttachment(sandboxID)
+		if attErr != nil {
+			return ErrInvalidRuntime
+		}
+		if hasAtt {
+			if err := d.verifyAttachmentOwnership(sandboxID, att); err != nil {
+				return err
+			}
+			if info.networkMode != att.DockerName {
+				return ErrOwnershipConflict
+			}
+			if d.restrictedNetwork == nil || d.restrictedNetwork.Inspect(operationCtx, att) != nil {
+				return ErrInvalidRuntime
+			}
+		} else if info.networkMode != "" && info.networkMode != "none" {
+			return ErrOwnershipConflict
+		}
+	}
 	if suspend && info.running && info.paused {
 		return nil
 	}
@@ -381,15 +728,36 @@ func (d *Driver) controlState(ctx context.Context, sandboxID string, suspend boo
 	if err != nil {
 		return unknownRuntime(operationCtx)
 	}
+	rollbackResumePause := func(primaryErr error) error {
+		compCtx, compCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer compCancel()
+		if pauseErr := controller.pause(compCtx, info.id); pauseErr != nil {
+			return unknownRuntime(ctx)
+		}
+		rolled, rFound, rErr := d.inspectOwnedID(compCtx, sandboxID)
+		if rErr != nil || !rFound || !rolled.running || !rolled.paused {
+			return unknownRuntime(ctx)
+		}
+		return primaryErr
+	}
 	confirmed, found, err := d.inspectOwnedID(operationCtx, sandboxID)
 	if err != nil || !found || !confirmed.running || confirmed.dead || confirmed.restarting || confirmed.paused != suspend {
+		if !suspend && hasAtt {
+			return rollbackResumePause(unknownRuntime(operationCtx))
+		}
 		return unknownRuntime(operationCtx)
+	}
+	if !suspend && hasAtt {
+		if d.restrictedNetwork == nil || d.restrictedNetwork.Inspect(operationCtx, att) != nil {
+			return rollbackResumePause(ErrInvalidRuntime)
+		}
 	}
 	return nil
 }
 
 // Remove is idempotent and deletes only a resource with the exact Provider
-// ownership labels, followed by its deterministic mount root.
+// ownership labels, releases any persisted restricted-egress gateway/network,
+// and removes its deterministic mount root.
 func (d *Driver) Remove(ctx context.Context, sandboxID string) error {
 	if err := contextError(ctx); err != nil {
 		return err
@@ -402,6 +770,15 @@ func (d *Driver) Remove(ctx context.Context, sandboxID string) error {
 	}
 	operationCtx, cancel := d.operationContext(ctx)
 	defer cancel()
+	att, hasAtt, attErr := d.loadSandboxNetworkAttachment(sandboxID)
+	if attErr != nil {
+		return ErrInvalidRuntime
+	}
+	if hasAtt {
+		if err := d.verifyAttachmentOwnership(sandboxID, att); err != nil {
+			return err
+		}
+	}
 	info, found, err := d.inspectOwnedID(operationCtx, sandboxID)
 	if err != nil {
 		return err
@@ -411,7 +788,23 @@ func (d *Driver) Remove(ctx context.Context, sandboxID string) error {
 			return unknownRuntime(operationCtx)
 		}
 	}
+	if hasAtt {
+		if d.restrictedNetwork == nil {
+			return ErrInvalidDriver
+		}
+		if err := d.restrictedNetwork.Release(operationCtx, att); err != nil {
+			return unknownRuntime(operationCtx)
+		}
+	}
 	return d.removeMounts(sandboxID)
+}
+
+func (d *Driver) verifyAttachmentOwnership(sandboxID string, att CodingNetworkAttachment) error {
+	identity, err := restricted.CodingIdentity(d.options.Namespace, d.options.ControllerID, sandboxID, att.AllocationID, att.Generation, att.Fence)
+	if err != nil || identity.Digest() != att.WorkloadIdentityDigest {
+		return ErrOwnershipConflict
+	}
+	return nil
 }
 
 func (d *Driver) Close() error {
@@ -503,16 +896,43 @@ func (d *Driver) mountPaths(sandboxID string) (mountPaths, error) {
 	}, nil
 }
 
-func (d *Driver) createRequest(sandbox lifecycle.Sandbox, paths mountPaths) (createRequest, error) {
-	digest, err := d.specDigest(sandbox)
+func (d *Driver) createRequest(sandbox lifecycle.Sandbox, paths mountPaths, att *CodingNetworkAttachment) (createRequest, error) {
+	var (
+		digest string
+		err    error
+	)
+	if att != nil {
+		digest, err = d.restrictedSpecDigest(sandbox, att.PolicyDigest)
+	} else {
+		digest, err = d.specDigest(sandbox)
+	}
 	if err != nil {
 		return createRequest{}, err
+	}
+	labels := map[string]string{
+		managedLabel: "true", ownerLabel: providerOwner, sandboxLabel: sandbox.ID,
+		namespaceLabel: d.options.Namespace, controllerLabel: d.options.ControllerID,
+		runtimeProfileLabel: sandbox.RuntimeProfile, generationLabel: strconv.FormatUint(sandbox.Generation, 10),
+		specDigestLabel: digest,
+	}
+	netMode := "none"
+	var dns []string
+	if att != nil {
+		netMode = att.DockerName
+		dns = []string{att.GatewayAddress}
+		labels[restricted.CodingAllocationLabel] = att.AllocationID
+		labels[restricted.WorkloadRoleLabel] = "coding"
+		labels[restricted.WorkloadIdentityLabel] = att.WorkloadIdentityDigest
+		labels[restricted.WorkloadGenerationLabel] = strconv.FormatInt(att.Generation, 10)
+		labels[restricted.WorkloadFenceLabel] = strconv.FormatInt(att.Fence, 10)
+		labels[restricted.WorkloadLeaseLabel] = att.LeaseID
 	}
 	init := true
 	return createRequest{
 		name: containerName(sandbox.ID), image: d.options.Image,
 		command: append([]string(nil), d.options.Command...), user: d.options.User,
 		workingDirectory: "/workspace", readonly: true, init: &init,
+		networkMode: netMode, dns: dns,
 		memoryBytes: d.options.MemoryBytes, nanoCPUs: d.options.NanoCPUs,
 		pidsLimit: d.options.PidsLimit, stopTimeout: d.options.StopTimeoutSeconds,
 		tmpfs: map[string]string{
@@ -523,13 +943,115 @@ func (d *Driver) createRequest(sandbox lifecycle.Sandbox, paths mountPaths) (cre
 			{source: paths.workspace, target: "/workspace"},
 			{source: paths.outputs, target: "/outputs"},
 		},
-		labels: map[string]string{
-			managedLabel: "true", ownerLabel: providerOwner, sandboxLabel: sandbox.ID,
-			namespaceLabel: d.options.Namespace, controllerLabel: d.options.ControllerID,
-			runtimeProfileLabel: sandbox.RuntimeProfile, generationLabel: strconv.FormatUint(sandbox.Generation, 10),
-			specDigestLabel: digest,
-		},
+		labels: labels,
 	}, nil
+}
+
+func (d *Driver) restrictedSpecDigest(sandbox lifecycle.Sandbox, policyDigest string) (string, error) {
+	value := struct {
+		SchemaVersion         string
+		SandboxID             string
+		TenantID              string
+		WorkOrderID           string
+		WorkspaceID           string
+		ProviderRevisionID    string
+		RuntimeProfile        string
+		SandboxSlotKey        string
+		NetworkMode           string
+		NetworkPolicyRef      string
+		NetworkPolicyDigest   string
+		EgressGatewayRequired bool
+		Image                 string
+		Architecture          string
+		User                  string
+		Command               []string
+		Memory                int64
+		CPU                   int64
+		PIDs                  int64
+		Tmpfs                 int64
+	}{
+		SchemaVersion: "sandbox.provider-coding-restricted/v1",
+		SandboxID:     sandbox.ID, TenantID: sandbox.TenantID, WorkOrderID: sandbox.WorkOrderID,
+		WorkspaceID: sandbox.WorkspaceID, ProviderRevisionID: sandbox.ProviderRevisionID,
+		RuntimeProfile: sandbox.RuntimeProfile, SandboxSlotKey: sandbox.SandboxSlotKey,
+		NetworkMode: string(sandbox.Network.Mode), NetworkPolicyRef: sandbox.Network.PolicyReference,
+		NetworkPolicyDigest: policyDigest, EgressGatewayRequired: sandbox.Network.EgressGatewayRequired,
+		Image: d.options.Image, Architecture: d.options.Architecture, User: d.options.User, Command: d.options.Command,
+		Memory: d.options.MemoryBytes, CPU: d.options.NanoCPUs,
+		PIDs: d.options.PidsLimit, Tmpfs: d.options.TmpfsBytes,
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return "", fmt.Errorf("encode Provider restricted coding runtime identity: %w", err)
+	}
+	sum := sha256.Sum256(encoded)
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
+}
+
+func saveNetworkAttachment(paths mountPaths, att CodingNetworkAttachment) error {
+	if err := att.validate(""); err != nil {
+		return err
+	}
+	target := filepath.Join(paths.root, networkAttachmentFile)
+	tmp, err := os.CreateTemp(paths.root, ".network-attachment-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := json.NewEncoder(tmp).Encode(att); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := errors.Join(tmp.Sync(), tmp.Close()); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, target)
+}
+
+func removeNetworkAttachment(paths mountPaths) error {
+	err := os.Remove(filepath.Join(paths.root, networkAttachmentFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func (d *Driver) loadSandboxNetworkAttachment(sandboxID string) (CodingNetworkAttachment, bool, error) {
+	paths, err := d.mountPaths(sandboxID)
+	if err != nil {
+		return CodingNetworkAttachment{}, false, err
+	}
+	file, err := os.Open(filepath.Join(paths.root, networkAttachmentFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return CodingNetworkAttachment{}, false, nil
+	}
+	if err != nil {
+		return CodingNetworkAttachment{}, false, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxNetworkAttachmentLen {
+		return CodingNetworkAttachment{}, false, ErrInvalidRuntime
+	}
+	dec := json.NewDecoder(io.LimitReader(file, maxNetworkAttachmentLen+1))
+	dec.DisallowUnknownFields()
+	var att CodingNetworkAttachment
+	if err := dec.Decode(&att); err != nil {
+		return CodingNetworkAttachment{}, false, ErrInvalidRuntime
+	}
+	var extra any
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return CodingNetworkAttachment{}, false, ErrInvalidRuntime
+	}
+	if err := att.validate(""); err != nil {
+		return CodingNetworkAttachment{}, false, err
+	}
+	return att, true, nil
 }
 
 func (d *Driver) inspectOwned(ctx context.Context, sandbox lifecycle.Sandbox) (containerInfo, bool, error) {

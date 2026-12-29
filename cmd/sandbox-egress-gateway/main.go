@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"sync"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/shell-echo/sandbox/internal/egresscore"
 	"github.com/shell-echo/sandbox/internal/egressgateway"
+	"github.com/shell-echo/sandbox/internal/telemetry"
 )
 
 type jsonAuditSink struct {
@@ -46,14 +48,41 @@ func run(args []string, encoded string, auditOut io.Writer) error {
 	}
 	switch args[0] {
 	case "serve":
+		metrics := telemetry.NewEgressMetricsRecorder()
 		srv, err := egressgateway.New(cfg, egressgateway.Options{
-			Audit: &jsonAuditSink{enc: json.NewEncoder(auditOut)},
+			Audit:   &jsonAuditSink{enc: json.NewEncoder(auditOut)},
+			Metrics: metrics,
 		})
 		if err != nil {
 			return err
 		}
 		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer cancel()
+		var metricsSrv *http.Server
+		if cfg.MetricsListenAddress != "" {
+			mux := http.NewServeMux()
+			mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
+				w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+				_ = metrics.WritePrometheus(w)
+			})
+			metricsSrv = &http.Server{
+				Addr:              cfg.MetricsListenAddress,
+				Handler:           mux,
+				ReadHeaderTimeout: 3 * time.Second,
+			}
+			go func() {
+				_ = metricsSrv.ListenAndServe()
+			}()
+			defer func() {
+				shutCtx, shutCancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer shutCancel()
+				_ = metricsSrv.Shutdown(shutCtx)
+			}()
+		}
 		err = srv.Serve(ctx)
 		if errors.Is(err, context.Canceled) {
 			return nil

@@ -3,15 +3,21 @@ package egressrelay
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/shell-echo/sandbox/internal/egresscore"
 )
 
 const (
@@ -29,6 +35,7 @@ type OAuth2M2MConfig struct {
 	Scopes        []string
 	Audience      string
 	RefreshMargin time.Duration
+	RootCAs       *x509.CertPool
 	HTTPClient    *http.Client
 	AllowInsecure bool // test-only: permit http:// loopback test servers
 	Now           func() time.Time
@@ -69,18 +76,58 @@ func NewOAuth2M2MSecretSource(cfg OAuth2M2MConfig) (*OAuth2M2MSecretSource, erro
 	if cfg.RefreshMargin <= 0 {
 		cfg.RefreshMargin = defaultOAuthRefreshMargin
 	}
+	noRedirect := func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
 	if cfg.HTTPClient == nil {
+		var transport http.RoundTripper
+		if !cfg.AllowInsecure {
+			tokenHost, normErr := egresscore.NormalizeHost(parsed.Hostname())
+			if normErr != nil {
+				return nil, fmt.Errorf("%w: oauth2 token_url host %q blocked", ErrInvalidRelaySpec, parsed.Hostname())
+			}
+			tokenPort := uint16(443)
+			if ps := parsed.Port(); ps != "" {
+				p, pErr := strconv.Atoi(ps)
+				if pErr != nil || p < 1 || p > 65535 {
+					return nil, fmt.Errorf("%w: invalid oauth2 token_url port %q", ErrInvalidRelaySpec, ps)
+				}
+				tokenPort = uint16(p)
+			}
+			tokenPolicy, pErr := egresscore.Compile(egresscore.PolicySpec{
+				Ref:          "oauth2-token-endpoint",
+				Transport:    egresscore.TransportRelayOrigin,
+				Mode:         egresscore.ModeAllowlist,
+				AllowedHosts: []string{tokenHost},
+				AllowedPorts: []uint16{tokenPort},
+			})
+			if pErr != nil {
+				return nil, fmt.Errorf("%w: oauth2 token policy: %v", ErrInvalidRelaySpec, pErr)
+			}
+			rawDialer := &net.Dialer{Timeout: defaultDialTimeout, KeepAlive: 15 * time.Second}
+			transport = &http.Transport{
+				Proxy: nil,
+				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					return tokenPolicy.DialContext(ctx, net.DefaultResolver, rawDialer, tokenHost, tokenPort)
+				},
+				TLSClientConfig: &tls.Config{
+					MinVersion: tls.VersionTLS12,
+					ServerName: tokenHost,
+					RootCAs:    cfg.RootCAs,
+				},
+			}
+		}
 		cfg.HTTPClient = &http.Client{
-			Timeout: defaultOAuthHTTPTimeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
+			Timeout:       defaultOAuthHTTPTimeout,
+			Transport:     transport,
+			CheckRedirect: noRedirect,
 		}
 	} else {
 		cloned := *cfg.HTTPClient
 		if cloned.Timeout <= 0 {
 			cloned.Timeout = defaultOAuthHTTPTimeout
 		}
+		cloned.CheckRedirect = noRedirect
 		cfg.HTTPClient = &cloned
 	}
 	if cfg.Now == nil {

@@ -5,6 +5,7 @@ package docker
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"strings"
 
@@ -45,6 +46,7 @@ type Options struct {
 	Host                    string
 	GatewayImage            string
 	UplinkNetwork           string
+	Supernet                string
 	Namespace               string
 	ControllerID            string
 	Policies                []restricted.Policy
@@ -90,6 +92,11 @@ func (o Options) validate() (map[string]restricted.Policy, error) {
 		o.OperationTimeoutSeconds > maxTimeoutSeconds || o.StopTimeoutSeconds < 0 || o.StopTimeoutSeconds > maxTimeoutSeconds {
 		return nil, ErrInvalidOptions
 	}
+	if strings.TrimSpace(o.Supernet) != "" {
+		if _, err := parseRFC1918Supernet(o.Supernet); err != nil {
+			return nil, fmt.Errorf("%w: invalid supernet", ErrInvalidOptions)
+		}
+	}
 	policies := make(map[string]restricted.Policy, len(o.Policies))
 	for _, configured := range o.Policies {
 		policy, err := restricted.NormalizePolicy(configured)
@@ -116,6 +123,24 @@ func validDockerName(value string) bool {
 		return false
 	}
 	return true
+}
+
+func parseRFC1918Supernet(raw string) (netip.Prefix, error) {
+	p, err := netip.ParsePrefix(strings.TrimSpace(raw))
+	if err != nil || !p.Addr().Is4() || p.Bits() < 8 || p.Bits() > 24 {
+		return netip.Prefix{}, ErrInvalidOptions
+	}
+	p = p.Masked()
+	for _, rfc := range []netip.Prefix{
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("172.16.0.0/12"),
+		netip.MustParsePrefix("192.168.0.0/16"),
+	} {
+		if rfc.Contains(p.Addr()) && p.Bits() >= rfc.Bits() {
+			return p, nil
+		}
+	}
+	return netip.Prefix{}, ErrInvalidOptions
 }
 
 func reservedNetwork(value string) bool {

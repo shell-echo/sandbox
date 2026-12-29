@@ -31,6 +31,7 @@ type Options struct {
 	Host                    string
 	GatewayImage            string
 	UplinkNetwork           string
+	Supernet                string
 	Namespace               string
 	ControllerID            string
 	Policies                []gateway.Policy
@@ -48,7 +49,7 @@ func New(ctx context.Context, options Options) (*Provisioner, error) {
 	copy(policies, options.Policies)
 	core, err := restricteddocker.NewBrowser(ctx, restricteddocker.Options{
 		Host: options.Host, GatewayImage: options.GatewayImage, UplinkNetwork: options.UplinkNetwork,
-		Namespace: options.Namespace, ControllerID: options.ControllerID, Policies: policies,
+		Supernet: options.Supernet, Namespace: options.Namespace, ControllerID: options.ControllerID, Policies: policies,
 		MemoryBytes: options.MemoryBytes, NanoCPUs: options.NanoCPUs, PidsLimit: options.PidsLimit,
 		OperationTimeoutSeconds: options.OperationTimeoutSeconds, StopTimeoutSeconds: options.StopTimeoutSeconds,
 	})

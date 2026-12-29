@@ -99,7 +99,8 @@ func (c *DynamicPolicyController) UntrackTunnel(id uint64) {
 
 // UpdatePolicy atomically advances the controller to next at version,
 // rejecting stale versions (and widening transitions when narrowingOnly is set),
-// then terminates every active tunnel no longer permitted by next.
+// then terminates every active tunnel no longer permitted by next (and any
+// active tunnel whose per-tunnel limits tightened and cannot be rebound in-place).
 func (c *DynamicPolicyController) UpdatePolicy(version uint64, next *CompiledPolicy) (drained int, err error) {
 	if next == nil {
 		return 0, fmt.Errorf("%w: next policy is required", ErrInvalidPolicy)
@@ -116,10 +117,11 @@ func (c *DynamicPolicyController) UpdatePolicy(version uint64, next *CompiledPol
 		c.mu.Unlock()
 		return 0, ErrPolicyWideningForbidden
 	}
+	limitsTightened := perTunnelLimitsTightened(c.policy.Limits(), next.Limits())
 	c.policy = next
 	c.version = version
 	for id, t := range c.tunnels {
-		if !next.AllowsHostPort(t.host, t.port) {
+		if limitsTightened || !next.AllowsHostPort(t.host, t.port) {
 			toCancel = append(toCancel, t.cancel)
 			delete(c.tunnels, id)
 		}
@@ -136,6 +138,14 @@ func isPolicyNarrowing(prev, next *CompiledPolicy) bool {
 	if prev == nil || next == nil {
 		return false
 	}
+	// Transitioning to TransportNone (airgap) is always narrowing; transitioning
+	// out of TransportNone or across different active transports is forbidden.
+	if next.Transport() == TransportNone {
+		return true
+	}
+	if prev.Transport() != next.Transport() {
+		return false
+	}
 	if prev.Mode() == ModeAllowlist && next.Mode() == ModePublicWeb {
 		return false
 	}
@@ -144,20 +154,92 @@ func isPolicyNarrowing(prev, next *CompiledPolicy) bool {
 			return false
 		}
 	}
+	// Denied hosts must remain at least as restrictive (superset of prev.denied).
+	if !next.denied.covers(prev.denied) {
+		return false
+	}
+	// Allowed hosts in allowlist->allowlist must be a strict subset of prev.allowed
+	// (preventing exact->wildcard widening such as "sub.example.com" -> "*.example.com").
 	if prev.Mode() == ModeAllowlist && next.Mode() == ModeAllowlist {
+		if !prev.allowed.covers(next.allowed) {
+			return false
+		}
+		// Reject any exact host in next that was previously denied by prev.
 		for _, host := range next.allowed.raw {
-			// Verify every host in next would have been allowed by prev on at least one common port.
-			sampleHost := host
-			if strings.HasPrefix(sampleHost, "*.") {
-				sampleHost = "sub." + strings.TrimPrefix(sampleHost, "*.")
-			}
-			ports := next.allowedPorts
-			if len(ports) == 0 || !prev.AllowsHostPort(sampleHost, ports[0]) {
+			if !strings.HasPrefix(host, "*.") && prev.denied.matches(host) {
 				return false
 			}
 		}
 	}
+	// Redirects cannot be widened from false -> true.
+	if next.allowRedirects && !prev.allowRedirects {
+		return false
+	}
+	// Upstream proxy specification must remain identical.
+	if !upstreamEqual(prev.upstream, next.upstream) {
+		return false
+	}
+	// Every effective limit must be non-increasing.
+	return limitsNarrowing(prev.limits, next.limits)
+}
+
+func upstreamEqual(a, b *UpstreamSpec) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
+
+func limitsNarrowing(prev, next Limits) bool {
+	if next.MaxTunnelsPerSlot > prev.MaxTunnelsPerSlot ||
+		next.MaxTunnelsGlobal > prev.MaxTunnelsGlobal ||
+		next.MaxTunnelDuration > prev.MaxTunnelDuration ||
+		next.IdleTimeout > prev.IdleTimeout ||
+		next.MaxTunnelBytesTotal > prev.MaxTunnelBytesTotal ||
+		next.MaxDNSQPS > prev.MaxDNSQPS ||
+		next.MaxConnectQPS > prev.MaxConnectQPS ||
+		next.MaxResponseBytes > prev.MaxResponseBytes ||
+		next.DialTimeout > prev.DialTimeout {
+		return false
+	}
+	// Optional 0-means-unbounded caps: if prev had a positive cap, next must keep
+	// a positive cap <= prev.
+	if !optionalCapNarrowing(prev.MaxTunnelBytesTx, next.MaxTunnelBytesTx) ||
+		!optionalCapNarrowing(prev.MaxTunnelBytesRx, next.MaxTunnelBytesRx) ||
+		!optionalCapNarrowing(prev.MaxTunnelBytesPerSecond, next.MaxTunnelBytesPerSecond) ||
+		!optionalCapNarrowing(prev.MaxSlotBytesTotal, next.MaxSlotBytesTotal) {
+		return false
+	}
 	return true
+}
+
+func optionalCapNarrowing(prev, next int64) bool {
+	if prev == 0 {
+		return next >= 0
+	}
+	return next > 0 && next <= prev
+}
+
+func perTunnelLimitsTightened(prev, next Limits) bool {
+	if next.MaxTunnelDuration < prev.MaxTunnelDuration ||
+		next.IdleTimeout < prev.IdleTimeout ||
+		next.MaxTunnelBytesTotal < prev.MaxTunnelBytesTotal ||
+		next.MaxResponseBytes < prev.MaxResponseBytes {
+		return true
+	}
+	if (prev.MaxTunnelBytesTx == 0 && next.MaxTunnelBytesTx > 0) || (prev.MaxTunnelBytesTx > 0 && next.MaxTunnelBytesTx < prev.MaxTunnelBytesTx) {
+		return true
+	}
+	if (prev.MaxTunnelBytesRx == 0 && next.MaxTunnelBytesRx > 0) || (prev.MaxTunnelBytesRx > 0 && next.MaxTunnelBytesRx < prev.MaxTunnelBytesRx) {
+		return true
+	}
+	if (prev.MaxTunnelBytesPerSecond == 0 && next.MaxTunnelBytesPerSecond > 0) || (prev.MaxTunnelBytesPerSecond > 0 && next.MaxTunnelBytesPerSecond < prev.MaxTunnelBytesPerSecond) {
+		return true
+	}
+	return false
 }
 
 // ApprovalOutcome represents a human operator's live decision on a suspended
@@ -188,9 +270,10 @@ type PendingDomainApproval struct {
 }
 
 type pendingApprovalEntry struct {
-	rec     PendingDomainApproval
-	done    chan struct{}
-	waiters int
+	rec          PendingDomainApproval
+	done         chan struct{}
+	waiters      int
+	onceConsumed bool
 }
 
 // UnknownDomainApprovalBroker suspends unknown-domain egress requests up to a
@@ -222,8 +305,8 @@ func NewUnknownDomainApprovalBroker(defaultTimeout time.Duration, now func() tim
 	}
 }
 
-func approvalKey(tenantID, workspaceID, host string, port uint16) string {
-	return fmt.Sprintf("%s\x00%s\x00%s:%d", tenantID, workspaceID, strings.ToLower(strings.TrimSpace(host)), port)
+func approvalKey(tenantID, workspaceID, slotID, host string, port uint16) string {
+	return fmt.Sprintf("%s\x00%s\x00%s\x00%s:%d", tenantID, workspaceID, slotID, strings.ToLower(strings.TrimSpace(host)), port)
 }
 
 func randomApprovalID() string {
@@ -232,10 +315,18 @@ func randomApprovalID() string {
 	return "eapr-" + hex.EncodeToString(raw[:])
 }
 
-// RequestApproval checks the session allow cache, otherwise creates (or joins)
-// a pending approval entry and blocks until decided, timed out, or ctx cancelled.
+// RequestApproval validates host/port against public FQDN rules, checks the
+// slot-scoped session allow cache, otherwise creates (or joins) a pending
+// approval entry and blocks until decided, timed out, or ctx cancelled.
 func (b *UnknownDomainApprovalBroker) RequestApproval(ctx context.Context, tenantID, workspaceID, slotID, host string, port uint16) (ApprovalOutcome, error) {
-	key := approvalKey(tenantID, workspaceID, host, port)
+	if port == 0 {
+		return ApprovalDeny, ErrDenied
+	}
+	normHost, err := NormalizeHost(host)
+	if err != nil {
+		return ApprovalDeny, ErrDenied
+	}
+	key := approvalKey(tenantID, workspaceID, slotID, normHost, port)
 
 	b.mu.Lock()
 	if _, ok := b.sessionAllowed[key]; ok {
@@ -256,7 +347,7 @@ func (b *UnknownDomainApprovalBroker) RequestApproval(ctx context.Context, tenan
 				TenantID:    tenantID,
 				WorkspaceID: workspaceID,
 				SlotID:      slotID,
-				Host:        strings.ToLower(strings.TrimSpace(host)),
+				Host:        normHost,
 				Port:        port,
 				Outcome:     ApprovalPending,
 				CreatedAt:   now,
@@ -280,8 +371,17 @@ func (b *UnknownDomainApprovalBroker) RequestApproval(ctx context.Context, tenan
 			entry.waiters--
 		}
 		outcome := entry.rec.Outcome
+		if outcome == ApprovalAllowOnce {
+			if entry.onceConsumed {
+				b.mu.Unlock()
+				return ApprovalDeny, ErrDenied
+			}
+			entry.onceConsumed = true
+			b.mu.Unlock()
+			return ApprovalAllowOnce, nil
+		}
 		b.mu.Unlock()
-		if outcome == ApprovalAllowOnce || outcome == ApprovalAllowSession {
+		if outcome == ApprovalAllowSession {
 			return outcome, nil
 		}
 		return outcome, ErrDenied
@@ -315,6 +415,48 @@ func (b *UnknownDomainApprovalBroker) RequestApproval(ctx context.Context, tenan
 	}
 }
 
+// RevokeWorkspace clears all session approvals and denies pending approvals for
+// the given tenant/workspace (e.g., on policy change or workspace teardown).
+func (b *UnknownDomainApprovalBroker) RevokeWorkspace(tenantID, workspaceID string) {
+	prefix := tenantID + "\x00" + workspaceID + "\x00"
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for k := range b.sessionAllowed {
+		if strings.HasPrefix(k, prefix) {
+			delete(b.sessionAllowed, k)
+		}
+	}
+	for k, entry := range b.pendingByKey {
+		if strings.HasPrefix(k, prefix) && entry.rec.Outcome == ApprovalPending {
+			entry.rec.Outcome = ApprovalDeny
+			delete(b.pendingByID, entry.rec.ApprovalID)
+			delete(b.pendingByKey, k)
+			close(entry.done)
+		}
+	}
+}
+
+// RevokeSlot clears all session approvals and denies pending approvals for one
+// specific slot.
+func (b *UnknownDomainApprovalBroker) RevokeSlot(tenantID, workspaceID, slotID string) {
+	prefix := tenantID + "\x00" + workspaceID + "\x00" + slotID + "\x00"
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for k := range b.sessionAllowed {
+		if strings.HasPrefix(k, prefix) {
+			delete(b.sessionAllowed, k)
+		}
+	}
+	for k, entry := range b.pendingByKey {
+		if strings.HasPrefix(k, prefix) && entry.rec.Outcome == ApprovalPending {
+			entry.rec.Outcome = ApprovalDeny
+			delete(b.pendingByID, entry.rec.ApprovalID)
+			delete(b.pendingByKey, k)
+			close(entry.done)
+		}
+	}
+}
+
 // ListPending returns all currently suspended approvals owned by tenantID.
 func (b *UnknownDomainApprovalBroker) ListPending(tenantID string) []PendingDomainApproval {
 	b.mu.Lock()
@@ -343,7 +485,7 @@ func (b *UnknownDomainApprovalBroker) Decide(approvalID, tenantID string, outcom
 	if !ok || entry.rec.TenantID != tenantID || entry.rec.Outcome != ApprovalPending {
 		return PendingDomainApproval{}, ErrApprovalNotFound
 	}
-	key := approvalKey(entry.rec.TenantID, entry.rec.WorkspaceID, entry.rec.Host, entry.rec.Port)
+	key := approvalKey(entry.rec.TenantID, entry.rec.WorkspaceID, entry.rec.SlotID, entry.rec.Host, entry.rec.Port)
 	entry.rec.Outcome = outcome
 	entry.rec.DecidedBy = strings.TrimSpace(actorID)
 	if outcome == ApprovalAllowSession && len(b.sessionAllowed) < maxSessionAllows {

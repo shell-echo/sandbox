@@ -130,9 +130,11 @@ enabled = false
 | 方法 | 路径 | 所需作用域 | 用途 |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/composable/capabilities` | `composable:read` | 查询当前主体可用能力 |
+| `GET` | `/composable/network-policies` | `composable:read` | 列出服务端预定义出站网络策略（脱敏摘要：传输方式、模式、规则、摘要与生效配额，绝不泄露上游代理或凭据） |
 | `POST` | `/composable/workspaces` | `composable:rw` | 创建工作区及初始槽位 |
 | `GET` | `/composable/workspaces` | `composable:read` | 列出当前租户工作区 |
 | `GET` | `/composable/workspaces/:id` | `composable:read` | 查看工作区与槽位状态 |
+| `GET` | `/composable/workspaces/:id/egress/events` | `composable:read` | 查询工作区近期脱敏出站允许/拒绝/配额/吊销事件（`?limit=1..64`，有界环形缓冲且优先保留拒绝与配额事件） |
 | `POST` | `/composable/workspaces/:id/slots` | `composable:rw` | 按需 Attach 可选能力槽位 |
 | `POST` | `/composable/workspaces/:id/capabilities/:capability/ensure` | `composable:rw` | 幂等可插拔接入能力（已有直接或复合槽位则零开销复用，否则热挂载） |
 | `POST` | `/composable/workspaces/:id/exec` | `composable:rw` | 工作区级自动路由执行命令（缺能力时自动懒接入，默认 `coding`） |
@@ -175,7 +177,7 @@ enabled = false
 
 > **重要提示**：`DELETE` 接口**不解析** JSON 请求体；调用 `DELETE` 时务必通过 `If-Match` 请求头或 `?expected_generation=<n>` 查询参数传入代际前置条件。
 
-stdio MCP 服务端（`cmd/mcp-server`）会自动通过 `GET /composable/capabilities` 发现可用能力，并按发现结果收敛 15 个参数化可组合工具（`sandbox_capabilities_list`、`sandbox_workspace_create`、`sandbox_workspace_inspect`、`sandbox_slot_attach`、`sandbox_capability_ensure`、`sandbox_workspace_exec`、`sandbox_workspace_code_context_create`、`sandbox_workspace_code_run`、`sandbox_workspace_code_context_reset`、`sandbox_workspace_code_context_delete`、`sandbox_slot_detach`、`sandbox_snapshot_create`、`sandbox_snapshot_list`、`sandbox_snapshot_restore`、`sandbox_snapshot_delete`），并与核心实例命令流式执行和有状态代码解释器工具并列提供；发现失败或未启用时可组合工具自动隐藏并在调用时门禁拦截（fail closed），且后端错误经白名单脱敏，绝不向模型暴露长期管理凭证或浏览器 Grant 签发能力。
+stdio MCP 服务端（`cmd/mcp-server`）会自动通过 `GET /composable/capabilities` 发现可用能力，并按发现结果收敛 17 个参数化可组合工具（`sandbox_capabilities_list`、`sandbox_network_policies_list`、`sandbox_workspace_egress_events`、`sandbox_workspace_create`、`sandbox_workspace_inspect`、`sandbox_slot_attach`、`sandbox_capability_ensure`、`sandbox_workspace_exec`、`sandbox_workspace_code_context_create`、`sandbox_workspace_code_run`、`sandbox_workspace_code_context_reset`、`sandbox_workspace_code_context_delete`、`sandbox_slot_detach`、`sandbox_snapshot_create`、`sandbox_snapshot_list`、`sandbox_snapshot_restore`、`sandbox_snapshot_delete`），并与核心实例命令流式执行和有状态代码解释器工具并列提供；发现失败或未启用时可组合工具自动隐藏并在调用时门禁拦截（fail closed），且后端错误经白名单脱敏，绝不向模型暴露长期管理凭证或浏览器 Grant 签发能力。
 
 ---
 
@@ -378,10 +380,11 @@ egress_socket_root = "/run/sandbox-egress"
 egress_bridge_binary = "/usr/local/bin/sandbox-egress-bridge"
 egress_bridge_port = 18080
 
-# 档位 1：严格精确域名白名单模式（默认）
+# 档位 1：严格白名单模式（默认；支持精确域名、PSL 校验的 `*.example.com` 通配与 `denied_hosts` 排除）
 [composable.network_policies.dev-approved-web]
 mode = "allowlist"
-allowed_hosts = ["docs.python.org", "pypi.org", "files.pythonhosted.org"]
+allowed_hosts = ["docs.python.org", "*.github.com", "pypi.org", "files.pythonhosted.org"]
+denied_hosts = ["admin.github.com"]
 allowed_ports = [443]
 allow_redirects = false
 max_response_bytes = 33554432
@@ -395,19 +398,23 @@ denied_hosts = ["internal.example.com", "*.restricted.example.org"]
 allow_redirects = true
 max_response_bytes = 33554432
 timeout_seconds = 30
-# 可选宿主机侧上游代理（支持 http://、https://、socks5://）；绝对不透出给容器或 API 响应：
-# upstream_proxy = "http://127.0.0.1:7890"
+# 可选企业上游代理（支持 http://、https://、socks5://）；egress_gateway 与 uds_proxy 双传输均支持，
+# 绝对不透出给容器或 API 响应：
+# upstream_proxy = "https://proxy.corp.example:8443"
+# upstream_proxy_credentials_file = "/run/sandbox/upstream-proxy.creds" # 权限 0600
+# upstream_proxy_ca_file = "/etc/sandbox/corp-proxy-ca.pem"             # 需配合 https://
 # upstream_resolve_dns = false
 ```
 
-- 创建工作区时仅可传入策略引用名：`POST /composable/workspaces` 携带 `{"id": "ws-1", "capabilities": ["coding-dev"], "network_policy_ref": "public-research"}`（可通过 `GET /composable/network-policies` 查询 `ref`、`mode`、`allowed_hosts`、`denied_hosts`、`allowed_ports`、`allow_redirects`，绝不泄露 `upstream_proxy`）。
-- 同一工作区热挂载的子槽位（如 `browser`、`full`）自动继承 `network_policy_ref` 与独立每槽 UDS/代理桥，并在卸载或销毁时立即断流并清理 UDS。
+- 创建工作区时仅可传入策略引用名：`POST /composable/workspaces` 携带 `{"id": "ws-1", "capabilities": ["coding-dev"], "network_policy_ref": "public-research"}`（可通过 `GET /composable/network-policies` 查询 `ref`、`transport`、`mode`、`digest`、`allowed_hosts`、`denied_hosts`、`allowed_ports`、`allow_redirects` 及生效配额摘要，绝不泄露 `upstream_proxy`、凭据或宿主机路径）。
+- 两种出站传输（`[composable.egress_gateway]` 与 `[composable.uds].egress_socket_root`）统一经 `internal/egresscore` 编译策略：均支持通配白名单（`*.example.com`，基于 `golang.org/x/net/publicsuffix` 禁止公共/多租户后缀根通配）、在 `allowlist` 与 `public_web` 下均支持 `denied_hosts` 排除（裸域名同时拦截根域名与全部子域名）、统一每槽/每隧道配额，以及一等脱敏出站事件查询（`GET /composable/workspaces/:id/egress/events` 与 MCP 工具 `sandbox_workspace_egress_events`，优先保留拒绝/配额/吊销事件并在工作区销毁时同步清理）。
+- 同一工作区热挂载的子槽位（如 `browser`、`full`）自动继承 `network_policy_ref` 与独立每槽网关或 UDS 代理桥，并在卸载或销毁时立即断流并清理资源。
 - **容器内透明代理桥（`egress_bridge_binary`）**：
   - 启用后，服务端在启动阶段 fail-closed 校验其为可执行 Linux ELF 静态文件，以**只读**方式 bind-mount 到 `/run/sandbox-egress-bridge`，在容器主进程启动前先行监听 `127.0.0.1:<egress_bridge_port>`，并自动注入 `HTTP_PROXY`、`HTTPS_PROXY`、`http_proxy`、`https_proxy`（`http://127.0.0.1:18080`）及 `NO_PROXY`/`no_proxy`（`localhost,127.0.0.1,::1`），同时保留 `SANDBOX_EGRESS_SOCKET=/run/sandbox-egress/egress.sock` 向后兼容。
   - `profiles/full/entrypoint.sh` 在 `FULL_ENABLE_CDP=1` 时会自动向 Chromium 透传 `--proxy-server` 与 `--proxy-bypass-list="<-loopback>;localhost;127.0.0.1"`，同时保持锁定的 Provider `profiles/browser/image/publication.go` 零改动。
 - **跨平台透明受限出口网关（`[composable.egress_gateway]`，ADR 0056 — 推荐用于 macOS Docker Desktop、锁定 `browser` 镜像及不识别 `HTTP_PROXY` 的 CLI 工具）**：
-  - 无需宿主机 UDS 与 `HTTP_PROXY` 环境变量：每个带 `network_policy_ref` 的槽位自动分配独立 `/29` `internal=true` 专网与无特权 `scratch` 网关容器（`USER 65532`、`--cap-drop ALL`、只读根文件系统、`net.ipv4.ip_unprivileged_port_start=0`），基于 `internal/egresscore` 提供合成权威 DNS（`:53`）、透明 HTTP（`:80`）与透明 TLS SNI（`:443`）拦截转发。
-  - 在 **原生 Linux Docker 与 macOS Docker Desktop 下行为完全同构**（无 VirtioFS UDS 限制、零 `iptables`/`CAP_NET_ADMIN`、支持 `SIGTERM` 有界断流排空与 `Absent` 零残留清理，内置隧道字节/速率与 DNS QPS 配额）：
+  - 无需宿主机 UDS 与 `HTTP_PROXY` 环境变量：每个带 `network_policy_ref` 的槽位自动分配独立 `/29` `internal=true` 专网（`sandbox-egnet-*`）与无特权 `scratch` 网关容器（`sandbox-egw-*`，`USER 65532`、`--cap-drop ALL`、只读根文件系统、`net.ipv4.ip_unprivileged_port_start=0`），基于 `internal/egresscore` 与 `internal/egressproxy` 提供合成权威 DNS（`:53`）、透明 HTTP（`:80`）、透明 TLS SNI（`:443`）以及企业上游代理（只读挂载 `upstream_proxy_credentials_file` / `upstream_proxy_ca_file`，严禁直连降级）。
+  - 在 **原生 Linux Docker 与 macOS Docker Desktop 下行为完全同构**（无 VirtioFS UDS 限制、零 `iptables`/`CAP_NET_ADMIN`、支持 `SIGTERM` 有界断流排空与 `Absent` 零残留清理，内置隧道与槽位级字节/速率/时长及 DNS QPS 配额）：
     ```bash
     docker build -t sandbox/egress-gateway:local -f profiles/egress-gateway/Dockerfile .
     docker network create --driver bridge sandbox-uplink
@@ -420,18 +427,18 @@ timeout_seconds = 30
     supernet = "10.200.0.0/16"
     drain_timeout_seconds = 3
     ```
-  - 与 `composable.uds.egress_socket_root` 互斥（必须二选一显式声明出口传输模式）。
+  - 与 `composable.uds.egress_socket_root` 互斥（必须二选一显式声明出口传输模式）；`uplink_network` 必须是显式运维自建的 `bridge` 网络（启动期校验）。
   - **策略级配额、启动孤儿清扫与低基数可观测性**：
-    - 任意 `[composable.network_policies.<ref>]` 均支持可选有界配额，由网关内 `internal/egresscore` 实时强执：`max_tunnels_per_slot`（`1..512`）、`max_tunnel_bytes_total`（最高 `16 GiB`）、`max_tunnel_bytes_per_second`（最高 `1 GiB/s`）、`max_dns_qps`（`1..500`）与 `max_connect_qps`（`1..500`）。
-    - 服务启动完成工作区恢复后，控制器自动清扫归属当前 `(namespace, controller_id)` 且未绑定任何活跃恢复槽位的孤儿 `sandbox-egress-*` 网关容器与 `/29` 内部网络；绝不误触其他控制器资源，若内部网络仍挂载非托管容器则 fail-closed 报错。
-    - 审计事件严格脱敏（不记录凭证、完整 URL 或请求头），并配套低基数 Prometheus 指标记录器（`internal/telemetry/egress.go`：`sandbox_egress_connections_total`、`sandbox_egress_active_tunnels`、`sandbox_egress_bytes_total`、`sandbox_egress_quota_exhaustions_total`、`sandbox_egress_audit_dropped_total`）。
-  - **Kubernetes 参考部署清单**：参见 `deploy/kubernetes/egress-gateway/`，提供以原生 Sidecar（监听 `127.0.0.1`）运行 `sandbox-egress-gateway` 并叠加纵深防御 `NetworkPolicy` 的参考 YAML。
+    - 任意 `[composable.network_policies.<ref>]` 均支持可选有界配额，由 `internal/egresscore` 在两种传输下统一强执：`max_tunnels_per_slot`（`1..256`）、`max_tunnel_bytes_total`（最高 `4 GiB`）、`max_slot_bytes_total`（单槽累计字节，最高 `64 GiB`）、`max_tunnel_bytes_per_second`（`>= 1024`）、`max_dns_qps`（`1..1000`，`egress_gateway`）、`max_connect_qps`（`1..1000`）、`idle_timeout_seconds`（`1..600`）、`max_tunnel_duration_seconds`（`1..3600`）、`max_response_bytes`（`1024..512 MiB`）与 `timeout_seconds`（`5..60`）。
+    - 服务启动完成工作区恢复后，控制器自动清扫归属当前 `(namespace, controller_id)` 且未绑定任何活跃恢复槽位的孤儿 `sandbox-egw-*` 网关容器与 `sandbox-egnet-*` `/29` 内部网络；绝不误触其他控制器资源，若内部网络仍挂载非托管容器则 fail-closed 报错。
+    - 审计事件严格脱敏（不记录凭证、完整 URL 或请求头），实时写入每工作区有界 `EgressEventStore`（`GET /composable/workspaces/:id/egress/events`），并配套低基数 Prometheus 指标记录器（`internal/telemetry/egress.go`：`sandbox_egress_connections_total`、`sandbox_egress_active_tunnels`、`sandbox_egress_bytes_total`、`sandbox_egress_quota_exhaustions_total`、`sandbox_egress_audit_dropped_total`）。
+  - **Kubernetes 参考部署清单**：参见 `deploy/kubernetes/egress-gateway/`（每槽位双 Pod 强隔离）与 `deploy/kubernetes/enterprise/egress-gateway.yaml`（共享策略分层部署，支持非特权高端口 `5353/8080/8443` 与解耦的 `listen_address` / `advertised_address`，无需放行 kubelet 不安全 sysctl）。
 - **Fail-Closed 安全边界与平台要求**：
-  - 容器本身**仍保持 `NetworkMode = "none"`**（容器内 `ip route` 为空）；出站流量仅通过每槽位独立 UDS 经宿主机策略代理转发（绝不隐式降级为 TCP 旁路）。
-  - **原生 Linux 同内核约束**：将宿主机 Unix Domain Socket（`egress_socket_root`）挂载进 Linux 容器需要控制器与 Docker Engine 共享同一 Linux 内核。在 macOS Docker Desktop（VirtioFS）或其他跨 VM Docker 环境下，`sandbox serve` 与 `sandbox doctor` 会在启动/诊断阶段立即 fail-fast 报错提示，避免运行期出现 `connection reset by peer`。若需在 macOS 上本地联调 `network_policy_ref`，请在 Linux VM（如 Colima / Lima）内部与 `dockerd` 同机运行 `sandbox serve`。
+  - 在 UDS 传输（`egress_socket_root`）下，容器本身**仍保持 `NetworkMode = "none"`**（容器内 `ip route` 为空）；出站流量仅通过每槽位独立 UDS 经 `internal/composable/egress` 与 `internal/egresscore` 转发（绝不隐式降级为 TCP 旁路）。
+  - **原生 Linux 同内核约束（仅 UDS 传输）**：将宿主机 Unix Domain Socket（`egress_socket_root`）挂载进 Linux 容器需要控制器与 Docker Engine 共享同一 Linux 内核。在 macOS Docker Desktop（VirtioFS）环境下，`sandbox serve` 与 `sandbox doctor` 会对 `egress_socket_root` 快速报错并推荐改用跨平台 `[composable.egress_gateway]`（在 Linux 与 macOS Docker Desktop 下均可原生工作）。
   - 严禁请求体动态传入域名或 IP（未知字段直接 `400` 拒绝），未知策略引用 `400` 拒绝，且启用网络策略的工作区绝不混用无状态 WarmPool 容器。
-  - `allowlist` 与 `public_web` 均强制拒绝裸 IP、单标签主机及保留内网后缀（`.localhost`、`.local`、`.internal`、`.arpa`、`.lan`、`.cluster.local`、`.svc`、`.onion` 等），宿主机单次解析 DNS 并拦截所有私网段、loopback、link-local、云元数据 IP（`169.254.169.254`）、IPv6 ULA 与 NAT64（`64:ff9b::/96`），对**所有** `CONNECT` 端口校验 TLS ClientHello SNI 一致性，限制单槽/全局隧道并发与空闲/最大时长，并复检 HTTP 3xx 重定向目标。
-  - 即使配置 `upstream_proxy`，仍先执行完整目标策略与 SNI 校验；默认（`upstream_resolve_dns = false`）要求宿主机 DNS 解析成功且非私网/元数据（SOCKS5 仅拨号已校验 IP）；仅在运维显式开启 `upstream_resolve_dns = true` 时容忍可信代理/fake-IP 场景下的宿主机 DNS 不可达，仍硬拦截真实私网/回环/元数据/内网后缀。
+  - `allowlist` 与 `public_web` 均强制拒绝裸 IP、单标签主机及保留内网后缀（`.localhost`、`.local`、`.internal`、`.arpa`、`.lan`、`.cluster.local`、`.svc`、`.onion` 等），单次解析 DNS 并拦截所有 RFC1918 私网段、loopback、link-local、云元数据 IP（`169.254.169.254`）、IPv6 ULA、站点本地（`fec0::/10`）、IPv4 兼容/映射 IPv6（`::/96`、`::ffff:0:0:0/96`）与 NAT64（`64:ff9b::/96`），在拨号上游之前校验 TLS ClientHello SNI 一致性，拒绝 HTTP `Upgrade` 与重复 `Location` 走私，强执单槽/全局隧道并发、空闲/最大时长与字节上限，并复检 HTTP 3xx 重定向目标。
+  - 即使配置 `upstream_proxy`，仍先执行完整目标策略与 SNI 校验、严禁直连降级，且配置凭据时 SOCKS5 拒绝降级为无认证（`0x00`）；在 `egress_gateway` 下拒绝回环上游地址与 URL 内嵌凭据（统一改用只读挂载的 `upstream_proxy_credentials_file` 与 `https://` 专用的 `upstream_proxy_ca_file`）。
   - `application.mode = "production"` 下强制 fail-closed 拒绝。
 
 ---

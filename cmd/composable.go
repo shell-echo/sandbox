@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -397,11 +397,12 @@ func newComposableRuntime(
 	var egressGWProv *dockerdriver.EgressGatewayProvisioner
 	var networkPolicySummaries []composable.NetworkPolicySummary
 	egressEnabled := false
+	egressEvents := composable.NewEgressEventStore()
 	if compCfg.EgressGateway.Enabled {
 		if !isDocker {
 			return nil, noOpComposableClose, errors.New("composable.egress_gateway.enabled requires runtime.driver=\"docker\"")
 		}
-		compiledPolicies, summaries, err := compileGatewayNetworkPolicies(compCfg.NetworkPolicies)
+		compiledPolicies, policyMounts, summaries, err := compileGatewayNetworkPolicies(compCfg.NetworkPolicies)
 		if err != nil {
 			return nil, noOpComposableClose, fmt.Errorf("compile composable egress_gateway network_policies: %w", err)
 		}
@@ -427,6 +428,8 @@ func newComposableRuntime(
 			PidsLimit:           compCfg.EgressGateway.PidsLimit,
 			DrainTimeoutSeconds: compCfg.EgressGateway.DrainTimeoutSeconds,
 			Policies:            compiledPolicies,
+			PolicyMounts:        policyMounts,
+			AuditSink:           egressEvents,
 		})
 		if err != nil {
 			return nil, noOpComposableClose, fmt.Errorf("initialize composable transparent egress gateway provisioner: %w", err)
@@ -440,12 +443,21 @@ func newComposableRuntime(
 		}
 		for _, s := range cat.Summaries() {
 			networkPolicySummaries = append(networkPolicySummaries, composable.NetworkPolicySummary{
-				Ref:            s.Ref,
-				Mode:           s.Mode,
-				AllowedHosts:   s.AllowedHosts,
-				DeniedHosts:    s.DeniedHosts,
-				AllowedPorts:   s.AllowedPorts,
-				AllowRedirects: s.AllowRedirects,
+				Ref:                      s.Ref,
+				Transport:                s.Transport,
+				Mode:                     s.Mode,
+				AllowedHosts:             s.AllowedHosts,
+				DeniedHosts:              s.DeniedHosts,
+				AllowedPorts:             s.AllowedPorts,
+				AllowRedirects:           s.AllowRedirects,
+				Digest:                   s.Digest,
+				MaxTunnelsPerSlot:        s.MaxTunnelsPerSlot,
+				MaxTunnelBytesTotal:      s.MaxTunnelBytesTotal,
+				MaxSlotBytesTotal:        s.MaxSlotBytesTotal,
+				MaxDNSQPS:                s.MaxDNSQPS,
+				MaxConnectQPS:            s.MaxConnectQPS,
+				IdleTimeoutSeconds:       s.IdleTimeoutSeconds,
+				MaxTunnelDurationSeconds: s.MaxTunnelDurationSeconds,
 			})
 		}
 		if compCfg.UDS.EgressSocketRoot != "" {
@@ -473,6 +485,7 @@ func newComposableRuntime(
 			if err != nil {
 				return nil, noOpComposableClose, fmt.Errorf("initialize composable egress UDS manager: %w", err)
 			}
+			em.SetAuditSink(egressEvents)
 			egressMgr = em
 			egressEnabled = true
 		}
@@ -578,6 +591,7 @@ func newComposableRuntime(
 		composable.WithSlotPTYOpener(slotPTYOpener),
 		composable.WithSlotRFBOpener(slotRFBOpener),
 		composable.WithNetworkPolicies(networkPolicySummaries, egressEnabled),
+		composable.WithEgressEvents(egressEvents),
 		composable.WithFrameCapturePolicy(composable.FrameCapturePolicyFromConfig(compCfg)),
 		composable.WithRequireRecovery(true),
 	)
@@ -1206,91 +1220,49 @@ func (a *dockerEgressGatewayAdapter) StopSlotGateway(ctx context.Context, att co
 	})
 }
 
-func compileGatewayNetworkPolicies(raw map[string]config.ComposableNetworkPolicyConfig) (map[string]egresscore.CompiledPolicy, []composable.NetworkPolicySummary, error) {
+func compileGatewayNetworkPolicies(raw map[string]config.ComposableNetworkPolicyConfig) (map[string]egresscore.CompiledPolicy, map[string]dockerdriver.EgressPolicySecretMounts, []composable.NetworkPolicySummary, error) {
 	compiled := make(map[string]egresscore.CompiledPolicy, len(raw))
+	policyMounts := make(map[string]dockerdriver.EgressPolicySecretMounts)
 	summaries := make([]composable.NetworkPolicySummary, 0, len(raw))
 	for ref, cfg := range raw {
-		ports := make([]uint16, 0, len(cfg.AllowedPorts))
-		for _, p := range cfg.AllowedPorts {
-			if p < 1 || p > 65535 {
-				return nil, nil, fmt.Errorf("policy %q has invalid port %d", ref, p)
-			}
-			ports = append(ports, uint16(p))
-		}
-		var upstream *egresscore.UpstreamSpec
-		if rawUp := strings.TrimSpace(cfg.UpstreamProxy); rawUp != "" {
-			u, err := url.Parse(rawUp)
-			if err != nil || u.Host == "" {
-				return nil, nil, fmt.Errorf("policy %q has invalid upstream_proxy", ref)
-			}
-			h, pStr, err := net.SplitHostPort(u.Host)
-			if err != nil {
-				return nil, nil, fmt.Errorf("policy %q upstream_proxy requires explicit host:port", ref)
-			}
-			pNum, err := strconv.Atoi(pStr)
-			if err != nil || pNum < 1 || pNum > 65535 {
-				return nil, nil, fmt.Errorf("policy %q upstream_proxy has invalid port", ref)
-			}
-			upstream = &egresscore.UpstreamSpec{
-				Placement:  egresscore.UpstreamNetwork,
-				Scheme:     u.Scheme,
-				Host:       h,
-				Port:       uint16(pNum),
-				ResolveDNS: cfg.UpstreamResolveDNS,
-			}
-		}
-		var limits egresscore.Limits
-		if cfg.MaxResponseBytes > 0 {
-			limits.MaxResponseBytes = cfg.MaxResponseBytes
-		}
-		if cfg.TimeoutSeconds > 0 {
-			limits.DialTimeout = time.Duration(cfg.TimeoutSeconds) * time.Second
-		}
-		if cfg.MaxTunnelsPerSlot > 0 {
-			limits.MaxTunnelsPerSlot = cfg.MaxTunnelsPerSlot
-		}
-		if cfg.MaxTunnelBytesTotal > 0 {
-			limits.MaxTunnelBytesTotal = cfg.MaxTunnelBytesTotal
-		}
-		if cfg.MaxTunnelBytesPerSecond > 0 {
-			limits.MaxTunnelBytesPerSecond = cfg.MaxTunnelBytesPerSecond
-		}
-		if cfg.MaxDNSQPS > 0 {
-			limits.MaxDNSQPS = cfg.MaxDNSQPS
-		}
-		if cfg.MaxConnectQPS > 0 {
-			limits.MaxConnectQPS = cfg.MaxConnectQPS
-		}
-		pol, err := egresscore.Compile(egresscore.PolicySpec{
-			Ref:            ref,
-			Transport:      egresscore.TransportRestrictedGateway,
-			Mode:           egresscore.Mode(cfg.EffectiveMode()),
-			AllowedHosts:   cfg.AllowedHosts,
-			DeniedHosts:    cfg.DeniedHosts,
-			AllowedPorts:   ports,
-			AllowRedirects: cfg.AllowRedirects,
-			Upstream:       upstream,
-			Limits:         limits,
-		})
+		pol, err := config.CompileComposableNetworkPolicy(ref, cfg, egresscore.TransportRestrictedGateway)
 		if err != nil {
-			return nil, nil, fmt.Errorf("policy %q: %w", ref, err)
+			return nil, nil, nil, fmt.Errorf("policy %q: %w", ref, err)
 		}
 		compiled[ref] = pol
+		if strings.TrimSpace(cfg.UpstreamProxyCredentialsFile) != "" || strings.TrimSpace(cfg.UpstreamProxyCAFile) != "" {
+			policyMounts[ref] = dockerdriver.EgressPolicySecretMounts{
+				UpstreamCredentialsFile: strings.TrimSpace(cfg.UpstreamProxyCredentialsFile),
+				UpstreamCAFile:          strings.TrimSpace(cfg.UpstreamProxyCAFile),
+			}
+		}
 		s := pol.Summary()
+		limits := pol.Limits()
 		intPorts := make([]int, 0, len(s.AllowedPorts))
 		for _, p := range s.AllowedPorts {
 			intPorts = append(intPorts, int(p))
 		}
+		deniedSummary := append([]string(nil), cfg.DeniedHosts...)
+		slices.Sort(deniedSummary)
 		summaries = append(summaries, composable.NetworkPolicySummary{
-			Ref:            s.Ref,
-			Mode:           s.Mode,
-			AllowedHosts:   s.AllowedHosts,
-			DeniedHosts:    s.DeniedHosts,
-			AllowedPorts:   intPorts,
-			AllowRedirects: s.AllowRedirects,
+			Ref:                      s.Ref,
+			Transport:                string(egresscore.TransportRestrictedGateway),
+			Mode:                     s.Mode,
+			AllowedHosts:             s.AllowedHosts,
+			DeniedHosts:              deniedSummary,
+			AllowedPorts:             intPorts,
+			AllowRedirects:           s.AllowRedirects,
+			Digest:                   s.Digest,
+			MaxTunnelsPerSlot:        limits.MaxTunnelsPerSlot,
+			MaxTunnelBytesTotal:      limits.MaxTunnelBytesTotal,
+			MaxSlotBytesTotal:        limits.MaxSlotBytesTotal,
+			MaxDNSQPS:                limits.MaxDNSQPS,
+			MaxConnectQPS:            limits.MaxConnectQPS,
+			IdleTimeoutSeconds:       int(limits.IdleTimeout.Seconds()),
+			MaxTunnelDurationSeconds: int(limits.MaxTunnelDuration.Seconds()),
 		})
 	}
-	return compiled, summaries, nil
+	return compiled, policyMounts, summaries, nil
 }
 
 func (a *dockerSlotDriverAdapter) InspectSlot(ctx context.Context, slotID string) (composable.DirectSlotObservation, error) {

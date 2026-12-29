@@ -14,6 +14,7 @@ type Options struct {
 	Host                    string
 	GatewayImage            string
 	UplinkNetwork           string
+	Supernet                string
 	Namespace               string
 	ControllerID            string
 	Policies                []restricted.Policy
@@ -29,7 +30,7 @@ type Provisioner struct{ core *restricteddocker.Provisioner }
 func New(ctx context.Context, options Options) (*Provisioner, error) {
 	core, err := restricteddocker.NewDesktop(ctx, restricteddocker.Options{
 		Host: options.Host, GatewayImage: options.GatewayImage, UplinkNetwork: options.UplinkNetwork,
-		Namespace: options.Namespace, ControllerID: options.ControllerID, Policies: append([]restricted.Policy(nil), options.Policies...),
+		Supernet: options.Supernet, Namespace: options.Namespace, ControllerID: options.ControllerID, Policies: append([]restricted.Policy(nil), options.Policies...),
 		MemoryBytes: options.MemoryBytes, NanoCPUs: options.NanoCPUs, PidsLimit: options.PidsLimit,
 		OperationTimeoutSeconds: options.OperationTimeoutSeconds, StopTimeoutSeconds: options.StopTimeoutSeconds,
 	})

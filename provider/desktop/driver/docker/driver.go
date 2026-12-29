@@ -141,10 +141,12 @@ func newDriver(ctx context.Context, backend engine, options Options, provenance 
 	}
 	pingCancel()
 	networkCtx, networkCancel := context.WithTimeout(ctx, connectTimeout)
-	if err := network.Ready(networkCtx, options.NetworkPolicyReference); err != nil {
-		result := safeContextError(ErrNetworkUnavailable, networkCtx, err)
-		networkCancel()
-		return nil, result
+	for _, policyRef := range options.policyReferences() {
+		if err := network.Ready(networkCtx, policyRef); err != nil {
+			result := safeContextError(ErrNetworkUnavailable, networkCtx, err)
+			networkCancel()
+			return nil, result
+		}
 	}
 	networkCancel()
 	provenanceCtx, provenanceCancel := context.WithTimeout(ctx, time.Duration(options.ProvenanceTimeoutSeconds)*time.Second)
@@ -202,10 +204,12 @@ func newCandidateDriver(ctx context.Context, backend engine, options Options, ca
 	}
 	pingCancel()
 	networkCtx, networkCancel := context.WithTimeout(ctx, connectTimeout)
-	if err := network.Ready(networkCtx, options.NetworkPolicyReference); err != nil {
-		result := safeContextError(ErrNetworkUnavailable, networkCtx, err)
-		networkCancel()
-		return nil, result
+	for _, policyRef := range options.policyReferences() {
+		if err := network.Ready(networkCtx, policyRef); err != nil {
+			result := safeContextError(ErrNetworkUnavailable, networkCtx, err)
+			networkCancel()
+			return nil, result
+		}
 	}
 	networkCancel()
 	inspectCtx, inspectCancel := context.WithTimeout(ctx, time.Duration(options.OperationTimeoutSeconds)*time.Second)
@@ -351,10 +355,12 @@ func (d *Driver) Ready(ctx context.Context) error {
 		return ErrInvalidDriver
 	}
 	networkCtx, networkCancel := context.WithTimeout(ctx, connectTimeout)
-	if err := d.network.Ready(networkCtx, d.options.NetworkPolicyReference); err != nil {
-		result := safeContextError(ErrNetworkUnavailable, networkCtx, err)
-		networkCancel()
-		return result
+	for _, policyRef := range d.options.policyReferences() {
+		if err := d.network.Ready(networkCtx, policyRef); err != nil {
+			result := safeContextError(ErrNetworkUnavailable, networkCtx, err)
+			networkCancel()
+			return result
+		}
 	}
 	networkCancel()
 	if d.candidate == nil {
@@ -402,7 +408,7 @@ func (d *Driver) allocate(ctx context.Context, allocation providerdesktop.Alloca
 	if err := allocation.Validate(); err != nil {
 		return providerdesktop.AllocationReceipt{}, err
 	}
-	if allocation.Request.NetworkPolicyReference != d.options.NetworkPolicyReference {
+	if !d.options.allowsNetworkPolicy(allocation.Request.NetworkPolicyReference) {
 		return providerdesktop.AllocationReceipt{}, providerdesktop.ErrDesktopUnsupported
 	}
 	now := d.options.Clock.Now().UTC()
@@ -419,7 +425,7 @@ func (d *Driver) allocate(ctx context.Context, allocation providerdesktop.Alloca
 	if err != nil {
 		return providerdesktop.AllocationReceipt{}, err
 	}
-	state, err := loadDesktopState(statePath, d.options.NetworkPolicyReference)
+	state, err := loadDesktopState(statePath, d.options.policyReferences()...)
 	if err == nil {
 		if !state.matchesAllocation(allocation) || state.SpecDigest != specDigest {
 			return providerdesktop.AllocationReceipt{}, providerdesktop.ErrDesktopConflict
@@ -447,14 +453,14 @@ func (d *Driver) allocate(ctx context.Context, allocation providerdesktop.Alloca
 		}
 		return providerdesktop.AllocationReceipt{}, providerdesktop.ErrDesktopUnsupported
 	}
-	if err := attachment.validate(d.options.NetworkPolicyReference); err != nil || attachment.Slot != slot {
+	if err := attachment.validate(allocation.Request.NetworkPolicyReference); err != nil || attachment.Slot != slot {
 		if releaseErr := d.network.Release(operationCtx, attachment); releaseErr != nil {
 			return providerdesktop.AllocationReceipt{}, providerdesktop.ErrAllocationUnknown
 		}
 		return providerdesktop.AllocationReceipt{}, providerdesktop.ErrDesktopUnsupported
 	}
 	state = newDesktopState(allocation, attachment, specDigest)
-	if err := persistDesktopState(statePath, state, d.options.NetworkPolicyReference); err != nil {
+	if err := persistDesktopState(statePath, state, d.options.policyReferences()...); err != nil {
 		_ = d.network.Release(operationCtx, attachment)
 		return providerdesktop.AllocationReceipt{}, err
 	}
@@ -484,7 +490,7 @@ func (d *Driver) allocate(ctx context.Context, allocation providerdesktop.Alloca
 		return providerdesktop.AllocationReceipt{}, providerdesktop.ErrAllocationUnknown
 	}
 	state.BackendContainerID = info.id
-	if err := persistDesktopState(statePath, state, d.options.NetworkPolicyReference); err != nil {
+	if err := persistDesktopState(statePath, state, d.options.policyReferences()...); err != nil {
 		return providerdesktop.AllocationReceipt{}, errors.Join(providerdesktop.ErrAllocationUnknown, err)
 	}
 	return d.startAndProbe(operationCtx, statePath, state, info)
@@ -511,7 +517,7 @@ func (d *Driver) recoverAllocation(ctx context.Context, statePath string, state 
 	}
 	if state.BackendContainerID == "" {
 		state.BackendContainerID = info.id
-		if err := persistDesktopState(statePath, state, d.options.NetworkPolicyReference); err != nil {
+		if err := persistDesktopState(statePath, state, d.options.policyReferences()...); err != nil {
 			return providerdesktop.AllocationReceipt{}, errors.Join(providerdesktop.ErrAllocationUnknown, err)
 		}
 	}
@@ -544,7 +550,7 @@ func (d *Driver) startAndProbe(ctx context.Context, statePath string, state desk
 		if _, err := d.brokerDescriptor(ctx, state.BackendContainerID, state.Network.Slot); err == nil {
 			if !state.Ready {
 				state.Ready = true
-				if err := persistDesktopState(statePath, state, d.options.NetworkPolicyReference); err != nil {
+				if err := persistDesktopState(statePath, state, d.options.policyReferences()...); err != nil {
 					return providerdesktop.AllocationReceipt{}, errors.Join(providerdesktop.ErrAllocationUnknown, err)
 				}
 			}
@@ -588,7 +594,7 @@ func (d *Driver) observe(ctx context.Context, allocation providerdesktop.Allocat
 	if err != nil {
 		return providerdesktop.AllocationObservation{}, err
 	}
-	state, err := loadDesktopState(statePath, d.options.NetworkPolicyReference)
+	state, err := loadDesktopState(statePath, d.options.policyReferences()...)
 	if errors.Is(err, os.ErrNotExist) {
 		observation.State = providerdesktop.AllocationAbsent
 		return observation, observation.Validate(allocation)
@@ -667,7 +673,7 @@ func (d *Driver) attach(ctx context.Context, receipt providerdesktop.AllocationR
 	if err != nil {
 		return providerdesktop.Attachment{}, err
 	}
-	state, err := loadDesktopState(statePath, d.options.NetworkPolicyReference)
+	state, err := loadDesktopState(statePath, d.options.policyReferences()...)
 	if errors.Is(err, os.ErrNotExist) {
 		return providerdesktop.Attachment{}, providerdesktop.ErrDesktopNotFound
 	}
@@ -736,7 +742,7 @@ func (d *Driver) cleanup(ctx context.Context, receipt providerdesktop.Allocation
 	if err != nil {
 		return err
 	}
-	state, err := loadDesktopState(statePath, d.options.NetworkPolicyReference)
+	state, err := loadDesktopState(statePath, d.options.policyReferences()...)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -981,12 +987,12 @@ func (d *Driver) checkCapacity(directory string) error {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
-		if _, err := loadDesktopState(filepath.Join(directory, entry.Name()), d.options.NetworkPolicyReference); err != nil {
+		if _, err := loadDesktopState(filepath.Join(directory, entry.Name()), d.options.policyReferences()...); err != nil {
 			return err
 		}
 		sandboxCount++
 	}
-	controllerCount, err := countDesktopStates(d.dataRoot, d.options.NetworkPolicyReference)
+	controllerCount, err := countDesktopStates(d.dataRoot, d.options.policyReferences()...)
 	if err != nil {
 		return err
 	}

@@ -19,6 +19,7 @@ const (
 	SandboxLabel            = "io.github.shell-echo.sandbox.provider-sandbox-id"
 	BrowserSessionLabel     = "io.github.shell-echo.sandbox.browser-session-id"
 	DesktopSessionLabel     = "io.github.shell-echo.sandbox.desktop-session-id"
+	CodingAllocationLabel   = "io.github.shell-echo.sandbox.coding-allocation-id"
 	RuntimeProfileLabel     = "io.github.shell-echo.sandbox.runtime-profile"
 	WorkloadRoleLabel       = "io.github.shell-echo.sandbox.restricted-workload-role"
 	WorkloadIdentityLabel   = "io.github.shell-echo.sandbox.restricted-workload-identity"
@@ -37,11 +38,12 @@ type workloadRole uint8
 const (
 	roleBrowser workloadRole = iota + 1
 	roleDesktop
+	roleCoding
 )
 
-// Identity is deliberately sealed: callers can construct only Browser or
-// Desktop identities and cannot inject a role, workload name, owner, session
-// label, or runtime profile.
+// Identity is deliberately sealed: callers can construct only Browser,
+// Desktop, or Coding identities and cannot inject a role, workload name,
+// owner, session label, or runtime profile.
 type Identity struct {
 	role       workloadRole
 	namespace  string
@@ -60,6 +62,10 @@ func DesktopIdentity(namespace, controller, sandbox, session string, generation,
 	return newIdentity(roleDesktop, namespace, controller, sandbox, session, generation, fence)
 }
 
+func CodingIdentity(namespace, controller, sandbox, allocation string, generation, fence int64) (Identity, error) {
+	return newIdentity(roleCoding, namespace, controller, sandbox, allocation, generation, fence)
+}
+
 func newIdentity(role workloadRole, namespace, controller, sandbox, session string, generation, fence int64) (Identity, error) {
 	identity := Identity{role: role, namespace: namespace, controller: controller, sandbox: sandbox, session: session, generation: generation, fence: fence}
 	if identity.Validate() != nil {
@@ -69,7 +75,7 @@ func newIdentity(role workloadRole, namespace, controller, sandbox, session stri
 }
 
 func (i Identity) Validate() error {
-	if i.role != roleBrowser && i.role != roleDesktop || i.generation < 1 || i.fence < 1 {
+	if (i.role != roleBrowser && i.role != roleDesktop && i.role != roleCoding) || i.generation < 1 || i.fence < 1 {
 		return ErrInvalidIdentity
 	}
 	for _, value := range []string{i.namespace, i.controller, i.sandbox, i.session} {
@@ -81,13 +87,16 @@ func (i Identity) Validate() error {
 }
 
 func (i Identity) Role() string {
-	if i.role == roleBrowser {
+	switch i.role {
+	case roleBrowser:
 		return "browser"
-	}
-	if i.role == roleDesktop {
+	case roleDesktop:
 		return "desktop"
+	case roleCoding:
+		return "coding"
+	default:
+		return ""
 	}
-	return ""
 }
 
 func (i Identity) Namespace() string  { return i.namespace }
@@ -101,68 +110,90 @@ func (i Identity) WorkloadName() string {
 	if i.Validate() != nil {
 		return ""
 	}
+	if i.role == roleCoding {
+		digest := sha256.Sum256([]byte(i.sandbox))
+		return "sandbox-provider-" + hex.EncodeToString(digest[:12])
+	}
 	digest := sha256.Sum256([]byte(i.sandbox + "\x00" + i.session))
 	return "sandbox-" + i.Role() + "-" + hex.EncodeToString(digest[:16])
 }
 
 func (i Identity) SessionLabel() string {
-	if i.role == roleBrowser {
+	switch i.role {
+	case roleBrowser:
 		return BrowserSessionLabel
-	}
-	if i.role == roleDesktop {
+	case roleDesktop:
 		return DesktopSessionLabel
+	case roleCoding:
+		return CodingAllocationLabel
+	default:
+		return ""
 	}
-	return ""
 }
 
 func (i Identity) Owner() string {
-	if i.role == roleBrowser {
+	switch i.role {
+	case roleBrowser:
 		return "provider-browser-runtime"
-	}
-	if i.role == roleDesktop {
+	case roleDesktop:
 		return "provider-desktop-runtime"
+	case roleCoding:
+		return "provider-lifecycle"
+	default:
+		return ""
 	}
-	return ""
 }
 
 func (i Identity) RuntimeProfile() string {
-	if i.role == roleBrowser {
+	switch i.role {
+	case roleBrowser:
 		return "sandbox-browser-v1"
-	}
-	if i.role == roleDesktop {
+	case roleDesktop:
 		return "sandbox-desktop-v1"
+	case roleCoding:
+		return "sandbox-coding-shell-v1"
+	default:
+		return ""
 	}
-	return ""
 }
 
 func (i Identity) NetworkPrefix() string {
-	if i.role == roleBrowser {
+	switch i.role {
+	case roleBrowser:
 		return "sandbox-browser-egress-"
-	}
-	if i.role == roleDesktop {
+	case roleDesktop:
 		return "sandbox-desktop-egress-"
+	case roleCoding:
+		return "sandbox-coding-egress-"
+	default:
+		return ""
 	}
-	return ""
 }
 
 func (i Identity) GatewayPrefix() string {
-	if i.role == roleBrowser {
+	switch i.role {
+	case roleBrowser:
 		return "sandbox-browser-gateway-"
-	}
-	if i.role == roleDesktop {
+	case roleDesktop:
 		return "sandbox-desktop-gateway-"
+	case roleCoding:
+		return "sandbox-coding-gateway-"
+	default:
+		return ""
 	}
-	return ""
 }
 
 func (i Identity) LeasePrefix() string {
-	if i.role == roleBrowser {
+	switch i.role {
+	case roleBrowser:
 		return "browser-egress-"
-	}
-	if i.role == roleDesktop {
+	case roleDesktop:
 		return "desktop-egress-"
+	case roleCoding:
+		return "coding-egress-"
+	default:
+		return ""
 	}
-	return ""
 }
 
 func (i Identity) Digest() string {

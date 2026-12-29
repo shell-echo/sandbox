@@ -43,7 +43,7 @@ func (d *Driver) OpenMedia(ctx context.Context, authority providerdesktop.MediaA
 		return nil, err
 	}
 	_ = directory
-	state, err := loadDesktopState(statePath, d.options.NetworkPolicyReference)
+	state, err := loadDesktopState(statePath, d.options.policyReferences()...)
 	if err != nil || state.Receipt.Reference != authority.AllocationReference || state.Receipt.ConnectionGeneration != authority.ConnectionGeneration || !state.Receipt.ExpiresAt.Equal(authority.HandoffExpiresAt) {
 		return nil, providerdesktop.ErrDesktopNotFound
 	}

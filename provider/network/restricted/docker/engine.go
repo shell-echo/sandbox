@@ -9,6 +9,7 @@ import (
 type engine interface {
 	ping(context.Context) error
 	inspectImage(context.Context, string) (imageInfo, error)
+	listNetworkSubnets(context.Context) ([]netip.Prefix, error)
 	inspectNetwork(context.Context, string) (networkInfo, error)
 	createNetwork(context.Context, networkRequest) error
 	removeNetwork(context.Context, string) error
@@ -16,8 +17,15 @@ type engine interface {
 	createContainer(context.Context, containerRequest) error
 	connectNetwork(context.Context, string, string) error
 	startContainer(context.Context, string) error
+	stopContainer(context.Context, string, int) error
 	removeContainer(context.Context, string) error
 	close() error
+}
+
+type mountSpec struct {
+	source   string
+	target   string
+	readOnly bool
 }
 
 type imageInfo struct {
@@ -70,6 +78,7 @@ type containerRequest struct {
 	name, image, imageID, internalNetwork, internalAddress string
 	user                                                   string
 	labels, environment                                    map[string]string
+	mounts                                                 []mountSpec
 	memoryBytes, nanoCPUs, pidsLimit                       int64
 	stopTimeout                                            int
 }
@@ -93,6 +102,7 @@ type containerInfo struct {
 	publishAllPorts     bool
 	portBindings        int
 	binds, mounts       int
+	mountSpecs          []mountSpec
 	tmpfs               map[string]string
 	dns, extraHosts     int
 	capAdd, capDrop     []string

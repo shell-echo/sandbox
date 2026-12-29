@@ -113,6 +113,10 @@ max_token_lifetime_seconds = 900
 # base_revision_id = 'base-coding-v1'
 # base_revision_digest = 'sha256:<64 hex>'
 # policy_digest = 'sha256:<64 hex>'
+# # Optional opt-in restricted egress policy reference for non-v3 Coding
+# # (empty keeps NetworkMode = 'none'; when set, requires matching policy in
+# # [provider_process.coding.restricted_network] on Provider v2):
+# # network_policy_reference = 'coding-approved-web'
 
 # Production schema changes are a separate one-shot OS process:
 # `sandbox product migrate -c /absolute/migration.toml`.
@@ -271,6 +275,42 @@ staging_root = ''
 active_content_command = []
 malware_command = []
 
+# Optional opt-in restricted egress gateway for non-v3 Coding (`sandbox.provider-process.v2`
+# or legacy local_candidate). Omitting this section keeps all Coding containers airgapped
+# (`NetworkMode = 'none'`). Explicitly rejected fail-closed on `sandbox.provider-process.v3`.
+# [provider_process.coding.restricted_network]
+# host = ''                      # must match provider_process.coding.lifecycle.host
+# gateway_image = ''             # immutable local image ID or @sha256: digest-pinned gateway image
+# uplink_network = ''            # explicit operator-owned bridge network (never bridge/default/host)
+# supernet = ''                  # optional RFC1918 supernet for per-sandbox /28 internal bridges (empty defaults to 10.128.0.0/9; 16 subnets per /24)
+# namespace = 'default'          # must match provider_process.coding.lifecycle.namespace
+# controller_id = ''             # must match provider_process.coding.lifecycle.controller_id
+# memory_bytes = 134217728
+# nano_cpus = 500000000
+# pids_limit = 64
+# operation_timeout_seconds = 90
+# stop_timeout_seconds = 10
+#
+# [[provider_process.coding.restricted_network.policies]]
+# reference = 'coding-approved-web'
+# mode = 'allowlist'             # allowlist (default) | public_web
+# allowed_hosts = ['pypi.org', '*.pythonhosted.org']
+# denied_hosts = []              # bare domain denies apex + subdomains in both modes
+# allow_redirects = false
+# max_tunnels_per_slot = 64      # 1..256 (0 uses safe default)
+# max_tunnel_bytes_total = 0     # bytes per tunnel (up to 4 GiB)
+# max_slot_bytes_total = 0       # cumulative bytes per sandbox (up to 64 GiB)
+# max_tunnel_bytes_per_second = 0
+# max_dns_qps = 0                # 1..1000
+# max_connect_qps = 0            # 1..1000
+# max_response_bytes = 0         # 1024..512 MiB
+# idle_timeout_seconds = 0       # 1..600
+# max_tunnel_duration_seconds = 0 # 1..3600
+# upstream_proxy = ''            # optional http://, https://, or socks5:// (no embedded creds)
+# upstream_resolve_dns = false
+# upstream_credentials_file = '' # optional mode-0600 file bound read-only into gateway
+# upstream_ca_file = ''          # optional PEM CA bundle (requires https:// upstream_proxy)
+
 # desktop profile: the image must equal the repository-locked publication;
 # runtime and restricted-egress ownership identities must match exactly.
 [provider_process.desktop]
@@ -324,6 +364,8 @@ executable_digest = ''
 host = ''
 gateway_image = ''
 uplink_network = ''
+# Optional RFC1918 supernet for per-sandbox /28 internal bridges (empty defaults to 10.128.0.0/9; 16 subnets per /24).
+supernet = ''
 namespace = 'default'
 controller_id = ''
 memory_bytes = 134217728
@@ -332,9 +374,28 @@ pids_limit = 64
 operation_timeout_seconds = 90
 stop_timeout_seconds = 10
 
+# Multiple named policies may be configured per controller; each policy supports
+# allowlist (exact or PSL-guarded '*.domain') or public_web, denied_hosts,
+# redirect/byte/QPS/duration limits, and optional corporate upstream_proxy.
 #[[provider_process.desktop.restricted_network.policies]]
 #reference = 'desktop-egress-policy-1'
+#mode = 'allowlist'
 #allowed_hosts = ['packages.example.test']
+#denied_hosts = []
+#allow_redirects = false
+#max_tunnels_per_slot = 0
+#max_tunnel_bytes_total = 0
+#max_slot_bytes_total = 0
+#max_tunnel_bytes_per_second = 0
+#max_dns_qps = 0
+#max_connect_qps = 0
+#max_response_bytes = 0
+#idle_timeout_seconds = 0
+#max_tunnel_duration_seconds = 0
+#upstream_proxy = ''
+#upstream_resolve_dns = false
+#upstream_credentials_file = ''
+#upstream_ca_file = ''
 
 # The Provider API is a separate, default-disabled mTLS listener. Enabling it
 # requires replacing every placeholder below. Its port must differ from
@@ -526,6 +587,8 @@ host = ''
 gateway_image = ''
 # Must name an explicitly operator-owned network, never bridge/default/host.
 uplink_network = ''
+# Optional RFC1918 supernet for per-sandbox /28 internal bridges (empty defaults to 10.128.0.0/9; 16 subnets per /24).
+supernet = ''
 namespace = 'default'
 controller_id = ''
 memory_bytes = 134217728
@@ -534,6 +597,8 @@ pids_limit = 64
 operation_timeout_seconds = 90
 stop_timeout_seconds = 10
 
+# Multiple named policies may be configured per controller (allowlist or public_web,
+# wildcard allowed_hosts, denied_hosts, limits, and optional corporate upstream_proxy).
 [[server.provider.browser.restricted_network.policies]]
 reference = 'browser-egress-policy-1'
 allowed_hosts = []
@@ -961,17 +1026,20 @@ receipts_file = ''                        # optional clean absolute path (defaul
 max_retained_erased = 4096                # 16..65536
 
 # Optional operator-predefined outbound egress policies (referenced by
-# network_policy_ref when creating a workspace; containers remain NetworkMode = 'none'
-# and route allowed HTTPS/HTTP traffic over a per-slot host-enforced UDS proxy).
+# network_policy_ref when creating a workspace; enforced identically across
+# [composable.egress_gateway] and [composable.uds].egress_socket_root via
+# internal/egresscore).
 #
-# Strict exact-host allowlist mode (default):
+# Strict allowlist mode (default; supports exact hosts, PSL-guarded '*.example.com'
+# wildcards, and denied_hosts exclusions):
 # [composable.network_policies.dev-approved-web]
 # mode = 'allowlist'
-# allowed_hosts = ['docs.python.org', 'api.github.com']
+# allowed_hosts = ['docs.python.org', '*.github.com']
+# denied_hosts = ['admin.github.com']
 # allowed_ports = [443]
 # allow_redirects = false
 # max_response_bytes = 33554432
-# timeout_seconds = 30
+# timeout_seconds = 30                    # 5..60
 #
 # General public-web research mode (non-overridable bare-IP, internal-suffix,
 # private/metadata CIDR, DNS-rebinding, and TLS SNI protections remain enforced):
@@ -980,18 +1048,24 @@ max_retained_erased = 4096                # 16..65536
 # allowed_ports = [80, 443]
 # denied_hosts = ['internal.example.com', '*.restricted.example.org']
 # allow_redirects = true
-# max_response_bytes = 33554432
-# timeout_seconds = 30
-# # Optional per-slot / per-tunnel quota controls (enforced by egress_gateway;
+# max_response_bytes = 33554432           # 1024..512 MiB
+# timeout_seconds = 30                    # 5..60
+# # Optional per-slot / per-tunnel quota controls (enforced by BOTH transports;
 # # 0 uses safe defaults from internal/egresscore):
-# # max_tunnels_per_slot = 64               # 1..512
-# # max_tunnel_bytes_total = 67108864       # 64 MiB per tunnel (up to 16 GiB)
-# # max_tunnel_bytes_per_second = 10485760  # 10 MiB/s per tunnel (up to 1 GiB/s)
-# # max_dns_qps = 20                        # 1..500 DNS queries/s per slot
-# # max_connect_qps = 30                    # 1..500 new connections/s per slot
-# # Optional host-only upstream proxy (http://, https://, or socks5://).
+# # max_tunnels_per_slot = 64               # 1..256
+# # max_tunnel_bytes_total = 67108864       # 64 MiB per tunnel (up to 4 GiB)
+# # max_slot_bytes_total = 1073741824       # 1 GiB cumulative per slot (up to 64 GiB)
+# # max_tunnel_bytes_per_second = 10485760  # 10 MiB/s per tunnel (>= 1024)
+# # max_dns_qps = 20                        # 1..1000 DNS queries/s per slot (egress_gateway)
+# # max_connect_qps = 30                    # 1..1000 new connections/s per slot
+# # idle_timeout_seconds = 60               # 1..600
+# # max_tunnel_duration_seconds = 600       # 1..3600
+# # Optional operator-controlled corporate upstream proxy (http://, https://, or socks5://).
+# # Supported on both egress_gateway (non-loopback, file-loaded creds only) and uds_proxy.
 # # Never exposed to containers or GET /composable/network-policies.
-# # upstream_proxy = 'http://127.0.0.1:7890'
+# # upstream_proxy = 'https://proxy.corp.example:8443'
+# # upstream_proxy_credentials_file = '/run/sandbox/upstream-proxy.creds' # mode 0600, bound read-only into gateway
+# # upstream_proxy_ca_file = '/etc/sandbox/corp-proxy-ca.pem'             # requires https:// upstream_proxy
 # # upstream_resolve_dns = false            # set true only for trusted proxies when host DNS cannot resolve external names
 
 # Declarative optional capabilities (startup-compiled, runtime-immutable).

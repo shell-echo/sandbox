@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shell-echo/sandbox/internal/egressproxy"
 	"github.com/shell-echo/sandbox/internal/netpolicy"
 )
 
@@ -31,13 +33,17 @@ type upstreamProxyConfig struct {
 	hasAuth    bool
 	resolveDNS bool
 	rawURL     *url.URL
+	rootCAs    *x509.CertPool
 }
 
-func parseUpstreamProxyConfig(raw string, resolveDNS bool) (*upstreamProxyConfig, error) {
+func parseUpstreamProxyConfig(raw string, resolveDNS bool, credsFile, caFile string) (*upstreamProxyConfig, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		if resolveDNS {
 			return nil, fmt.Errorf("%w: upstream_resolve_dns requires upstream_proxy", ErrInvalidPolicy)
+		}
+		if strings.TrimSpace(credsFile) != "" || strings.TrimSpace(caFile) != "" {
+			return nil, fmt.Errorf("%w: upstream_proxy credentials/CA files require upstream_proxy", ErrInvalidPolicy)
 		}
 		return nil, nil
 	}
@@ -84,6 +90,9 @@ func parseUpstreamProxyConfig(raw string, resolveDNS bool) (*upstreamProxyConfig
 		rawURL:     u,
 	}
 	if u.User != nil {
+		if strings.TrimSpace(credsFile) != "" {
+			return nil, fmt.Errorf("%w: upstream_proxy cannot embed credentials when upstream_proxy_credentials_file is set", ErrInvalidPolicy)
+		}
 		cfg.username = u.User.Username()
 		cfg.password, _ = u.User.Password()
 		if len(cfg.username) > 255 || len(cfg.password) > 255 ||
@@ -93,7 +102,34 @@ func parseUpstreamProxyConfig(raw string, resolveDNS bool) (*upstreamProxyConfig
 		}
 		cfg.hasAuth = true
 	}
+	if strings.TrimSpace(credsFile) != "" {
+		creds, err := egressproxy.LoadCredentialsFile(credsFile)
+		if err != nil {
+			return nil, fmt.Errorf("%w: load upstream_proxy_credentials_file: %v", ErrInvalidPolicy, err)
+		}
+		cfg.username = creds.Username
+		cfg.password = creds.Password
+		cfg.hasAuth = true
+	}
+	if strings.TrimSpace(caFile) != "" {
+		pool, err := egressproxy.LoadCACertPoolFile(caFile)
+		if err != nil {
+			return nil, fmt.Errorf("%w: load upstream_proxy_ca_file: %v", ErrInvalidPolicy, err)
+		}
+		cfg.rootCAs = pool
+	}
 	return cfg, nil
+}
+
+func (u *upstreamProxyConfig) httpProxyURL() *url.URL {
+	if u == nil || u.rawURL == nil {
+		return nil
+	}
+	cp := *u.rawURL
+	if u.hasAuth && cp.User == nil {
+		cp.User = url.UserPassword(u.username, u.password)
+	}
+	return &cp
 }
 
 func (u *upstreamProxyConfig) basicProxyAuthHeader() string {
@@ -212,30 +248,47 @@ func (c CompiledPolicy) dialViaUpstream(ctx context.Context, resolver netpolicy.
 	}
 }
 
-func (u *upstreamProxyConfig) dialProxyConn(ctx context.Context, dialer netpolicy.ContextDialer) (net.Conn, error) {
-	conn, err := dialer.DialContext(ctx, "tcp", u.addr)
-	if err != nil {
-		return nil, netpolicy.ErrDial
+const defaultUpstreamHandshakeTimeout = 15 * time.Second
+
+func (u *upstreamProxyConfig) dialProxyConn(ctx context.Context, dialer netpolicy.ContextDialer) (net.Conn, func() bool, error) {
+	deadline := time.Now().Add(defaultUpstreamHandshakeTimeout)
+	if existing, ok := ctx.Deadline(); ok && existing.Before(deadline) {
+		deadline = existing
 	}
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(deadline)
+	hsCtx, hsCancel := context.WithDeadline(ctx, deadline)
+	conn, err := dialer.DialContext(hsCtx, "tcp", u.addr)
+	if err != nil {
+		hsCancel()
+		return nil, nil, netpolicy.ErrDial
+	}
+	_ = conn.SetDeadline(deadline)
+	stopCancel := context.AfterFunc(hsCtx, func() {
+		_ = conn.SetDeadline(time.Now())
+		_ = conn.Close()
+	})
+	cleanup := func() bool {
+		stopped := stopCancel()
+		hsCancel()
+		return stopped
 	}
 	if u.scheme == "https" {
 		tlsConn := tls.Client(conn, &tls.Config{
 			MinVersion: tls.VersionTLS12,
 			ServerName: u.host,
+			RootCAs:    u.rootCAs,
 		})
-		if err := tlsConn.HandshakeContext(ctx); err != nil {
+		if err := tlsConn.HandshakeContext(hsCtx); err != nil {
+			_ = cleanup()
 			_ = conn.Close()
-			return nil, netpolicy.ErrDial
+			return nil, nil, netpolicy.ErrDial
 		}
-		return tlsConn, nil
+		return tlsConn, cleanup, nil
 	}
-	return conn, nil
+	return conn, cleanup, nil
 }
 
 func (u *upstreamProxyConfig) dialHTTPConnect(ctx context.Context, dialer netpolicy.ContextDialer, targetHost string, targetPort int) (net.Conn, error) {
-	conn, err := u.dialProxyConn(ctx, dialer)
+	conn, stopHandshake, err := u.dialProxyConn(ctx, dialer)
 	if err != nil {
 		return nil, err
 	}
@@ -253,17 +306,24 @@ func (u *upstreamProxyConfig) dialHTTPConnect(ctx context.Context, dialer netpol
 	}
 	req.WriteString("\r\n")
 	if _, err := io.WriteString(conn, req.String()); err != nil {
+		_ = stopHandshake()
 		_ = conn.Close()
 		return nil, netpolicy.ErrDial
 	}
 	br := bufio.NewReader(io.LimitReader(conn, 16<<10))
 	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
 	if err != nil {
+		_ = stopHandshake()
 		_ = conn.Close()
 		return nil, netpolicy.ErrDial
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		_ = stopHandshake()
+		_ = conn.Close()
+		return nil, netpolicy.ErrDial
+	}
+	if !stopHandshake() || ctx.Err() != nil {
 		_ = conn.Close()
 		return nil, netpolicy.ErrDial
 	}
@@ -277,33 +337,42 @@ func (u *upstreamProxyConfig) dialHTTPConnect(ctx context.Context, dialer netpol
 	return conn, nil
 }
 
-func (u *upstreamProxyConfig) socks5Handshake(ctx context.Context, dialer netpolicy.ContextDialer) (net.Conn, error) {
-	conn, err := u.dialProxyConn(ctx, dialer)
+func (u *upstreamProxyConfig) socks5Handshake(ctx context.Context, dialer netpolicy.ContextDialer) (net.Conn, func() bool, error) {
+	conn, stopHandshake, err := u.dialProxyConn(ctx, dialer)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var methods []byte
 	if u.hasAuth {
-		methods = []byte{0x05, 0x02, 0x00, 0x02}
+		// Never offer 0x00 (no-auth) when operator credentials are configured.
+		methods = []byte{0x05, 0x01, 0x02}
 	} else {
 		methods = []byte{0x05, 0x01, 0x00}
 	}
 	if _, err := conn.Write(methods); err != nil {
+		_ = stopHandshake()
 		_ = conn.Close()
-		return nil, netpolicy.ErrDial
+		return nil, nil, netpolicy.ErrDial
 	}
 	var sel [2]byte
 	if _, err := io.ReadFull(conn, sel[:]); err != nil || sel[0] != 0x05 {
+		_ = stopHandshake()
 		_ = conn.Close()
-		return nil, netpolicy.ErrDial
+		return nil, nil, netpolicy.ErrDial
 	}
 	switch sel[1] {
 	case 0x00:
+		if u.hasAuth {
+			_ = stopHandshake()
+			_ = conn.Close()
+			return nil, nil, netpolicy.ErrDial
+		}
 		// No authentication required.
 	case 0x02:
 		if !u.hasAuth {
+			_ = stopHandshake()
 			_ = conn.Close()
-			return nil, netpolicy.ErrDial
+			return nil, nil, netpolicy.ErrDial
 		}
 		buf := make([]byte, 0, 3+len(u.username)+len(u.password))
 		buf = append(buf, 0x01, byte(len(u.username)))
@@ -311,28 +380,33 @@ func (u *upstreamProxyConfig) socks5Handshake(ctx context.Context, dialer netpol
 		buf = append(buf, byte(len(u.password)))
 		buf = append(buf, u.password...)
 		if _, err := conn.Write(buf); err != nil {
+			_ = stopHandshake()
 			_ = conn.Close()
-			return nil, netpolicy.ErrDial
+			return nil, nil, netpolicy.ErrDial
 		}
 		var authResp [2]byte
-		if _, err := io.ReadFull(conn, authResp[:]); err != nil || authResp[1] != 0x00 {
+		if _, err := io.ReadFull(conn, authResp[:]); err != nil || authResp[0] != 0x01 || authResp[1] != 0x00 {
+			_ = stopHandshake()
 			_ = conn.Close()
-			return nil, netpolicy.ErrDial
+			return nil, nil, netpolicy.ErrDial
 		}
 	default:
+		_ = stopHandshake()
 		_ = conn.Close()
-		return nil, netpolicy.ErrDial
+		return nil, nil, netpolicy.ErrDial
 	}
-	return conn, nil
+	return conn, stopHandshake, nil
 }
 
-func finishSOCKS5Connect(conn net.Conn, req []byte) (net.Conn, error) {
+func finishSOCKS5Connect(ctx context.Context, conn net.Conn, stopHandshake func() bool, req []byte) (net.Conn, error) {
 	if _, err := conn.Write(req); err != nil {
+		_ = stopHandshake()
 		_ = conn.Close()
 		return nil, netpolicy.ErrDial
 	}
 	var hdr [4]byte
 	if _, err := io.ReadFull(conn, hdr[:]); err != nil || hdr[0] != 0x05 || hdr[1] != 0x00 {
+		_ = stopHandshake()
 		_ = conn.Close()
 		return nil, netpolicy.ErrDial
 	}
@@ -345,15 +419,22 @@ func finishSOCKS5Connect(conn net.Conn, req []byte) (net.Conn, error) {
 	case 0x03:
 		var l [1]byte
 		if _, err := io.ReadFull(conn, l[:]); err != nil {
+			_ = stopHandshake()
 			_ = conn.Close()
 			return nil, netpolicy.ErrDial
 		}
 		discardLen = int(l[0]) + 2
 	default:
+		_ = stopHandshake()
 		_ = conn.Close()
 		return nil, netpolicy.ErrDial
 	}
 	if _, err := io.CopyN(io.Discard, conn, int64(discardLen)); err != nil {
+		_ = stopHandshake()
+		_ = conn.Close()
+		return nil, netpolicy.ErrDial
+	}
+	if !stopHandshake() || ctx.Err() != nil {
 		_ = conn.Close()
 		return nil, netpolicy.ErrDial
 	}
@@ -362,7 +443,7 @@ func finishSOCKS5Connect(conn net.Conn, req []byte) (net.Conn, error) {
 }
 
 func (u *upstreamProxyConfig) dialSOCKS5IP(ctx context.Context, dialer netpolicy.ContextDialer, ip net.IP, port int) (net.Conn, error) {
-	conn, err := u.socks5Handshake(ctx, dialer)
+	conn, stopHandshake, err := u.socks5Handshake(ctx, dialer)
 	if err != nil {
 		return nil, err
 	}
@@ -378,17 +459,18 @@ func (u *upstreamProxyConfig) dialSOCKS5IP(ctx context.Context, dialer netpolicy
 		copy(req[4:20], ip16)
 		binary.BigEndian.PutUint16(req[20:22], uint16(port))
 	} else {
+		_ = stopHandshake()
 		_ = conn.Close()
 		return nil, netpolicy.ErrDenied
 	}
-	return finishSOCKS5Connect(conn, req)
+	return finishSOCKS5Connect(ctx, conn, stopHandshake, req)
 }
 
 func (u *upstreamProxyConfig) dialSOCKS5Domain(ctx context.Context, dialer netpolicy.ContextDialer, host string, port int) (net.Conn, error) {
 	if len(host) == 0 || len(host) > 255 {
 		return nil, netpolicy.ErrDenied
 	}
-	conn, err := u.socks5Handshake(ctx, dialer)
+	conn, stopHandshake, err := u.socks5Handshake(ctx, dialer)
 	if err != nil {
 		return nil, err
 	}
@@ -396,7 +478,7 @@ func (u *upstreamProxyConfig) dialSOCKS5Domain(ctx context.Context, dialer netpo
 	req[0], req[1], req[2], req[3], req[4] = 0x05, 0x01, 0x00, 0x03, byte(len(host))
 	copy(req[5:5+len(host)], host)
 	binary.BigEndian.PutUint16(req[5+len(host):], uint16(port))
-	return finishSOCKS5Connect(conn, req)
+	return finishSOCKS5Connect(ctx, conn, stopHandshake, req)
 }
 
 type bufferedPrefixConn struct {

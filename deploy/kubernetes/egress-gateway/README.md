@@ -38,5 +38,9 @@ Kubernetes with standard `NetworkPolicy` enforcement.
   docker build -t sandbox/egress-gateway:local -f profiles/egress-gateway/Dockerfile .
   ```
 - Allowlist `net.ipv4.ip_unprivileged_port_start` in kubelet
-  `--allowed-unsafe-sysctls` (or use a CNI/iptables redirect to high ports).
+  `--allowed-unsafe-sysctls`, **or** avoid unsafe sysctls altogether by setting
+  unprivileged ports (`dns_port: 5353`, `http_port: 8080`, `https_port: 8443`)
+  with `"listen_address": "0.0.0.0"` and `"advertised_address": "<Service ClusterIP>"`
+  behind a `Service` mapping `53/80/443 -> 5353/8080/8443` (as demonstrated in
+  `deploy/kubernetes/enterprise/egress-gateway.yaml`).
 - Use a CNI plugin that enforces `NetworkPolicy` (e.g. Cilium, Calico, Antrea).

@@ -369,9 +369,13 @@ func (c *Coordinator) reconcileTerminate(ctx context.Context, operation lifecycl
 		}
 		operation, sandbox = updated, terminating
 	}
+	inspectPresence := c.driver.Inspect
+	if presenceInspector, ok := c.driver.(TerminationPresenceInspector); ok {
+		inspectPresence = presenceInspector.InspectForTermination
+	}
 	operationContext, cancel := c.operationContext(ctx, operation.Deadline)
 	defer cancel()
-	observation, inspectErr := c.driver.Inspect(operationContext, sandbox.ID)
+	observation, inspectErr := inspectPresence(operationContext, sandbox.ID)
 	if inspectErr != nil {
 		return c.markUnknown(ctx, operation, sandbox, "termination_inspect_unknown", inspectErr)
 	}
@@ -384,7 +388,7 @@ func (c *Coordinator) reconcileTerminate(ctx context.Context, operation lifecycl
 	if err := cleaner.Remove(operationContext, sandbox.ID); err != nil {
 		return c.markUnknown(ctx, operation, sandbox, "runtime_remove_unknown", err)
 	}
-	observation, err := c.driver.Inspect(operationContext, sandbox.ID)
+	observation, err := inspectPresence(operationContext, sandbox.ID)
 	if err != nil || observation.State != RuntimeAbsent {
 		return c.markUnknown(ctx, operation, sandbox, "termination_confirmation_unknown", errors.Join(ErrUnknownRuntime, err))
 	}

@@ -76,6 +76,7 @@ func InitWithComposable(engine *gonic.Engine, instances instance.Service, compos
 		engine.GET("/composable/workspaces", rd, ch.listWorkspaces)
 		engine.GET("/composable/workspaces/:id", rd, ch.inspectWorkspace)
 		engine.GET("/composable/workspaces/:id/changes", rd, ch.workspaceChanges)
+		engine.GET("/composable/workspaces/:id/egress/events", rd, ch.workspaceEgressEvents)
 		engine.POST("/composable/workspaces/:id/slots", rw, ch.attachSlot)
 		engine.POST("/composable/workspaces/:id/capabilities/:capability/ensure", rw, ch.ensureCapability)
 		engine.POST("/composable/workspaces/:id/exec", rw, ch.execInWorkspace)

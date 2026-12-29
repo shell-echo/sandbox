@@ -271,6 +271,29 @@ func (h composableHandler) listNetworkPolicies(c *gonic.Context) {
 	c.Resp(h.manager.ListNetworkPolicies())
 }
 
+func (h composableHandler) workspaceEgressEvents(c *gonic.Context) {
+	principal, ok := middleware.PrincipalFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})
+		return
+	}
+	limit := 64
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 1 || v > 64 {
+			c.Resp(internal.ErrInstanceInvalidSpec.Wrap(errors.New("limit must be between 1 and 64")))
+			return
+		}
+		limit = v
+	}
+	events, err := h.manager.ListWorkspaceEgressEventsForTenant(principal.TenantID, c.Param("id"), limit)
+	if err != nil {
+		c.Resp(mapComposableError(err))
+		return
+	}
+	c.Resp(events)
+}
+
 func (h composableHandler) reloadCapabilitiesHandler(c *gonic.Context) {
 	if _, ok := middleware.PrincipalFromContext(c); !ok {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, map[string]any{"code": "unauthorized", "message": "authentication required"})

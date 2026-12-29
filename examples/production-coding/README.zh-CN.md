@@ -66,3 +66,13 @@
 ```
 
 > **说明**：`--live` 调用 `TestProductProductionCodingExecutionEndToEnd`，在隔离临时环境中动态生成测试 PKI、材料代理、数据库角色与容器夹具以验证真实二进制链路，不会直接运行上述未配置的起步占位文件。
+
+## 可选按需开启受限出站网络（仅限 v2）
+
+默认情况下，全部生产 Coding 容器均处于完全断网隔离态（`NetworkMode = "none"`）。在 Provider v2（`sandbox.provider-process.v2`）下，若业务确实需要受控出站（例如拉取白名单依赖源或经企业上游代理访问公网，同时严禁访问 RFC1918 私网与云元数据），可显式按需开启：
+
+1. 在 `provider.toml` 中配置 `[provider_process.coding.restricted_network]` 及一条或多条 `[[provider_process.coding.restricted_network.policies]]`（其 `host`、`namespace`、`controller_id` 必须与 `coding.lifecycle` 严格一致，并指定摘要锁定的网关镜像与运维自建 `uplink_network`）。
+2. 在 `product.toml` 的 `[product_process.provider_execution.coding_profile]` 下配置对应的 `network_policy_reference = "<ref>"`。
+3. 上线前对 `provider.toml` 运行 `sandbox doctor --strict`，自动核验网关镜像、上行网络与策略配置。
+
+> **安全边界**：Phase 6 v3 Coding（`sandbox.provider-process.v3`）无条件 fail-closed 拒绝 `[provider_process.coding.restricted_network]`，始终保持严格 `NetworkMode = "none"`。

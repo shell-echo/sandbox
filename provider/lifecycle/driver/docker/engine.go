@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -53,18 +54,22 @@ type createRequest struct {
 	init             *bool
 	user             string
 	readonly         bool
+	networkMode      string
+	dns              []string
 	tmpfs            map[string]string
 	mounts           []bindMount
 }
 
 type containerInfo struct {
-	id         string
-	labels     map[string]string
-	status     string
-	running    bool
-	paused     bool
-	restarting bool
-	dead       bool
+	id          string
+	labels      map[string]string
+	status      string
+	networkMode string
+	dns         []string
+	running     bool
+	paused      bool
+	restarting  bool
+	dead        bool
 }
 
 type execEngine interface {
@@ -185,6 +190,18 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 	for index, item := range request.mounts {
 		mounts[index] = mount.Mount{Type: mount.TypeBind, Source: item.source, Target: item.target, ReadOnly: item.readonly}
 	}
+	netMode := request.networkMode
+	if netMode == "" {
+		netMode = "none"
+	}
+	var dnsAddrs []netip.Addr
+	for _, rawDNS := range request.dns {
+		addr, err := netip.ParseAddr(rawDNS)
+		if err != nil {
+			return "", fmt.Errorf("invalid DNS address: %w", err)
+		}
+		dnsAddrs = append(dnsAddrs, addr)
+	}
 	result, err := e.client.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name: request.name,
 		Config: &container.Config{
@@ -192,7 +209,7 @@ func (e *mobyEngine) create(ctx context.Context, request createRequest) (string,
 			Labels: request.labels, StopTimeout: &request.stopTimeout, User: request.user,
 		},
 		HostConfig: &container.HostConfig{
-			NetworkMode: container.NetworkMode("none"), CapDrop: []string{"ALL"},
+			NetworkMode: container.NetworkMode(netMode), DNS: dnsAddrs, CapDrop: []string{"ALL"},
 			SecurityOpt: []string{"no-new-privileges:true"}, Init: request.init,
 			AutoRemove: false, ReadonlyRootfs: request.readonly, Tmpfs: request.tmpfs, Mounts: mounts,
 			LogConfig: container.LogConfig{Type: "local", Config: map[string]string{"max-size": "10m", "max-file": "3"}},
@@ -217,8 +234,19 @@ func (e *mobyEngine) inspect(ctx context.Context, id string) (containerInfo, err
 	if response.State == nil || response.Config == nil {
 		return containerInfo{}, errorsIncompleteInspect
 	}
+	var netMode string
+	var dns []string
+	if response.HostConfig != nil {
+		netMode = string(response.HostConfig.NetworkMode)
+		for _, addr := range response.HostConfig.DNS {
+			if addr.IsValid() {
+				dns = append(dns, addr.String())
+			}
+		}
+	}
 	return containerInfo{
 		id: response.ID, labels: response.Config.Labels, status: string(response.State.Status),
+		networkMode: netMode, dns: dns,
 		running: response.State.Running, paused: response.State.Paused,
 		restarting: response.State.Restarting, dead: response.State.Dead,
 	}, nil

@@ -23,15 +23,26 @@ type RuntimeReadiness interface {
 }
 
 type Driver struct {
-	runtime                RuntimeReadiness
-	networkPolicyReference string
+	runtime         RuntimeReadiness
+	allowedPolicies map[string]struct{}
 }
 
 func New(runtime RuntimeReadiness, networkPolicyReference string) (*Driver, error) {
-	if nilDependency(runtime) || providerlifecycle.ValidateIdentifier(networkPolicyReference) != nil {
+	return NewWithPolicies(runtime, networkPolicyReference)
+}
+
+func NewWithPolicies(runtime RuntimeReadiness, policyReferences ...string) (*Driver, error) {
+	if nilDependency(runtime) || len(policyReferences) == 0 || len(policyReferences) > 64 {
 		return nil, ErrInvalidDriver
 	}
-	return &Driver{runtime: runtime, networkPolicyReference: networkPolicyReference}, nil
+	allowed := make(map[string]struct{}, len(policyReferences))
+	for _, ref := range policyReferences {
+		if providerlifecycle.ValidateIdentifier(ref) != nil {
+			return nil, ErrInvalidDriver
+		}
+		allowed[ref] = struct{}{}
+	}
+	return &Driver{runtime: runtime, allowedPolicies: allowed}, nil
 }
 
 func (d *Driver) Create(ctx context.Context, sandbox providerlifecycle.Sandbox) error {
@@ -41,8 +52,10 @@ func (d *Driver) Create(ctx context.Context, sandbox providerlifecycle.Sandbox) 
 	if d == nil || nilDependency(d.runtime) || sandbox.Validate() != nil ||
 		sandbox.RuntimeProfile != providerlifecycle.DesktopRuntimeProfile ||
 		sandbox.Network.Mode != providerlifecycle.NetworkRestricted ||
-		!sandbox.Network.EgressGatewayRequired ||
-		sandbox.Network.PolicyReference != d.networkPolicyReference {
+		!sandbox.Network.EgressGatewayRequired {
+		return ErrInvalidDriver
+	}
+	if _, ok := d.allowedPolicies[sandbox.Network.PolicyReference]; !ok {
 		return ErrInvalidDriver
 	}
 	if err := d.runtime.Ready(ctx); err != nil {

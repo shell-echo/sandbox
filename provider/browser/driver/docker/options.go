@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -56,29 +57,30 @@ type ClockFunc func() time.Time
 func (f ClockFunc) Now() time.Time { return f() }
 
 type Options struct {
-	Host                     string
-	Image                    string
-	PullPolicy               PullPolicy
-	MemoryBytes              int64
-	NanoCPUs                 int64
-	PidsLimit                int64
-	InputsBytes              int64
-	TmpfsBytes               int64
-	WorkspaceBytes           int64
-	OutputsBytes             int64
-	OperationTimeoutSeconds  int
-	ProvenanceTimeoutSeconds int
-	PullTimeoutSeconds       int
-	StopTimeoutSeconds       int
-	DataRoot                 string
-	ManifestPath             string
-	SeccompPath              string
-	Namespace                string
-	ControllerID             string
-	NetworkPolicyReference   string
-	MaxSessionsPerSandbox    int
-	MaxSessionsPerController int
-	Clock                    Clock
+	Host                           string
+	Image                          string
+	PullPolicy                     PullPolicy
+	MemoryBytes                    int64
+	NanoCPUs                       int64
+	PidsLimit                      int64
+	InputsBytes                    int64
+	TmpfsBytes                     int64
+	WorkspaceBytes                 int64
+	OutputsBytes                   int64
+	OperationTimeoutSeconds        int
+	ProvenanceTimeoutSeconds       int
+	PullTimeoutSeconds             int
+	StopTimeoutSeconds             int
+	DataRoot                       string
+	ManifestPath                   string
+	SeccompPath                    string
+	Namespace                      string
+	ControllerID                   string
+	NetworkPolicyReference         string
+	AllowedNetworkPolicyReferences []string
+	MaxSessionsPerSandbox          int
+	MaxSessionsPerController       int
+	Clock                          Clock
 }
 
 type ProvenanceVerifier interface {
@@ -101,10 +103,10 @@ type NetworkAttachment struct {
 	Slot                   sandboxidentity.Slot
 }
 
-func (a NetworkAttachment) validate(expectedPolicy string) error {
+func (a NetworkAttachment) validate(allowedPolicies ...string) error {
 	resolver, resolverErr := netip.ParseAddr(a.GatewayAddress)
 	if !networkNamePattern.MatchString(a.DockerName) || !networkNamePattern.MatchString(a.GatewayContainer) ||
-		!privateValuePattern.MatchString(a.LeaseID) || a.PolicyReference != expectedPolicy ||
+		!privateValuePattern.MatchString(a.LeaseID) || len(allowedPolicies) == 0 || !slices.Contains(allowedPolicies, a.PolicyReference) ||
 		!digestPattern.MatchString(a.PolicyDigest) || !digestPattern.MatchString(a.WorkloadIdentityDigest) || resolverErr != nil || !resolver.Is4() || !resolver.IsPrivate() ||
 		!a.EgressGateway || a.Public || (a.Slot != (sandboxidentity.Slot{}) && a.Slot.Validate() != nil) {
 		return ErrNetworkUnavailable
@@ -168,11 +170,37 @@ func (o Options) validate() error {
 	if !privateValuePattern.MatchString(o.Namespace) || !privateValuePattern.MatchString(o.ControllerID) || !privateValuePattern.MatchString(o.NetworkPolicyReference) {
 		return fmt.Errorf("%w: invalid ownership or network policy identity", ErrInvalidOptions)
 	}
+	if len(o.AllowedNetworkPolicyReferences) > 0 {
+		if len(o.AllowedNetworkPolicyReferences) > 64 {
+			return fmt.Errorf("%w: too many network policies", ErrInvalidOptions)
+		}
+		seen := make(map[string]struct{}, len(o.AllowedNetworkPolicyReferences))
+		for _, ref := range o.AllowedNetworkPolicyReferences {
+			if !privateValuePattern.MatchString(ref) {
+				return fmt.Errorf("%w: invalid allowed network policy reference", ErrInvalidOptions)
+			}
+			seen[ref] = struct{}{}
+		}
+		if _, ok := seen[o.NetworkPolicyReference]; !ok {
+			return fmt.Errorf("%w: primary network_policy_reference must be included in allowed policies", ErrInvalidOptions)
+		}
+	}
 	if o.MaxSessionsPerSandbox != 1 ||
 		o.MaxSessionsPerController < o.MaxSessionsPerSandbox || o.MaxSessionsPerController > maxBrowserAllocations || o.Clock == nil {
 		return fmt.Errorf("%w: invalid capacity or clock", ErrInvalidOptions)
 	}
 	return nil
+}
+
+func (o Options) policyReferences() []string {
+	if len(o.AllowedNetworkPolicyReferences) == 0 {
+		return []string{o.NetworkPolicyReference}
+	}
+	return o.AllowedNetworkPolicyReferences
+}
+
+func (o Options) allowsNetworkPolicy(ref string) bool {
+	return slices.Contains(o.policyReferences(), ref)
 }
 
 func contextError(ctx context.Context) error {
