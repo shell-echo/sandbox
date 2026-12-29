@@ -105,4 +105,21 @@ func TestNewProductionHAComposableRuntimeFailClosedAndZeroValkeyAssembly(t *test
 	if haRT.Manager == nil || haRT.PGStore == nil || haRT.K8sRuntime == nil {
 		t.Fatalf("unexpected nil HA runtime components: %+v", haRT)
 	}
+
+	// RefLoader MUST propagate caller cancellation and PGStore outage errors
+	// so DestroySlot / InspectLiveSlot fail closed instead of reporting absent Pods.
+	canceledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := haRT.K8sRuntime.DestroySlot(canceledCtx, "slot-peer-owned", composable.DestroySlotRequest{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("DestroySlot with canceled ctx = %v, want context.Canceled", err)
+	}
+	if err := pg.Close(); err != nil {
+		t.Fatalf("pg.Close: %v", err)
+	}
+	if err := haRT.K8sRuntime.DestroySlot(ctx, "slot-peer-owned", composable.DestroySlotRequest{}); !errors.Is(err, pgstore.ErrStoreClosed) {
+		t.Fatalf("DestroySlot with closed PGStore = %v, want pgstore.ErrStoreClosed", err)
+	}
+	if _, err := haRT.K8sRuntime.InspectLiveSlot(ctx, "slot-peer-owned"); !errors.Is(err, pgstore.ErrStoreClosed) {
+		t.Fatalf("InspectLiveSlot with closed PGStore = %v, want pgstore.ErrStoreClosed", err)
+	}
 }

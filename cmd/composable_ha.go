@@ -74,20 +74,24 @@ func NewProductionHAComposableRuntime(ctx context.Context, cfg ProductionHACompo
 		return nil, fmt.Errorf("restore k8s slot identity anchors: %w", err)
 	}
 	// Wire lazy RuntimeRef lookup so multi-replica HA nodes hydrate anchors
-	// created by peer replicas on local cache miss (H-5).
-	cfg.K8sRuntime.SetRefLoader(func(slotID string) (*composable.RuntimeRef, bool) {
-		wss, err := cfg.PGStore.ListWorkspacesContext(context.Background())
+	// created by peer replicas on local cache miss (H-5). Propagate storage
+	// errors so callers fail closed instead of treating DB outages as absent Pods.
+	cfg.K8sRuntime.SetRefLoader(func(loadCtx context.Context, slotID string) (*composable.RuntimeRef, bool, error) {
+		if loadCtx == nil {
+			loadCtx = context.Background()
+		}
+		wss, err := cfg.PGStore.ListWorkspacesContext(loadCtx)
 		if err != nil {
-			return nil, false
+			return nil, false, err
 		}
 		for _, ws := range wss {
 			for _, sl := range ws.Slots {
 				if sl != nil && sl.SlotID == slotID && sl.RuntimeRef != nil {
-					return sl.RuntimeRef.Clone(), true
+					return sl.RuntimeRef.Clone(), true, nil
 				}
 			}
 		}
-		return nil, false
+		return nil, false, nil
 	})
 
 	opts := []composable.ManagerOption{

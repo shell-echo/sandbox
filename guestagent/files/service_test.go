@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -201,5 +202,60 @@ func TestServiceConfigurableLargeFileLimitAndRevisionIncludesSize(t *testing.T) 
 	entry, err := allow.Stat(context.Background(), "data.bin")
 	if err != nil || entry.SizeBytes != 5 {
 		t.Fatalf("Stat(within custom limit) = %#v, %v", entry, err)
+	}
+}
+
+func TestDigestFDDetectsSameSizeMtimeRestoredConcurrentModification(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "doc.txt")
+	if err := os.WriteFile(target, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	origInfo, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fd, err := unix.Open(target, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+
+	var before unix.Stat_t
+	if err := unix.Fstat(fd, &before); err != nil {
+		t.Fatal(err)
+	}
+
+	// Linux ext4 updates ctime with coarse kernel timer ticks (~4ms);
+	// cross at least one tick so restored-mtime mutations advance ctime.
+	time.Sleep(15 * time.Millisecond)
+
+	// Overwrite with identical byte length and restore the original mtime to
+	// simulate a writer masking a concurrent modification; ctime still changes.
+	f, err := os.OpenFile(target, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt([]byte("world"), 0); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(target, origInfo.ModTime(), origInfo.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	var after unix.Stat_t
+	if err := unix.Fstat(fd, &after); err != nil {
+		t.Fatal(err)
+	}
+	if before.Mtim != after.Mtim || before.Ctim == after.Ctim {
+		t.Fatalf("fixture did not restore mtime while advancing ctime: before=%+v after=%+v", before, after)
+	}
+
+	if _, err := digestFD(context.Background(), fd, before, MaxDigestFileBytes); !errors.Is(err, ErrConcurrentModification) {
+		t.Fatalf("digestFD after same-size mtime-restored write err=%v, want ErrConcurrentModification", err)
 	}
 }

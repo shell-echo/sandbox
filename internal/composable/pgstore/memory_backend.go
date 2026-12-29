@@ -58,7 +58,12 @@ func cloneSnapshot(src PersistedSnapshot) (PersistedSnapshot, error) {
 	return dst, nil
 }
 
-func (m *MemoryBackend) LoadSnapshot(_ context.Context, storeKey string) (PersistedSnapshot, int64, error) {
+func (m *MemoryBackend) LoadSnapshot(ctx context.Context, storeKey string) (PersistedSnapshot, int64, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return PersistedSnapshot{}, 0, err
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	snap, err := cloneSnapshot(m.snapshots[storeKey])
@@ -68,7 +73,12 @@ func (m *MemoryBackend) LoadSnapshot(_ context.Context, storeKey string) (Persis
 	return snap, m.revisions[storeKey], nil
 }
 
-func (m *MemoryBackend) TransactSnapshot(_ context.Context, storeKey string, fn func(snap *PersistedSnapshot) error) (PersistedSnapshot, int64, error) {
+func (m *MemoryBackend) TransactSnapshot(ctx context.Context, storeKey string, fn func(snap *PersistedSnapshot) error) (PersistedSnapshot, int64, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return PersistedSnapshot{}, 0, err
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	working, err := cloneSnapshot(m.snapshots[storeKey])

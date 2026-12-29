@@ -427,6 +427,16 @@ func verifyGuestV3StorageReceipts(identity string) error {
 	return nil
 }
 
+// productionGuestFilesOptions enforces fail-closed Guest file observation in
+// production: hardlinks, symlinks, and special files are rejected rather than
+// silently skipped.
+func productionGuestFilesOptions() guestfiles.Options {
+	return guestfiles.Options{
+		RejectHardlinks: true,
+		StrictMode:      true,
+	}
+}
+
 // NewGuestApplicationGraph constructs the actual outbound Guest application
 // from the typed authority contract. It returns no inbound handler and never
 // invents Product identity or capabilities.
@@ -462,7 +472,7 @@ func NewGuestApplicationGraphWithObservation(ctx context.Context, cfg *config.Da
 		}
 		return ApplicationGraph{}, fmt.Errorf("construct Guest development service: %w", err)
 	}
-	filesService, err := guestfiles.New(authority.Dependency.WorkspaceRoot)
+	filesService, err := guestfiles.NewWithOptions(authority.Dependency.WorkspaceRoot, productionGuestFilesOptions())
 	if err != nil {
 		clear(authority.PrivateKey)
 		if authority.Peer != nil {

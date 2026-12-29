@@ -20,12 +20,12 @@ var configPath string
 // (and, importantly, cobra does that without running PersistentPreRunE).
 var rootCmd = &cobra.Command{
 	Use:   "sandbox",
-	Short: "A composable Linux sandbox runtime for remote GUI applications",
-	Long: `sandbox is a composable Linux sandbox runtime.
+	Short: "Zero-trust Linux container sandboxes for AI Agents",
+	Long: `sandbox provides isolated Linux container sandboxes for AI Agents.
 
-It is used to launch, access, and control remote GUI applications
-such as cloud browsers, desktop environments, and GUI apps inside
-isolated Linux sandbox instances.`,
+It runs coding shells, browsers, interactive cloud desktops, VS Code,
+Jupyter, and contract-locked production control planes with same-screen
+human takeover and mid-session revocation.`,
 	SilenceUsage: true,
 	// Execute prints the error and sets the exit code itself, so keep cobra from
 	// also printing it (which would duplicate the message).

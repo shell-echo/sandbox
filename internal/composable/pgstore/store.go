@@ -191,6 +191,9 @@ func (s *Store) loadSnapshot(ctx context.Context) (PersistedSnapshot, error) {
 	}
 	opCtx, cancel := s.opContext(ctx)
 	defer cancel()
+	if err := opCtx.Err(); err != nil {
+		return PersistedSnapshot{}, err
+	}
 	snap, _, err := s.backend.LoadSnapshot(opCtx, s.storeKey)
 	if err != nil {
 		return PersistedSnapshot{}, err

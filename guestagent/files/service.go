@@ -171,7 +171,7 @@ func (s *Service) List(ctx context.Context, request ListRequest) (ListResponse, 
 	if err != nil || request.Limit < 1 || request.Limit > MaxListEntries || (request.AfterName != "" && !validName(request.AfterName)) {
 		return ListResponse{}, ErrUnsafePath
 	}
-	fd, info, err := s.open(clean, true)
+	fd, info, _, err := s.open(clean, true)
 	if err != nil {
 		return ListResponse{}, err
 	}
@@ -195,7 +195,7 @@ func (s *Service) List(ctx context.Context, request ListRequest) (ListResponse, 
 			continue
 		}
 		itemPath := join(clean, item.Name())
-		itemFD, itemInfo, err := s.open(itemPath, false)
+		itemFD, itemInfo, itemStat, err := s.open(itemPath, false)
 		if err != nil {
 			if errors.Is(err, ErrPermission) || errors.Is(err, ErrIO) || errors.Is(err, ErrBounds) {
 				return ListResponse{}, err
@@ -205,16 +205,9 @@ func (s *Service) List(ctx context.Context, request ListRequest) (ListResponse, 
 			}
 			continue
 		}
-		if itemInfo.Mode().IsRegular() && s.opts.RejectHardlinks {
-			hl, hlErr := isHardlinked(itemFD)
-			if hlErr != nil {
-				_ = unix.Close(itemFD)
-				return ListResponse{}, hlErr
-			}
-			if hl {
-				_ = unix.Close(itemFD)
-				return ListResponse{}, ErrHardlink
-			}
+		if itemInfo.Mode().IsRegular() && s.opts.RejectHardlinks && itemStat.Nlink > 1 {
+			_ = unix.Close(itemFD)
+			return ListResponse{}, ErrHardlink
 		}
 		_ = unix.Close(itemFD)
 		if !itemInfo.IsDir() && !itemInfo.Mode().IsRegular() && s.opts.StrictMode {
@@ -235,7 +228,7 @@ func (s *Service) Stat(ctx context.Context, guestPath string) (Entry, error) {
 	if err != nil || clean == "" {
 		return Entry{}, ErrUnsafePath
 	}
-	fd, info, err := s.open(clean, false)
+	fd, info, beforeStat, err := s.open(clean, false)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -246,18 +239,12 @@ func (s *Service) Stat(ctx context.Context, guestPath string) (Entry, error) {
 	if !info.Mode().IsRegular() && !info.IsDir() {
 		return Entry{}, ErrSpecial
 	}
-	if info.Mode().IsRegular() && s.opts.RejectHardlinks {
-		hl, hlErr := isHardlinked(fd)
-		if hlErr != nil {
-			return Entry{}, hlErr
-		}
-		if hl {
-			return Entry{}, ErrHardlink
-		}
+	if info.Mode().IsRegular() && s.opts.RejectHardlinks && beforeStat.Nlink > 1 {
+		return Entry{}, ErrHardlink
 	}
 	entry := metadataEntry(clean, info)
 	if info.Mode().IsRegular() {
-		entry.Revision, err = digestFD(ctx, fd, info, s.opts.MaxDigestFileBytes)
+		entry.Revision, err = digestFD(ctx, fd, beforeStat, s.opts.MaxDigestFileBytes)
 	}
 	return entry, err
 }
@@ -274,7 +261,7 @@ func (s *Service) Snapshot(ctx context.Context, guestPath string) ([]Entry, erro
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		fd, info, err := s.open(current, false)
+		fd, info, beforeStat, err := s.open(current, false)
 		if err != nil {
 			return err
 		}
@@ -286,16 +273,9 @@ func (s *Service) Snapshot(ctx context.Context, guestPath string) ([]Entry, erro
 				}
 				return nil
 			}
-			if info.Mode().IsRegular() && s.opts.RejectHardlinks {
-				hl, hlErr := isHardlinked(fd)
-				if hlErr != nil {
-					_ = unix.Close(fd)
-					return hlErr
-				}
-				if hl {
-					_ = unix.Close(fd)
-					return ErrHardlink
-				}
+			if info.Mode().IsRegular() && s.opts.RejectHardlinks && beforeStat.Nlink > 1 {
+				_ = unix.Close(fd)
+				return ErrHardlink
 			}
 			entry := metadataEntry(current, info)
 			if info.Mode().IsRegular() {
@@ -304,7 +284,7 @@ func (s *Service) Snapshot(ctx context.Context, guestPath string) ([]Entry, erro
 					_ = unix.Close(fd)
 					return ErrBounds
 				}
-				entry.Revision, err = digestFD(ctx, fd, info, s.opts.MaxDigestFileBytes)
+				entry.Revision, err = digestFD(ctx, fd, beforeStat, s.opts.MaxDigestFileBytes)
 				if err != nil {
 					_ = unix.Close(fd)
 					return err
@@ -349,19 +329,19 @@ func (s *Service) Snapshot(ctx context.Context, guestPath string) ([]Entry, erro
 	return entries, nil
 }
 
-func (s *Service) open(clean string, requireDirectory bool) (int, os.FileInfo, error) {
+func (s *Service) open(clean string, requireDirectory bool) (int, os.FileInfo, unix.Stat_t, error) {
 	if s == nil {
-		return -1, nil, ErrNotFound
+		return -1, nil, unix.Stat_t{}, ErrNotFound
 	}
 	s.mu.RLock()
 	if s.rootFD < 0 {
 		s.mu.RUnlock()
-		return -1, nil, ErrNotFound
+		return -1, nil, unix.Stat_t{}, ErrNotFound
 	}
 	fd, err := unix.Openat(s.rootFD, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 	s.mu.RUnlock()
 	if err != nil {
-		return -1, nil, classifyOpenError(err)
+		return -1, nil, unix.Stat_t{}, classifyOpenError(err)
 	}
 	if clean != "" {
 		components := strings.Split(clean, "/")
@@ -373,24 +353,29 @@ func (s *Service) open(clean string, requireDirectory bool) (int, os.FileInfo, e
 			next, openErr := unix.Openat(fd, component, flags, 0)
 			_ = unix.Close(fd)
 			if openErr != nil {
-				return -1, nil, classifyOpenError(openErr)
+				return -1, nil, unix.Stat_t{}, classifyOpenError(openErr)
 			}
 			fd = next
 		}
 	}
+	var st unix.Stat_t
+	if fstatErr := unix.Fstat(fd, &st); fstatErr != nil {
+		_ = unix.Close(fd)
+		return -1, nil, unix.Stat_t{}, classifyOpenError(fstatErr)
+	}
 	statFD, duplicateErr := unix.Dup(fd)
 	if duplicateErr != nil {
 		_ = unix.Close(fd)
-		return -1, nil, classifyOpenError(duplicateErr)
+		return -1, nil, unix.Stat_t{}, classifyOpenError(duplicateErr)
 	}
 	file := os.NewFile(uintptr(statFD), "guest-entry")
 	info, err := file.Stat()
 	_ = file.Close()
 	if err != nil {
 		_ = unix.Close(fd)
-		return -1, nil, classifyOpenError(err)
+		return -1, nil, unix.Stat_t{}, classifyOpenError(err)
 	}
-	return fd, info, nil
+	return fd, info, st, nil
 }
 
 func readDirBounded(ctx context.Context, file *os.File, maxEntries int) ([]os.DirEntry, error) {
@@ -416,16 +401,25 @@ func readDirBounded(ctx context.Context, file *os.File, maxEntries int) ([]os.Di
 	return entries, nil
 }
 
-func isHardlinked(fd int) (bool, error) {
-	var st unix.Stat_t
-	if err := unix.Fstat(fd, &st); err != nil {
-		return false, classifyOpenError(err)
-	}
-	return st.Nlink > 1, nil
+// sameFileStat compares immutable identity and change metadata on an open file
+// descriptor, intentionally ignoring atime (which our own read may update).
+// Comparing Ctim in addition to Size and Mtim detects same-size overwrites
+// even if the writer restores the original mtime, as well as concurrent chmod,
+// chown, or hardlink changes while digesting.
+func sameFileStat(a, b unix.Stat_t) bool {
+	return a.Dev == b.Dev &&
+		a.Ino == b.Ino &&
+		a.Mode == b.Mode &&
+		a.Uid == b.Uid &&
+		a.Gid == b.Gid &&
+		a.Nlink == b.Nlink &&
+		a.Size == b.Size &&
+		a.Mtim == b.Mtim &&
+		a.Ctim == b.Ctim
 }
 
-func digestFD(ctx context.Context, fd int, before os.FileInfo, maxBytes int64) (string, error) {
-	size := before.Size()
+func digestFD(ctx context.Context, fd int, before unix.Stat_t, maxBytes int64) (string, error) {
+	size := before.Size
 	if size < 0 || size > maxBytes {
 		return "", ErrBounds
 	}
@@ -463,11 +457,11 @@ func digestFD(ctx context.Context, fd int, before os.FileInfo, maxBytes int64) (
 	if read != size {
 		return "", ErrConcurrentModification
 	}
-	after, statErr := file.Stat()
-	if statErr != nil {
+	var after unix.Stat_t
+	if statErr := unix.Fstat(int(file.Fd()), &after); statErr != nil {
 		return "", classifyOpenError(statErr)
 	}
-	if after.Size() != size || !after.ModTime().Equal(before.ModTime()) {
+	if !sameFileStat(before, after) {
 		return "", ErrConcurrentModification
 	}
 	return "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil

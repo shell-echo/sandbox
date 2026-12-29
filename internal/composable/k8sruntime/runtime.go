@@ -64,7 +64,9 @@ type DevRWBackendController interface {
 
 // RefLoader resolves a persisted composable.RuntimeRef for slotID from the
 // authoritative StateStore on cache miss (multi-replica HA anchor hydration).
-type RefLoader func(slotID string) (*composable.RuntimeRef, bool)
+// Returning a non-nil error distinguishes storage failures from a genuinely
+// absent slot so callers fail closed rather than treating DB outages as missing Pods.
+type RefLoader func(ctx context.Context, slotID string) (*composable.RuntimeRef, bool, error)
 
 // Config configures the Kubernetes composable SlotRuntime adapter.
 type Config struct {
@@ -225,9 +227,12 @@ func (r *Runtime) ensureHostPodAnchor(data K8sRuntimeData) error {
 	return nil
 }
 
-func (r *Runtime) loadRef(slotID string) (K8sRuntimeData, bool, error) {
+func (r *Runtime) loadRef(ctx context.Context, slotID string) (K8sRuntimeData, bool, error) {
 	if slotID == "" {
 		return K8sRuntimeData{}, false, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	r.mu.RLock()
 	loader := r.refLoader
@@ -235,7 +240,10 @@ func (r *Runtime) loadRef(slotID string) (K8sRuntimeData, bool, error) {
 	if loader == nil {
 		return K8sRuntimeData{}, false, nil
 	}
-	ref, ok := loader(slotID)
+	ref, ok, err := loader(ctx, slotID)
+	if err != nil {
+		return K8sRuntimeData{}, false, err
+	}
 	if !ok || ref == nil || ref.Driver != RuntimeDriverName {
 		return K8sRuntimeData{}, false, nil
 	}
@@ -244,6 +252,22 @@ func (r *Runtime) loadRef(slotID string) (K8sRuntimeData, bool, error) {
 		return K8sRuntimeData{}, false, err
 	}
 	return data, true, nil
+}
+
+func (r *Runtime) ensureHostRefLoaded(ctx context.Context, hostSlotID string) error {
+	if hostSlotID == "" {
+		return nil
+	}
+	r.mu.RLock()
+	_, ok := r.podRefs[hostSlotID]
+	r.mu.RUnlock()
+	if ok {
+		return nil
+	}
+	if _, _, err := r.loadRef(ctx, hostSlotID); err != nil {
+		return fmt.Errorf("load host slot %s ref: %w", hostSlotID, err)
+	}
+	return nil
 }
 
 func randomHexToken(bytesLen int) (string, error) {
@@ -673,7 +697,7 @@ func (r *Runtime) DestroySlot(ctx context.Context, slotID string, req composable
 		}
 		r.mu.RUnlock()
 		if !hasData {
-			loaded, ok, err := r.loadRef(slotID)
+			loaded, ok, err := r.loadRef(ctx, slotID)
 			if err != nil {
 				return err
 			}
@@ -698,7 +722,9 @@ func (r *Runtime) DestroySlot(ctx context.Context, slotID string, req composable
 		if r.executor == nil || r.devRWBackends == nil || data.HostSlotID == "" {
 			return errors.New("k8sruntime cannot stop dev-rw backend: executor, backend controller, or host_slot_id unavailable")
 		}
-		_, _, _ = r.loadRef(data.HostSlotID)
+		if err := r.ensureHostRefLoaded(ctx, data.HostSlotID); err != nil {
+			return err
+		}
 		cli, _, err := r.executor.ClientForSlot(ctx, data.TenantID, data.WorkspaceID, data.HostSlotID, data.HostSlotGen)
 		if err != nil {
 			if errors.Is(err, k8sdriver.ErrPodNotFound) || errors.Is(err, k8sdriver.ErrPodTerminal) {
@@ -755,7 +781,11 @@ func (r *Runtime) ListLiveSlots(ctx context.Context) ([]composable.RuntimeSlotIn
 		known, ok := r.podRefs[slotID]
 		r.mu.RUnlock()
 		if !ok {
-			if loaded, found, lErr := r.loadRef(slotID); lErr == nil && found {
+			loaded, found, lErr := r.loadRef(ctx, slotID)
+			if lErr != nil {
+				return nil, fmt.Errorf("load runtime ref for slot %s: %w", slotID, lErr)
+			}
+			if found {
 				known = loaded
 			}
 		}
@@ -797,7 +827,7 @@ func (r *Runtime) InspectLiveSlot(ctx context.Context, slotID string) (composabl
 	r.mu.RUnlock()
 
 	if !isVirtual && !isPod {
-		loaded, ok, err := r.loadRef(slotID)
+		loaded, ok, err := r.loadRef(ctx, slotID)
 		if err != nil {
 			return composable.RuntimeSlotInfo{}, err
 		}
@@ -823,7 +853,9 @@ func (r *Runtime) InspectLiveSlot(ctx context.Context, slotID string) (composabl
 	if isVirtual && target.HostSlotID != "" {
 		targetSlotID = target.HostSlotID
 		targetSlotGen = target.HostSlotGen
-		_, _, _ = r.loadRef(target.HostSlotID)
+		if err := r.ensureHostRefLoaded(ctx, target.HostSlotID); err != nil {
+			return composable.RuntimeSlotInfo{}, err
+		}
 	}
 
 	wsKeyHash := composable.WorkspaceKeyHash(target.TenantID, target.WorkspaceID)
@@ -875,7 +907,9 @@ func (r *Runtime) InstallExtension(ctx context.Context, _ string, ref *composabl
 	if data.HostSlotID != "" {
 		targetSlotID = data.HostSlotID
 		targetSlotGen = data.HostSlotGen
-		_, _, _ = r.loadRef(data.HostSlotID)
+		if err := r.ensureHostRefLoaded(ctx, data.HostSlotID); err != nil {
+			return "", err
+		}
 	}
 	cli, _, err := r.executor.ClientForSlot(ctx, data.TenantID, data.WorkspaceID, targetSlotID, targetSlotGen)
 	if err != nil {
@@ -920,7 +954,9 @@ func (r *Runtime) RemoveExtension(ctx context.Context, _ string, ref *composable
 	if data.HostSlotID != "" {
 		targetSlotID = data.HostSlotID
 		targetSlotGen = data.HostSlotGen
-		_, _, _ = r.loadRef(data.HostSlotID)
+		if err := r.ensureHostRefLoaded(ctx, data.HostSlotID); err != nil {
+			return err
+		}
 	}
 	cli, _, err := r.executor.ClientForSlot(ctx, data.TenantID, data.WorkspaceID, targetSlotID, targetSlotGen)
 	if err != nil {

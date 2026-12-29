@@ -1,6 +1,7 @@
 package roleprocess
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -9,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/shell-echo/sandbox/config"
 	guestdevelopment "github.com/shell-echo/sandbox/guestagent/development"
+	guestfiles "github.com/shell-echo/sandbox/guestagent/files"
 	"github.com/shell-echo/sandbox/internal/securityprofile"
 )
 
@@ -278,4 +281,40 @@ func writeGuestClientTLS(t *testing.T, cfg *config.DataPlaneProcessConfig) {
 func testDigest(value string) string {
 	digest := sha256.Sum256([]byte(value))
 	return "sha256:" + fmt.Sprintf("%x", digest[:])
+}
+
+func TestProductionGuestFilesOptionsRejectHardlinksAndSymlinks(t *testing.T) {
+	opts := productionGuestFilesOptions()
+	if !opts.RejectHardlinks || !opts.StrictMode {
+		t.Fatalf("productionGuestFilesOptions() = %+v, want RejectHardlinks=true and StrictMode=true", opts)
+	}
+	root := t.TempDir()
+	orig := filepath.Join(root, "orig.txt")
+	if err := os.WriteFile(orig, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(orig, filepath.Join(root, "hard.txt")); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := guestfiles.NewWithOptions(root, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Close()
+
+	if _, err := svc.Stat(context.Background(), "orig.txt"); !errors.Is(err, guestfiles.ErrHardlink) {
+		t.Fatalf("Stat(hardlinked) err = %v, want ErrHardlink", err)
+	}
+	if _, err := svc.List(context.Background(), guestfiles.ListRequest{Limit: 10}); !errors.Is(err, guestfiles.ErrHardlink) {
+		t.Fatalf("List(hardlinked) err = %v, want ErrHardlink", err)
+	}
+	if err := os.Remove(filepath.Join(root, "hard.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(orig, filepath.Join(root, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Snapshot(context.Background(), ""); !errors.Is(err, guestfiles.ErrUnsafePath) {
+		t.Fatalf("Snapshot(symlink) err = %v, want ErrUnsafePath", err)
+	}
 }

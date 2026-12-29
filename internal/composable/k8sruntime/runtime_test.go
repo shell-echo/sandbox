@@ -734,6 +734,75 @@ func TestK8sRuntimeRecoveryPreservesReadyPodFailClosesTransientAPIErrorsAndBlock
 	}
 }
 
+func TestK8sRuntimeRefLoaderErrorFailsClosedAcrossDestroyInspectAndList(t *testing.T) {
+	ctx := context.Background()
+	podClient := newFakeK8sPodClient()
+	drv, err := k8sdriver.NewDriver(k8sdriver.Config{
+		Namespace:    "sandbox-prod",
+		ControllerID: "ctrl-ref-err",
+		Client:       podClient,
+		RuntimeCapabilities: multitenant.RuntimeCapabilities{
+			K8sRuntimeClasses: []string{"gvisor"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewDriver: %v", err)
+	}
+
+	dbErr := errors.New("postgres connection refused")
+	type ctxKey struct{}
+	var seenCtxVal any
+	rt, err := New(Config{
+		Driver:  drv,
+		Secrets: &fakeSecretProv{},
+		RefLoader: func(loadCtx context.Context, _ string) (*composable.RuntimeRef, bool, error) {
+			seenCtxVal = loadCtx.Value(ctxKey{})
+			return nil, false, dbErr
+		},
+	})
+	if err != nil {
+		t.Fatalf("k8sruntime.New: %v", err)
+	}
+
+	taggedCtx := context.WithValue(ctx, ctxKey{}, "trace-123")
+	if err := rt.DestroySlot(taggedCtx, "slot-db-down", composable.DestroySlotRequest{}); !errors.Is(err, dbErr) {
+		t.Fatalf("DestroySlot during RefLoader error = %v, want %v", err, dbErr)
+	}
+	if seenCtxVal != "trace-123" {
+		t.Fatalf("RefLoader did not receive caller context, got %v", seenCtxVal)
+	}
+	if _, err := rt.InspectLiveSlot(taggedCtx, "slot-db-down"); !errors.Is(err, dbErr) {
+		t.Fatalf("InspectLiveSlot during RefLoader error = %v, want %v", err, dbErr)
+	}
+
+	// Place a live managed Pod not in local cache; ListLiveSlots must fail closed when RefLoader errors.
+	podClient.mu.Lock()
+	podClient.pods["sandbox-prod/pod-unhydrated"] = k8sdriver.PodStatus{
+		UID:       "uid-live-1",
+		Name:      "pod-unhydrated",
+		Namespace: "sandbox-prod",
+		Phase:     "Running",
+		Labels: map[string]string{
+			k8sdriver.LabelControllerID:   "ctrl-ref-err",
+			k8sdriver.LabelSlotID:         "slot-unhydrated",
+			k8sdriver.LabelSlotGeneration: "1",
+			k8sdriver.LabelCapabilityID:   "coding",
+		},
+	}
+	podClient.mu.Unlock()
+	if _, err := rt.ListLiveSlots(taggedCtx); !errors.Is(err, dbErr) {
+		t.Fatalf("ListLiveSlots during RefLoader error = %v, want %v", err, dbErr)
+	}
+
+	// Genuine absence (nil, false, nil) still allows idempotent DestroySlot.
+	rt.SetRefLoader(func(_ context.Context, _ string) (*composable.RuntimeRef, bool, error) {
+		return nil, false, nil
+	})
+	if err := rt.DestroySlot(ctx, "slot-truly-absent", composable.DestroySlotRequest{}); err != nil {
+		t.Fatalf("DestroySlot for genuinely absent slot = %v, want nil", err)
+	}
+}
+
 type supervisorHookedPodClient struct {
 	*fakeK8sPodClient
 	onCreate func(spec k8sdriver.RuntimePodSpec, uid string)
