@@ -457,3 +457,224 @@ func (b *blockingSlotExecutor) ExecInSlot(_ context.Context, _, _ string, _ inst
 	<-b.releaseExec
 	return instance.ExecResult{Stdout: "done", ExitCode: 0}, nil
 }
+
+func TestEnsureCapabilityEnforcesTargetSupportsAccessModeBeforeCompositeReuse(t *testing.T) {
+	ctx := context.Background()
+	enabled := true
+	reg, err := composable.Compile(composable.CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"coding":  {Enabled: &enabled},
+			"browser": {Enabled: &enabled},
+			"desktop": {Enabled: &enabled},
+			"full":    {Enabled: &enabled},
+			"ro-tool": {
+				Enabled:              &enabled,
+				Adapter:              "exec",
+				Image:                "alpine:3.24",
+				Command:              []string{"/bin/sh", "-c", "sleep 3600"},
+				WorkspaceMountMode:   "ro",
+				SupportedAccessModes: []string{"view"},
+				DefaultAccessMode:    "view",
+			},
+			"super-exec": {
+				Enabled:            &enabled,
+				Adapter:            "exec",
+				Image:              "alpine:3.24",
+				Command:            []string{"/bin/sh", "-c", "sleep 3600"},
+				WorkspaceMountMode: "rw",
+				CompositeProvides:  []string{"coding", "ro-tool"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+
+	execStub := &fakeSlotExecutor{}
+	mgr, err := composable.NewManager(nil,
+		composable.WithRegistry(reg),
+		composable.WithRichAllocator(&noopSlotAllocator{}),
+		composable.WithSlotExecutor(execStub),
+		composable.WithSlotInteractiveExecutor(localSlotInteractiveExec{}),
+	)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.CloseCodeContexts()
+
+	wsFull, err := mgr.CreateWorkspace(ctx, composable.WorkspaceSpec{
+		ID:           "ws-full-mode",
+		TenantID:     "tenant-a",
+		Capabilities: []composable.Capability{composable.CapabilityFull},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace ws-full-mode: %v", err)
+	}
+
+	// Explicitly requesting control on view-only browser MUST fail closed even when
+	// Ready control composite "full" provides "browser".
+	if _, err := mgr.EnsureCapabilityForTenant(ctx, "tenant-a", wsFull.ID, wsFull.Generation, composable.CapabilityBrowser, composable.AccessModeControl); !errors.Is(err, composable.ErrInvalidWorkspace) {
+		t.Fatalf("expected ErrInvalidWorkspace for explicit control on view-only browser, got %v", err)
+	}
+	// Omitting access_mode still reuses Ready composite "full".
+	reusedFull, err := mgr.EnsureCapabilityForTenant(ctx, "tenant-a", wsFull.ID, wsFull.Generation, composable.CapabilityBrowser, "")
+	if err != nil || !reusedFull.Reused || reusedFull.ProvidedBy != composable.CapabilityFull {
+		t.Fatalf("expected omitted mode to reuse full composite, got res=%+v err=%v", reusedFull, err)
+	}
+	// Explicitly requesting view skips control "full" and attaches view-mode browser.
+	viewBrowser, err := mgr.EnsureCapabilityForTenant(ctx, "tenant-a", wsFull.ID, wsFull.Generation, composable.CapabilityBrowser, composable.AccessModeView)
+	if err != nil || viewBrowser.Reused || viewBrowser.ProvidedBy != composable.CapabilityBrowser || viewBrowser.Slot.AccessMode != composable.AccessModeView {
+		t.Fatalf("expected direct view browser attach, got res=%+v err=%v", viewBrowser, err)
+	}
+
+	wsSuper, err := mgr.CreateWorkspace(ctx, composable.WorkspaceSpec{
+		ID:           "ws-super-mode",
+		TenantID:     "tenant-a",
+		Capabilities: []composable.Capability{"super-exec"},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace ws-super-mode: %v", err)
+	}
+
+	// Direct Ensure(control), Exec, and CodeContext MUST all fail closed for view-only
+	// "ro-tool" even when Ready control composite "super-exec" lists "ro-tool" in provides.
+	if _, err := mgr.EnsureCapabilityForTenant(ctx, "tenant-a", wsSuper.ID, wsSuper.Generation, "ro-tool", composable.AccessModeControl); !errors.Is(err, composable.ErrInvalidWorkspace) {
+		t.Fatalf("expected ErrInvalidWorkspace for control ensure on ro-tool, got %v", err)
+	}
+	if _, err := mgr.ExecInWorkspaceForTenant(ctx, "tenant-a", wsSuper.ID, wsSuper.Generation, "ro-tool", instance.ExecRequest{Command: "id"}); !errors.Is(err, composable.ErrInvalidWorkspace) {
+		t.Fatalf("expected ErrInvalidWorkspace for exec on ro-tool via composite, got %v", err)
+	}
+	if _, err := mgr.CreateWorkspaceCodeContextForTenant(ctx, "tenant-a", wsSuper.ID, wsSuper.Generation, "ro-tool", instance.CodeContextSpec{Language: "python"}); !errors.Is(err, composable.ErrInvalidWorkspace) {
+		t.Fatalf("expected ErrInvalidWorkspace for code context on ro-tool via composite, got %v", err)
+	}
+	execStub.mu.Lock()
+	execCalls := len(execStub.calls)
+	execStub.mu.Unlock()
+	if execCalls != 0 {
+		t.Fatalf("expected 0 exec calls on rejected view-only capability, got %d", execCalls)
+	}
+}
+
+func TestIdleReaperHonorsPerCapabilityIdleDetachTTLAndReload(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	var clockMu sync.Mutex
+	clock := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return now
+	}
+	advance := func(d time.Duration) {
+		clockMu.Lock()
+		now = now.Add(d)
+		clockMu.Unlock()
+	}
+
+	enabled := true
+	ttl60 := 60
+	ttl120 := 120
+	ttl1200 := 1200
+	ttl1800 := 1800
+	buildReg := func(slowTTL int) *composable.Registry {
+		t.Helper()
+		reg, err := composable.Compile(composable.CompileInput{
+			Overrides: map[string]config.CapabilityConfig{
+				"coding": {
+					Enabled:              &enabled,
+					IdleDetachTTLSeconds: &ttl60, // protected capability must remain exempt
+				},
+				"fast-tool": {
+					Enabled:              &enabled,
+					Adapter:              "exec",
+					Image:                "alpine:3.24",
+					Command:              []string{"/bin/sh", "-c", "sleep 3600"},
+					IdleDetachTTLSeconds: &ttl120,
+				},
+				"default-tool": {
+					Enabled: &enabled,
+					Adapter: "exec",
+					Image:   "alpine:3.24",
+					Command: []string{"/bin/sh", "-c", "sleep 3600"},
+				},
+				"slow-tool": {
+					Enabled:              &enabled,
+					Adapter:              "exec",
+					Image:                "alpine:3.24",
+					Command:              []string{"/bin/sh", "-c", "sleep 3600"},
+					IdleDetachTTLSeconds: &slowTTL,
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("Compile: %v", err)
+		}
+		return reg
+	}
+
+	mgr, err := composable.NewManager(nil,
+		composable.WithRegistry(buildReg(ttl1200)),
+		composable.WithRichAllocator(&noopSlotAllocator{}),
+		composable.WithClock(clock),
+	)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+
+	_, err = mgr.CreateWorkspace(ctx, composable.WorkspaceSpec{
+		ID:           "ws-ttl",
+		TenantID:     "tenant-a",
+		Capabilities: []composable.Capability{composable.CapabilityCoding, "fast-tool", "default-tool", "slow-tool"},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+
+	protected := []composable.Capability{composable.CapabilityCoding}
+
+	// At t+3m: global idleTTL=0 keeps reaper disabled even with per-capability TTLs.
+	advance(3 * time.Minute)
+	if reaped, err := mgr.ReapIdleSlots(ctx, 0, protected); err != nil || len(reaped) != 0 {
+		t.Fatalf("expected 0 reaped when global idleTTL=0, got reaped=%+v err=%v", reaped, err)
+	}
+
+	// At t+3m with global 10m: ONLY fast-tool (TTL 2m) is reaped; coding (protected),
+	// default-tool (global 10m), and slow-tool (20m) remain alive.
+	reaped, err := mgr.ReapIdleSlots(ctx, 10*time.Minute, protected)
+	if err != nil || len(reaped) != 1 || reaped[0].Capability != "fast-tool" {
+		t.Fatalf("expected only fast-tool reaped at t+3m, got reaped=%+v err=%v", reaped, err)
+	}
+
+	// At t+11m: ONLY default-tool (global 10m) is reaped; slow-tool (20m) stays alive.
+	advance(8 * time.Minute)
+	reaped, err = mgr.ReapIdleSlots(ctx, 10*time.Minute, protected)
+	if err != nil || len(reaped) != 1 || reaped[0].Capability != "default-tool" {
+		t.Fatalf("expected only default-tool reaped at t+11m, got reaped=%+v err=%v", reaped, err)
+	}
+
+	// Hot reload slow-tool TTL from 20m -> 30m before t+21m; reaper MUST observe the new TTL.
+	if err := mgr.ReloadRegistry(buildReg(ttl1800)); err != nil {
+		t.Fatalf("ReloadRegistry: %v", err)
+	}
+	advance(10 * time.Minute) // t+21m
+	reaped, err = mgr.ReapIdleSlots(ctx, 10*time.Minute, protected)
+	if err != nil || len(reaped) != 0 {
+		t.Fatalf("expected 0 reaped at t+21m after reload raised slow-tool TTL to 30m, got reaped=%+v err=%v", reaped, err)
+	}
+
+	// At t+31m: slow-tool (30m) is reaped while protected coding remains intact.
+	advance(10 * time.Minute) // t+31m
+	reaped, err = mgr.ReapIdleSlots(ctx, 10*time.Minute, protected)
+	if err != nil || len(reaped) != 1 || reaped[0].Capability != "slow-tool" {
+		t.Fatalf("expected slow-tool reaped at t+31m, got reaped=%+v err=%v", reaped, err)
+	}
+	snap, err := mgr.SnapshotForTenant("tenant-a", "ws-ttl")
+	if err != nil {
+		t.Fatalf("SnapshotForTenant: %v", err)
+	}
+	if len(snap.Slots) != 1 {
+		t.Fatalf("expected only protected coding slot remaining, got %+v", snap.Slots)
+	}
+	if _, ok := snap.Slots[composable.CapabilityCoding]; !ok {
+		t.Fatalf("protected coding slot unexpectedly removed")
+	}
+}

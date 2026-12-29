@@ -327,7 +327,7 @@ Distinguish all 4 environment layers:
 
 > **Critical security warnings**:
 > 1. An untrusted third-party MCP plugin declaring `adapter: exec` and running in `control` mode is classified as **`dev_rw`** (not `isolated`). Explicitly set `workspace.mount_mode: ro` (or `none`) with `access.supported_modes: [view]`, or isolate it in separate Workspaces and egress policies.
-> 2. **Composite reuse permission boundary**: `EnsureCapabilityForTenant` checks the composite provider's active mode without re-checking `SupportsAccessMode` on the requested target. If an exec-capable `control` composite lists a `view`-only target in `provides`, requests may route into that `control` composite provider. Audit all `provides` declarations and final provider permissions for security-sensitive capabilities.
+> 2. **Composite reuse permission boundary**: Whenever `access_mode` is explicitly requested (including `control` on `POST .../exec` and `/code/contexts`), `EnsureCapabilityForTenant` enforces `targetSpec.SupportsAccessMode(requestedMode)` **before** checking direct or composite slots—so `view`-only capabilities cannot bypass mode restrictions through a `control` composite. However, when `access_mode` is omitted on `POST .../capabilities/:cap/ensure`, an already-Ready composite listing the target in `provides` may still be reused (e.g., `full` satisfying `browser`). Audit `provides` carefully for security-sensitive capabilities.
 
 ### 5.3 Controlled Outbound Egress (`network_policy_ref`)
 
@@ -398,10 +398,10 @@ image = "registry.example.com/sandbox/office@sha256:<64-hex-digest>"
 | Disable capability | Blocked from discovery & new attaches/routing | **Not automatically destroyed** | Revoked & frame cache cleared | **Not automatically destroyed** |
 | Explicit `DELETE .../slots/:capability_id` | Definition preserved | Stopped & destroyed (`outcome_unknown` on destroy failure) | Revoked immediately | Terminated & unbound immediately |
 
-- **Current lifecycle caveats**:
-  - `idle_detach_ttl_seconds` is parsed and bounds-checked (`<= 24h`), but `ReapIdleSlots` currently enforces only global `composable.slot_idle_ttl_seconds` (sweep interval `max(5s, min(TTL/4, 60s))`; disabled when `0`).
+- **Lifecycle runtime semantics**:
+  - `idle_detach_ttl_seconds`: When the global idle reaper is enabled (`composable.slot_idle_ttl_seconds > 0`), **a positive per-capability `idle_detach_ttl_seconds` overrides the global TTL** for that capability (shorter or longer, and honors live hot reloads; `slot_idle_protected_capabilities` remains exempt; startup sweep interval uses `min(global TTL, smallest enabled per-capability TTL)` via `max(5s, min(minTTL/4, 60s))`). Setting global `slot_idle_ttl_seconds = 0` disables the reaper completely.
   - `max_lifetime_seconds` is parsed, hashed into `SpecDigest`, and bounds-checked (`<= 24h`), but no automatic Composable lifetime reaper currently enforces it.
-  - **Idle footprint**: Unattached capabilities without WarmPools hold zero running containers; once attached, containers are released by explicit detach or global idle reclamation.
+  - **Idle footprint**: Unattached capabilities without WarmPools hold zero running containers; once attached, containers are released by explicit detach or idle reclamation.
 
 ### 6.4 Release, Canary & Rollback SOP
 
@@ -466,7 +466,7 @@ Registry does not natively serve multiple versions under one capability ID or pe
 | `GET /composable/workspaces/:id` | Returns `data.slots` (`capability`, `slot_id`, `slot_generation`, `access_mode`, `state`, `web_accessible`, `created_at`). **No `data.capabilities` field**; check `slot.state == "ready"`. |
 | `POST /composable/workspaces/:id/capabilities/:capability_id/ensure` | Idempotently reuses or cold-attaches; returns `provided_by`, `reused`, `slot`. Conflicting `access_mode` or ambiguous composites return `409`. |
 | `DELETE /composable/workspaces/:id/slots/:capability_id` | **Path segment is the capability ID (e.g., `office`), not the container `slot_id`.** Revokes streams & Python kernels and destroys the slot. |
-| `POST /composable/workspaces/:id/exec` | Requests `AccessModeControl` (eligible when `adapter: exec` or `provides` includes `coding`; direct cold attach of `view`-only plugins is rejected; see §5.2 for composite reuse caveat). Cold-attaches automatically when no matching Ready direct or composite slot exists (`auto_attached: true` only on actual cold attach; `false` on direct or composite reuse) without affecting `coding`. Bounds: `32 KiB` command, **`256 KiB` stdout / `256 KiB` stderr (silently truncated; `ExecResult` has no `truncated` field)**, `64` env / `128B` key / `8 KiB` val / `32 KiB` total, `30s` default / `300s` max timeout. **Output lives under `data.result.{stdout,stderr,exit_code}`**; HTTP `200` does not guarantee `exit_code == 0`; write large artifacts to `/mnt/user-data`. |
+| `POST /composable/workspaces/:id/exec` | Requests `AccessModeControl` (eligible when `adapter: exec` or `provides` includes `coding`; `view`-only plugins are rejected fail-closed before direct attach or composite reuse). Cold-attaches automatically when no matching Ready direct or composite slot exists (`auto_attached: true` only on actual cold attach; `false` on direct or composite reuse) without affecting `coding`. Bounds: `32 KiB` command, **`256 KiB` stdout / `256 KiB` stderr (silently truncated; `ExecResult` has no `truncated` field)**, `64` env / `128B` key / `8 KiB` val / `32 KiB` total, `30s` default / `300s` max timeout. **Output lives under `data.result.{stdout,stderr,exit_code}`**; HTTP `200` does not guarantee `exit_code == 0`; write large artifacts to `/mnt/user-data`. |
 | `POST /composable/workspaces/:id/code/contexts` & `/execute` | `language: "python"` only, requires an exec-capable `control` execution slot, `/bin/sh`, stdlib `python3`, and writable `/tmp` (**zero Jupyter/IPython/ipykernel requirement**). Bounds: `256 KiB` code/output, `512 KiB` display / `2 MiB` total / `8` displays, `8 MiB` frame, `30s` default / `300s` max timeout, **8 contexts/slot, 64 per KernelPool**, `10s` startup timeout, `15m` idle TTL (pruned on access). List items include `capability` and `provided_by`. **Results sit directly on `data`**: `data.{result,stdout,stderr,error,truncated,timed_out,kernel_restarted,display_data}` (`result`/`truncated`/`timed_out`/`kernel_restarted`/`error`/`display_data` use `omitempty` and are omitted when zero/empty—successful runs still include non-empty `display_data` and omit `result` when there is no expression value; treat omitted booleans as `false` and omitted `error` as no exception; Python exceptions return HTTP `200` with `data.error`; hard timeouts +`2s` grace can return `timed_out: true, kernel_restarted: true`). |
 
 **Request & response shape contrast (do not share one deserializer)**:
@@ -533,7 +533,7 @@ sandbox capability validate ./plugins --workload-user 1001:1001 --require-pinned
 sandbox capability list --plugins-dir ./plugins --json
 ```
 
-> **Validation scope**: `sandbox capability validate` compiles each manifest **independently** without full `enabled_plugins` + TOML merging, with three explicit caveats: ① **False rejects on cross-external-plugin `provides`**: if external plugin A lists external plugin B in `provides`, single-manifest validation rejects A because B is not in A's validation registry; ② **Digest-pinning gap vs live startup**: offline validation disables unrelated built-ins, so an external plugin passing `--require-pinned-images` can still fail at `sandbox serve` startup if default-enabled `coding` (`alpine:3.23`) is not digest-pinned (conversely, referencing an unpinned built-in target in `provides` fails offline `--require-pinned-images`); ③ Validating a single file with a built-in ID treats it as a preset override (whereas `plugins_dir` rejects shadowing at startup), and targeting a single plugin subdir uses `LoadFile` rather than `LoadDir`'s subdir-name & full-tree symlink checks. Replace `init`'s default `:local` tag with `@sha256:` before `--require-pinned-images`. Always confirm with a real `sandbox serve` startup.
+> **Validation scope**: `sandbox capability validate` compiles each manifest **independently** without full `enabled_plugins` + TOML merging, with three explicit caveats: ① **False rejects on cross-external-plugin `provides`**: if external plugin A lists external plugin B in `provides`, single-manifest validation rejects A because B is not in A's validation registry; ② **Digest-pinning gap vs live startup**: offline validation disables unrelated built-ins, so an external plugin passing `--require-pinned-images` can still fail at `sandbox serve` startup if default-enabled `coding` (`alpine:3.24`) is not digest-pinned (conversely, referencing an unpinned built-in target in `provides` fails offline `--require-pinned-images`); ③ Validating a single file with a built-in ID treats it as a preset override (whereas `plugins_dir` rejects shadowing at startup), and targeting a single plugin subdir uses `LoadFile` rather than `LoadDir`'s subdir-name & full-tree symlink checks. Replace `init`'s default `:local` tag with `@sha256:` before `--require-pinned-images`. Always confirm with a real `sandbox serve` startup.
 
 ### 8.2 Two-Stage Plugin CI Acceptance
 
@@ -607,7 +607,7 @@ Run the manifest's real `spec.runtime.command` (without `--entrypoint`) through 
 - `provides` lets an attached composite slot satisfy requests for target capabilities (e.g., `full` providing `coding`/`browser`/`desktop`). It does **not** install dependencies, launch extra containers, or network sibling slots.
 - Every target ID must exist; an enabled composite cannot provide a disabled target (enabling `full` requires enabling its provided targets).
 - Resolution order: direct Ready slot first → single-hop enabled composite slot with compatible `access_mode` (non-recursive; multiple matches fail closed with `409`).
-- `exec` and `code/contexts` check that both the requested target and final provider are exec-capable (`adapter: exec` or `provides` containing `coding`), but composite reuse does not re-check `SupportsAccessMode` on the requested target—never put a `view`-only isolated capability into a `control` composite's `provides` list (see §5.2).
+- `exec` and `code/contexts` check that both the requested target and final provider are exec-capable (`adapter: exec` or `provides` containing `coding`), and explicit `access_mode` requests (including `control`) enforce target `SupportsAccessMode` before composite reuse; omitted `access_mode` on `ensure` may still reuse a Ready composite slot (see §5.2).
 
 ### 9.2 Web Transport Comparison
 
@@ -646,7 +646,7 @@ slot_shim_binary = "/usr/local/bin/sandbox-slot-shim"
 
 | Capability | Manifest | Adapter | Workspace Mount | Notes |
 | :--- | :--- | :--- | :---: | :--- |
-| `coding` | [`profiles/coding/capability.yaml`](../profiles/coding/capability.yaml) | `exec` | `rw` | Only default-enabled base (`alpine:3.23`) |
+| `coding` | [`profiles/coding/capability.yaml`](../profiles/coding/capability.yaml) | `exec` | `rw` | Only default-enabled base (`alpine:3.24`) |
 | `coding-dev` | [`profiles/coding-dev/capability.yaml`](../profiles/coding-dev/capability.yaml) | `exec` | `rw` | Lean `bash`/`git`/`python3`/`node` base |
 | `browser` | [`profiles/browser/capability.yaml`](../profiles/browser/capability.yaml) | `cdp` | `ro` | Hardened Chromium (read-only workspace default) |
 | `desktop` | [`profiles/desktop/capability.yaml`](../profiles/desktop/capability.yaml) | `desktop` | `rw` | Isolated Linux GUI desktop |
@@ -654,7 +654,7 @@ slot_shim_binary = "/usr/local/bin/sandbox-slot-shim"
 | `vscode` | [`profiles/vscode/capability.yaml`](../profiles/vscode/capability.yaml) | `web-vscode` | `rw` | UDS `code-server` + dedicated read-only viewer |
 | `jupyter` | [`profiles/jupyter/capability.yaml`](../profiles/jupyter/capability.yaml) | `web-jupyter` | `rw` | UDS `JupyterLab` + protocol-level read-only fencing |
 | `flutter` (Community) | [`examples/plugins/flutter/`](../examples/plugins/flutter/README.md) | `exec` | `rw` | Zero-Go-code external toolchain example |
-| `mcp-sandbox` (Community) | [`examples/plugins/mcp-sandbox/`](../examples/plugins/mcp-sandbox/README.md) | `exec` | **`ro` (`view` only)** | Isolated read-only MCP example (direct `control` cold attach is rejected by `/exec` and `/code/contexts`; do not include in a `control` composite's `provides`) |
+| `mcp-sandbox` (Community) | [`examples/plugins/mcp-sandbox/`](../examples/plugins/mcp-sandbox/README.md) | `exec` | **`ro` (`view` only)** | Isolated read-only MCP example (rejected fail-closed by `/exec`, `/code/contexts`, and explicit `access_mode: "control"` `/ensure`) |
 
 ---
 

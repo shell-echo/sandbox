@@ -220,11 +220,17 @@ func (m *Manager) EnsureCapabilityForTenant(
 	// Fail closed on unknown or disabled capabilities before checking direct or
 	// composite slots (preserving P0-06 Registry invariants).
 	reg := m.Registry()
-	if _, err := reg.GetEnabled(string(capName)); err != nil {
+	targetSpec, err := reg.GetEnabled(string(capName))
+	if err != nil {
 		return EnsureCapabilityResult{}, err
 	}
-	if requestedMode != "" && !requestedMode.IsValid() {
-		return EnsureCapabilityResult{}, fmt.Errorf("%w: invalid access_mode %q (must be view or control)", ErrInvalidWorkspace, requestedMode)
+	if requestedMode != "" {
+		if !requestedMode.IsValid() {
+			return EnsureCapabilityResult{}, fmt.Errorf("%w: invalid access_mode %q (must be view or control)", ErrInvalidWorkspace, requestedMode)
+		}
+		if !targetSpec.SupportsAccessMode(requestedMode) {
+			return EnsureCapabilityResult{}, fmt.Errorf("%w: capability %q does not support access_mode %q", ErrInvalidWorkspace, targetSpec.ID, requestedMode)
+		}
 	}
 
 	ws, exists, err := m.store.GetWorkspaceForTenantIfHealthy(tenantID, workspaceID)
@@ -372,11 +378,28 @@ func (m *Manager) ExecInWorkspaceForTenant(
 	}, nil
 }
 
+// effectiveSlotIdleTTL resolves the effective idle reclamation threshold for
+// capID when the idle reaper is enabled (defaultIdleTTL > 0). A positive
+// per-capability IdleDetachTTL overrides defaultIdleTTL for that capability
+// (either shorter or longer); otherwise defaultIdleTTL applies.
+func effectiveSlotIdleTTL(reg *Registry, capID string, defaultIdleTTL time.Duration) time.Duration {
+	if defaultIdleTTL <= 0 {
+		return 0
+	}
+	if reg != nil {
+		if spec, ok := reg.Get(capID); ok && spec.IdleDetachTTL > 0 {
+			return spec.IdleDetachTTL
+		}
+	}
+	return defaultIdleTTL
+}
+
 // detachSlotIfIdle atomically verifies under the Store transaction and Manager
 // lock that (expectedSlotID, expectedSlotGen) is still Ready, unpinned, has no
-// active Gateway connections, and remains idle past idleTTL before transitioning
-// it to SlotRemoving and destroying it. Prevents ABA/TOCTOU races with
-// concurrent activity, re-attach, or active sessions.
+// active Gateway connections, and remains idle past its effective TTL (re-read
+// from the current Registry to remain safe across concurrent reloads) before
+// transitioning it to SlotRemoving and destroying it. Prevents ABA/TOCTOU races
+// with concurrent activity, re-attach, reload, or active sessions.
 func (m *Manager) detachSlotIfIdle(
 	ctx context.Context,
 	tenantID, workspaceID string,
@@ -453,7 +476,8 @@ func (m *Manager) detachSlotIfIdle(
 		probe := m.slotActiveProbe
 		m.mu.Unlock()
 
-		if pinned || (probe != nil && probe(expectedSlotID, expectedSlotGen)) || now.Sub(lastUsed) < idleTTL {
+		effectiveTTL := effectiveSlotIdleTTL(m.Registry(), capID, idleTTL)
+		if effectiveTTL <= 0 || pinned || (probe != nil && probe(expectedSlotID, expectedSlotGen)) || now.Sub(lastUsed) < effectiveTTL {
 			return errSlotNotIdle
 		}
 
@@ -499,9 +523,11 @@ func (m *Manager) detachSlotIfIdle(
 }
 
 // ReapIdleSlots detaches ready capability slots that have been idle longer than
-// idleTTL, skipping any capabilities listed in protectedCaps (e.g. the
+// their effective TTL (per-capability IdleDetachTTL when > 0, otherwise global
+// idleTTL), skipping any capabilities listed in protectedCaps (e.g. the
 // lightweight base "coding" slot), any slot with in-flight exec/code pins, and
-// any slot with active Web Gateway connections.
+// any slot with active Web Gateway connections. Passing idleTTL <= 0 disables
+// reaping.
 func (m *Manager) ReapIdleSlots(ctx context.Context, idleTTL time.Duration, protectedCaps []Capability) ([]ReapedSlot, error) {
 	if idleTTL <= 0 {
 		return nil, nil
@@ -517,6 +543,7 @@ func (m *Manager) ReapIdleSlots(ctx context.Context, idleTTL time.Duration, prot
 		protected[c] = struct{}{}
 	}
 
+	reg := m.Registry()
 	now := m.clock().UTC()
 	workspaces, err := m.store.ListWorkspacesIfHealthy()
 	if err != nil {
@@ -554,12 +581,16 @@ func (m *Manager) ReapIdleSlots(ctx context.Context, idleTTL time.Duration, prot
 			if probe != nil && probe(slot.SlotID, slot.SlotGeneration) {
 				continue
 			}
+			slotTTL := effectiveSlotIdleTTL(reg, slot.CapabilityID, idleTTL)
+			if slotTTL <= 0 {
+				continue
+			}
 			lastUsed := slot.CreatedAt
 			if tracked, ok := m.slotActivity[slotActivityKey(ws.TenantID, ws.ID, capID)]; ok && tracked.After(lastUsed) {
 				lastUsed = tracked
 			}
 			idleFor := now.Sub(lastUsed)
-			if idleFor >= idleTTL {
+			if idleFor >= slotTTL {
 				toReap = append(toReap, candidate{
 					tenantID:    ws.TenantID,
 					workspaceID: ws.ID,

@@ -326,7 +326,7 @@ spec:
 
 > **关键安全警示**：
 > 1. 若不可信第三方 MCP 插件声明 `adapter: exec` 且以 `control` 运行，会被分类为 **`dev_rw`**（而非 `isolated`）；须显式设置 `workspace.mount_mode: ro`（或 `none`）与 `access.supported_modes: [view]`，或隔离在独立 Workspace 与出口策略中。
-> 2. **复合复用权限边界**：当前 `EnsureCapabilityForTenant` 在复合槽位复用路径上仅校验提供者的有效模式，不会对请求目标重复做 `SupportsAccessMode` 校验；因此如果某个可执行的 `control` 复合槽位在 `provides` 中声明了一个仅 `view` 的能力，请求可能路由到该 `control` 复合提供者容器内执行。安全敏感能力必须严格审查所有 `provides` 声明与最终提供者权限。
+> 2. **复合复用权限边界**：显式传入 `access_mode` 时（含 `POST .../exec` 与 `/code/contexts` 默认请求的 `control`），`EnsureCapabilityForTenant` 会在检查直接与复合槽位**之前**先校验 `targetSpec.SupportsAccessMode(requestedMode)`，因此仅支持 `view` 的能力无法借 `control` 复合槽位绕过模式限制；但在 `POST .../capabilities/:cap/ensure` **省略 `access_mode`** 时，仍会复用已 Ready 且在 `provides` 中声明目标的复合槽位（例如 `full` 满足 `browser`）。安全敏感能力仍应严格审查 `provides` 声明。
 
 ### 5.3 受控出网策略（`network_policy_ref`）
 
@@ -398,9 +398,9 @@ image = "registry.example.com/sandbox/office@sha256:<64位摘要>"
 | 显式 `DELETE .../slots/:capability_id` | 保留定义 | 停止并销毁容器（失败标 `outcome_unknown`） | 立即吊销 | 立即终止内核并删除绑定 |
 
 - **生命周期字段运行时现状**：
-  - `idle_detach_ttl_seconds`：当前被编译器解析并限制 `<= 24h`，但回收器 `ReapIdleSlots` **仅按全局 `composable.slot_idle_ttl_seconds` 统一回收**（扫描周期 `max(5s, min(TTL/4, 60s))`；`slot_idle_ttl_seconds == 0` 时不启动回收器）。
+  - `idle_detach_ttl_seconds`：当全局回收器开启（`composable.slot_idle_ttl_seconds > 0`）时，**单能力 `idle_detach_ttl_seconds > 0` 会覆写全局阈值**（可短于或长于全局 TTL，热重载生效；受 `slot_idle_protected_capabilities` 保护的槽位仍豁免；启动期扫描周期按 `min(全局 TTL, 启用能力最小单能力 TTL)` 计算为 `max(5s, min(minTTL/4, 60s))`）。当全局 `slot_idle_ttl_seconds == 0` 时回收器完全关闭。
   - `max_lifetime_seconds`：当前被解析、纳入 `SpecDigest` 并受 `<= 24h` 校验，但 Composable 控制器尚未实现自动强制寿命回收调度。
-  - **资源占用准确表述**：未挂载且未配置 WarmPool 时无对应运行容器占用；挂载后由显式卸载或全局空闲回收释放。
+  - **资源占用准确表述**：未挂载且未配置 WarmPool 时无对应运行容器占用；挂载后由显式卸载或空闲回收释放。
 
 ### 6.4 版本发布、灰度与回滚 SOP
 
@@ -465,7 +465,7 @@ Registry 当前不原生提供同名能力多版本并存或按比例分流，�
 | `GET /composable/workspaces/:id` | 返回 `data.slots` 数组（含 `capability`/`slot_id`/`slot_generation`/`access_mode`/`state`/`web_accessible`/`created_at`）。**无 `data.capabilities` 字段**，判断就绪看 `slot.state == "ready"`。 |
 | `POST /composable/workspaces/:id/capabilities/:capability_id/ensure` | 幂等复用或冷挂载，返回 `provided_by`、`reused`、`slot`。目标已以冲突 `access_mode` 挂载或存在多复合提供者歧义时返回 `409`。 |
 | `DELETE /composable/workspaces/:id/slots/:capability_id` | **注意路径末段是能力 ID（如 `office`），不是容器 `slot_id`！** 立即吊销连接与 Python 内核并销毁容器。 |
-| `POST /composable/workspaces/:id/exec` | 请求 `AccessModeControl`（执行资格为 `adapter: exec` 或 `provides` 含 `coding`；直接冷挂仅 `view` 插件会被拒，复合复用边界见 §5.2）。未命中已有直接或复合 Ready 槽位时自动冷挂载（仅实际冷挂载时返回 `auto_attached: true`，直接或复合复用时为 `false`），不影响 `coding`。上限：命令 `32 KiB`，`stdout`/`stderr` 各 **`256 KiB`（超长静默截断，响应无 `truncated` 字段）**，env 最多 `64` 项 / 键 `128B` / 值 `8 KiB` / 总 `32 KiB`，超时默认 `30s` / 最大 `300s`。**输出位于 `data.result.{stdout,stderr,exit_code}`**，HTTP 200 不等于 `exit_code == 0`；大产物应写入 `/mnt/user-data`。 |
+| `POST /composable/workspaces/:id/exec` | 请求 `AccessModeControl`（执行资格为 `adapter: exec` 或 `provides` 含 `coding`；仅支持 `view` 的插件会在进入直接挂载或复合复用前被直接拒绝）。未命中已有直接或复合 Ready 槽位时自动冷挂载（仅实际冷挂载时返回 `auto_attached: true`，直接或复合复用时为 `false`），不影响 `coding`。上限：命令 `32 KiB`，`stdout`/`stderr` 各 **`256 KiB`（超长静默截断，响应无 `truncated` 字段）**，env 最多 `64` 项 / 键 `128B` / 值 `8 KiB` / 总 `32 KiB`，超时默认 `30s` / 最大 `300s`。**输出位于 `data.result.{stdout,stderr,exit_code}`**，HTTP 200 不等于 `exit_code == 0`；大产物应写入 `/mnt/user-data`。 |
 | `POST /composable/workspaces/:id/code/contexts` & `/execute` | 仅支持 `language: "python"`，要求最终执行槽位具备执行资格且为 `control`，需镜像含 `/bin/sh` + 标准库 `python3` + 可写 `/tmp`（**无需 Jupyter/IPython/ipykernel**）。上限：代码/输出 `256 KiB`，单 display `512 KiB` / 总 `2 MiB` / 8 项，帧 `8 MiB`，超时默认 `30s` / 最大 `300s`，**单槽 8 个 / 单 KernelPool 64 个**，内核启动超时 `10s`，池内空闲 TTL `15m`（访问时裁剪）。列表项含 `capability` 与 `provided_by`。**响应平铺在 `data` 下**：`data.{result,stdout,stderr,error,truncated,timed_out,kernel_restarted,display_data}`（其中 `result`/`truncated`/`timed_out`/`kernel_restarted`/`error`/`display_data` 均为 `omitempty`，为零值/空值时省略——成功执行时若输出富媒体仍会返回非空 `display_data`，无表达式返回值时会省略 `result`；SDK 须将缺失布尔值视为 `false`、缺失 `error` 视为无异常；Python 业务异常仍返 HTTP `200` 且填充 `data.error`；硬超时 +`2s` 宽限可返回 `timed_out: true, kernel_restarted: true`）。 |
 
 **请求与响应结构差异示例（切勿共用同一反序列化模型）**：
@@ -532,7 +532,7 @@ sandbox capability validate ./plugins --workload-user 1001:1001 --require-pinned
 sandbox capability list --plugins-dir ./plugins --json
 ```
 
-> **离线校验边界**：`sandbox capability validate` 对目录内每个清单**独立编译校验**，不会覆盖完整的 `enabled_plugins` + TOML 合并，并存在以下明确边界：① **外部复合能力可能误拒绝**：若外部插件 A 的 `provides` 指向外部插件 B，因逐个独立编译时 B 不在同一个校验 Registry 中会报错；② **摘要钉死与启动期差异**：离线校验会先禁用无关内置能力，因此外部插件单独通过 `--require-pinned-images` 后，实际 `sandbox serve` 启动仍可能因默认启用的 `coding`（`alpine:3.23` 无摘要）未固定摘要而失败（同理，若外部插件 `provides` 指向未固定摘要的内置能力，离线 `--require-pinned-images` 也会失败）；③ 单独校验单个文件时若 ID 与内置重名会按预设覆写放行（而放入 `plugins_dir` 启动时会被拒），且仅传单个插件子目录时走 `LoadFile` 不会检查子目录名匹配与全树软链。`init` 默认生成 `:local` 标签，开启 `--require-pinned-images` 前需替换为 `@sha256:`。**最终验收必须以真实 `sandbox serve` 启动与编译为准**。
+> **离线校验边界**：`sandbox capability validate` 对目录内每个清单**独立编译校验**，不会覆盖完整的 `enabled_plugins` + TOML 合并，并存在以下明确边界：① **外部复合能力可能误拒绝**：若外部插件 A 的 `provides` 指向外部插件 B，因逐个独立编译时 B 不在同一个校验 Registry 中会报错；② **摘要钉死与启动期差异**：离线校验会先禁用无关内置能力，因此外部插件单独通过 `--require-pinned-images` 后，实际 `sandbox serve` 启动仍可能因默认启用的 `coding`（`alpine:3.24` 无摘要）未固定摘要而失败（同理，若外部插件 `provides` 指向未固定摘要的内置能力，离线 `--require-pinned-images` 也会失败）；③ 单独校验单个文件时若 ID 与内置重名会按预设覆写放行（而放入 `plugins_dir` 启动时会被拒），且仅传单个插件子目录时走 `LoadFile` 不会检查子目录名匹配与全树软链。`init` 默认生成 `:local` 标签，开启 `--require-pinned-images` 前需替换为 `@sha256:`。**最终验收必须以真实 `sandbox serve` 启动与编译为准**。
 
 ### 8.2 插件 CI 两阶段脱机验收模板
 
@@ -606,7 +606,7 @@ docker run --rm \
 - `provides` 声明“当前已挂载的复合槽位可直接满足目标能力请求”（如 `full` 提供 `coding`/`browser`/`desktop`），**不会**安装依赖、不会自动拉起多容器，也不会打通跨槽位网络。
 - 目标 ID 必须存在；启用态复合能力不可指向已禁用目标（例如启用 `full` 时须同时启用其声明的目标）。
 - 激活匹配顺序：直接 Ready 槽位优先 → 复合槽位（仅单层匹配，不递归传递，且须 `access_mode` 兼容）；若存在多个匹配复合槽位则 fail-closed 返回 `409`。
-- `exec` 与 `code/contexts` 会同时校验“请求目标”与“最终提供者”均具备执行资格（`adapter: exec` 或 `provides` 含 `coding`），但当前复合复用不会对请求目标复核 `SupportsAccessMode`，因此禁止用 `control` 复合槽位去覆盖仅应 `view` 隔离的能力（见 §5.2）。
+- `exec` 与 `code/contexts` 会同时校验“请求目标”与“最终提供者”均具备执行资格（`adapter: exec` 或 `provides` 含 `coding`），且显式请求的 `access_mode`（含 `control`）会在复合复用前先校验目标 `SupportsAccessMode`；但省略 `access_mode` 的 `ensure` 仍可复用 Ready 复合槽位（见 §5.2）。
 
 ### 9.2 Web 传输模式精确对比
 
@@ -645,7 +645,7 @@ slot_shim_binary = "/usr/local/bin/sandbox-slot-shim"
 
 | 能力 ID | 清单 | Adapter | 工作区挂载 | 备注 |
 | :--- | :--- | :--- | :---: | :--- |
-| `coding` | [`profiles/coding/capability.yaml`](../profiles/coding/capability.yaml) | `exec` | `rw` | 唯一默认启用的轻量底座（`alpine:3.23`） |
+| `coding` | [`profiles/coding/capability.yaml`](../profiles/coding/capability.yaml) | `exec` | `rw` | 唯一默认启用的轻量底座（`alpine:3.24`） |
 | `coding-dev` | [`profiles/coding-dev/capability.yaml`](../profiles/coding-dev/capability.yaml) | `exec` | `rw` | 轻量 `bash`/`git`/`python3`/`node` 工具链 |
 | `browser` | [`profiles/browser/capability.yaml`](../profiles/browser/capability.yaml) | `cdp` | `ro` | 加固 Chromium（只读工作区默认） |
 | `desktop` | [`profiles/desktop/capability.yaml`](../profiles/desktop/capability.yaml) | `desktop` | `rw` | 隔离 Linux GUI 桌面 |
@@ -653,7 +653,7 @@ slot_shim_binary = "/usr/local/bin/sandbox-slot-shim"
 | `vscode` | [`profiles/vscode/capability.yaml`](../profiles/vscode/capability.yaml) | `web-vscode` | `rw` | UDS `code-server` + 专用只读视图 |
 | `jupyter` | [`profiles/jupyter/capability.yaml`](../profiles/jupyter/capability.yaml) | `web-jupyter` | `rw` | UDS `JupyterLab` + 协议级只读围栏 |
 | `flutter`（社区范例） | [`examples/plugins/flutter/`](../examples/plugins/flutter/README.md) | `exec` | `rw` | 零 Go 代码外部工具链示例 |
-| `mcp-sandbox`（社区范例） | [`examples/plugins/mcp-sandbox/`](../examples/plugins/mcp-sandbox/README.md) | `exec` | **`ro`（仅 `view`）** | 隔离第三方 MCP 只读配置示例（直接冷挂 `control` 会被 `/exec` 与 `/code/contexts` 拒绝；且勿纳入 `control` 复合槽位的 `provides`） |
+| `mcp-sandbox`（社区范例） | [`examples/plugins/mcp-sandbox/`](../examples/plugins/mcp-sandbox/README.md) | `exec` | **`ro`（仅 `view`）** | 隔离第三方 MCP 只读配置示例（因仅支持 `view`，通过 `/exec`、`/code/contexts` 或显式 `access_mode: "control"` 的 `/ensure` 均会被 fail-closed 拒绝） |
 
 ---
 

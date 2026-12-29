@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shell-echo/sandbox/config"
 	"github.com/shell-echo/sandbox/driver/fake"
@@ -498,5 +499,95 @@ func TestNewComposableRuntimeDockerExecMuxFailClosedGuards(t *testing.T) {
 		nil,
 	); err == nil || !strings.Contains(err.Error(), "production mode") {
 		t.Fatalf("expected production precheck to reject slot_shim_binary, got %v", err)
+	}
+}
+
+func TestConfiguredIdleReaperIntervalConsidersEnabledPerCapabilityTTL(t *testing.T) {
+	enabled := true
+	disabled := false
+	ttl10 := 10
+	ttl40 := 40
+	ttl1200 := 1200
+
+	reg, err := composable.Compile(composable.CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"fast-disabled": {
+				Enabled:              &disabled,
+				Adapter:              "exec",
+				Image:                "alpine:3.24",
+				Command:              []string{"/bin/sh", "-c", "sleep 3600"},
+				IdleDetachTTLSeconds: &ttl10,
+			},
+			"slow-enabled": {
+				Enabled:              &enabled,
+				Adapter:              "exec",
+				Image:                "alpine:3.24",
+				Command:              []string{"/bin/sh", "-c", "sleep 3600"},
+				IdleDetachTTLSeconds: &ttl1200,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	alloc, err := composable.NewDualSlotAllocator(composable.DualSlotAllocatorConfig{
+		Registry:     reg,
+		DirectDriver: newMemoryDirectSlotDriver(),
+	})
+	if err != nil {
+		t.Fatalf("NewDualSlotAllocator: %v", err)
+	}
+	mgr, err := composable.NewManager(nil, composable.WithRegistry(reg), composable.WithRichAllocator(alloc))
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+
+	// Disabled capability with 10s TTL must be ignored; global 10m caps at 60s.
+	if got := configuredIdleReaperInterval(mgr, 10*time.Minute); got != 60*time.Second {
+		t.Fatalf("expected 60s interval ignoring disabled fast cap, got %v", got)
+	}
+
+	// Enabling a capability with 40s TTL shrinks minTTL -> 40s/4 = 10s.
+	regWithFast, err := composable.Compile(composable.CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"fast-enabled": {
+				Enabled:              &enabled,
+				Adapter:              "exec",
+				Image:                "alpine:3.24",
+				Command:              []string{"/bin/sh", "-c", "sleep 3600"},
+				IdleDetachTTLSeconds: &ttl40,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile regWithFast: %v", err)
+	}
+	if err := mgr.ReloadRegistry(regWithFast); err != nil {
+		t.Fatalf("ReloadRegistry: %v", err)
+	}
+	if got := configuredIdleReaperInterval(mgr, 10*time.Minute); got != 10*time.Second {
+		t.Fatalf("expected 10s interval for 40s per-capability TTL, got %v", got)
+	}
+
+	// Very short per-capability TTL clamps to minimum 5s interval.
+	regVeryFast, err := composable.Compile(composable.CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"very-fast": {
+				Enabled:              &enabled,
+				Adapter:              "exec",
+				Image:                "alpine:3.24",
+				Command:              []string{"/bin/sh", "-c", "sleep 3600"},
+				IdleDetachTTLSeconds: &ttl10,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile regVeryFast: %v", err)
+	}
+	if err := mgr.ReloadRegistry(regVeryFast); err != nil {
+		t.Fatalf("ReloadRegistry very fast: %v", err)
+	}
+	if got := configuredIdleReaperInterval(mgr, 10*time.Minute); got != 5*time.Second {
+		t.Fatalf("expected 5s floor interval, got %v", got)
 	}
 }
