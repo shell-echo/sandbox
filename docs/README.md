@@ -10,6 +10,7 @@
 - [Architecture](architecture.md) — System boundaries, Sandbox Core vs Enterprise vs Optional Addons layering, unified capability layer, and lifecycle model.
 - [Fleet Console (Optional Operations Console)](fleet-console.md) ([中文](fleet-console.zh-CN.md)) — Default-off, sanitized operational console for Solo local and Enterprise HTTPS deployments (OIDC/mTLS, dual-approval Break-Glass, tamper-evident audit logs, `/metrics`), strippable via `-tags nofleet`.
 - [Multi-Container Pod Runtime & Extensions](pod-runtime.md) ([中文](pod-runtime.zh-CN.md)) — Same-image 3-container Pod runtime (`supervisor`/`worker`/`browser`), mutual Ed25519 + TLS/mTLS transport, confined file access, cross-node sync, and 4 ways to extend with custom tools.
+- [Capability Development & Open Plugin Standard (`sandbox.capability/v1`)](capability-plugin-standard.md) ([中文](capability-plugin-standard.zh-CN.md)) — Authoritative capability authoring and integration standard (distinguishing Local Available features, Internal Go APIs, and Deployment-Specific boundaries; covers manifest schema, image security, storage/trust domains, hot reload & release SOP, HTTP contract, and CI acceptance).
 - [Composable Capability Layer](composable-capabilities.md) ([中文](composable-capabilities.zh-CN.md)) — Attach `browser`, `desktop`, `vscode`, `jupyter`, and custom plugins on demand around a lightweight `coding` workspace, with shared files, origin isolation, instant revocation, and bypass recording.
 - [Full Composite Profile](../profiles/full/README.md) — Optional single-container Coding + Browser + Desktop X11 runtime image.
 - [Security](security.md) — Isolation baseline, mTLS/PKI, egress policy, secret management, and explicit non-claims.
@@ -37,7 +38,7 @@
 
 ## Architecture Decision Records
 
-- [`docs/adr/`](adr/) — Architectural decision records (`0001`–`0064`), including:
+- [`docs/adr/`](adr/) — Architectural decision records (`0001`–`0066`), including:
   - [ADR 0059](adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md) — Core/Addons layering & Solo read-only Fleet Console
   - [ADR 0060](adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md) — Optional Fleet capabilities (Ops, Frame Preview, Live/RFB Takeover, Seekable WebM Playback)
   - [ADR 0061](adr/0061-authoritative-quotas-and-durable-metering.md) — Authoritative four-tier quotas & durable infrastructure WAL metering
@@ -45,3 +46,4 @@
   - [ADR 0063](adr/0063-kubernetes-single-execution-model-closure.md) — Kubernetes single execution model & sanitized cluster observation
   - [ADR 0064](adr/0064-enterprise-production-fleet-console.md) — Enterprise production HTTPS Fleet Console (`sandbox fleet serve`)
   - [ADR 0065](adr/0065-distributed-fleet-federation-and-ha-sessions.md) — Distributed multi-cluster Fleet federation (`sandbox fleet peer`) & multi-replica HA shared sessions
+  - [ADR 0066](adr/0066-composable-hot-mount-evolution.md) — Composable capability hot-mount evolution (Phases 0–5 landed: Local `docker_exec_mux`, plus Internal Go APIs for L7 PreviewBroker, 3-tier storage planning, non-disruptive K8s runtime, and PostgreSQL single-authority HA assembly)

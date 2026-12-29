@@ -10,6 +10,7 @@
 - [架构设计](architecture.zh-CN.md) — 系统边界、Sandbox Core / Enterprise / Optional Addons 分层守卫、统一能力层与动态槽位编排。
 - [Fleet Console（可选基础设施运维台）](fleet-console.zh-CN.md)（[English](fleet-console.md)） — 默认关闭的脱敏运维观测台，覆盖本地 Solo 与企业 HTTPS 模式（OIDC/mTLS、双人审批 Break-Glass、防篡改审计账本与 `/metrics`），支持 `-tags nofleet` 编译剔除。
 - [通用多容器 Pod 运行时与扩展指南](pod-runtime.zh-CN.md)（[English](pod-runtime.md)） — 同镜像三容器 Pod 运行时（`supervisor`/`worker`/`browser`）、双向验签与 TLS/mTLS、安全文件读写、跨节点同步与 4 种自定义扩展方式。
+- [能力开发与开放插件规范（`sandbox.capability/v1`）](capability-plugin-standard.zh-CN.md)（[English](capability-plugin-standard.md)） — 面向外部项目与内置维护者的能力开发与接入规范（明确区分 Local 已开放能力、内部 Go API 与部署相关边界；涵盖 Manifest Schema、镜像安全、工作区/信任域、热重载与灰度回滚、HTTP 契约及 CI 验收）。
 - [可组合能力层指南](composable-capabilities.zh-CN.md)（[English](composable-capabilities.md)） — 以轻量 `coding` 为底座按需挂载 `browser`/`desktop`/`vscode`/`jupyter` 与自定义插件，共享工作区文件、独立域名隔离、实时吊销与旁路录屏。
 - [Full 复合运行时镜像](../profiles/full/README.zh-CN.md) — 可选单容器 Coding + Browser + Desktop X11 镜像说明。
 - [安全模型](security.zh-CN.md) — 隔离基线、内部 mTLS/PKI、出口策略、分域密钥与显式非声明边界。
@@ -38,7 +39,7 @@
 
 ## 架构决策记录（ADR）
 
-- [`docs/adr/`](adr/) — 架构决策记录（`0001`–`0064`），其中近期核心演进包括：
+- [`docs/adr/`](adr/) — 架构决策记录（`0001`–`0066`），其中近期核心演进包括：
   - [ADR 0059](adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md) — Core/Addons 分层守卫与 Solo 只读脱敏 Fleet Console
   - [ADR 0060](adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md) — Fleet Console 可选模块化能力（应急操作、帧预览、实时画面/RFB 接管、录屏回放）
   - [ADR 0061](adr/0061-authoritative-quotas-and-durable-metering.md) — 四级权威配额账本与持久化基础设施计量 WAL
@@ -46,3 +47,4 @@
   - [ADR 0063](adr/0063-kubernetes-single-execution-model-closure.md) — Kubernetes 单一执行模型闭环与脱敏集群观测
   - [ADR 0064](adr/0064-enterprise-production-fleet-console.md) — Enterprise 生产态 HTTPS Fleet Console（`sandbox fleet serve`）
   - [ADR 0065](adr/0065-distributed-fleet-federation-and-ha-sessions.md) — 分布式多集群 Fleet 联邦（`sandbox fleet peer`）与多副本高可用共享会话
+  - [ADR 0066](adr/0066-composable-hot-mount-evolution.md) — 可组合能力热挂载演进（Phase 0–5 落地：Local `docker_exec_mux`，以及内部 Go API 层的 L7 跨槽位预览、三层存储规划、K8s 非破坏性运行时与 PG 单权威 HA 装配）
