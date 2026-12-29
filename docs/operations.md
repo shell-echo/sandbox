@@ -21,9 +21,9 @@ This release is validated for:
 ### Startup Order
 
 1. Core data stores: PostgreSQL, Redis/Valkey, S3-compatible object storage, and Vault/KMS.
-2. Schema migrations: `sandbox product migrate`.
-3. PKI & policy authorities: `certificate-controller`, `workload-credential-controller`, `egress-policy-state-authority`.
-4. Workload agents: `workload-tls-agent`, `workload-material-agent`.
+2. PKI & policy authorities: `certificate-controller`, `workload-credential-controller`, `egress-policy-state-authority`.
+3. Workload agents & preflight gate: start `workload-tls-agent` and per-role `workload-material-agent` sockets, then run `sandbox doctor --strict` against every role config before launch (see [`examples/production-coding/README.md`](../examples/production-coding/README.md)).
+4. One-shot schema migrations: `sandbox provider migrate` and `sandbox product migrate`.
 5. Execution & routing roles: `provider serve`, `gateway serve`, `browser-action-ingress`, `product serve`.
 
 ### Graceful Drain Order

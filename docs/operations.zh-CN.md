@@ -23,9 +23,9 @@
 ### 启动顺序
 
 1. 核心数据底座：PostgreSQL、Valkey/Redis、S3 兼容对象存储与 Vault/KMS。
-2. 数据库迁移：`sandbox product migrate`。
-3. PKI 与策略控制面（Strict 模式）：`certificate-controller`、`workload-credential-controller`、`egress-policy-state-authority`。
-4. 本地代理（Strict 模式）：`workload-tls-agent`、`workload-material-agent`。
+2. PKI 与策略控制面（Strict 模式）：`certificate-controller`、`workload-credential-controller`、`egress-policy-state-authority`。
+3. 本地材料/TLS 代理与上线前自检：启动 `workload-tls-agent` 与各角色隔离的 `workload-material-agent` 套接字，并对每个角色配置执行 `sandbox doctor --strict` 门禁验收（见 [`examples/production-coding/README.zh-CN.md`](../examples/production-coding/README.zh-CN.md)）。
+4. 一次性数据库迁移：`sandbox provider migrate` 与 `sandbox product migrate`。
 5. 业务与流式网关：`provider serve`、`gateway serve`、`browser-action-ingress`、`product serve`。
 
 ### 优雅排空顺序

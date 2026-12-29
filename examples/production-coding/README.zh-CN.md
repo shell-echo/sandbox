@@ -36,7 +36,7 @@
 生成的起步配置保证结构与跨角色契约合法（`healthy = true`），但在完成以下项之前会明确标记为**未达到生产就绪（`ready = false`）**：
 
 1. **替换镜像、策略与套件摘要并匹配宿主架构**：更新 `product.toml` 中的 `image_reference`、`image_digest`、`base_revision_digest`、`policy_digest`，以及 `provider.toml` 中对应的 `image`、`architecture`（`amd64` 或 `arm64`）与 `snapshot_restore_profiles.suite_digest`。
-2. **部署真实 fail-closed 制品扫描器**：将 `provider.toml` 中的 `active_content_command` 与 `malware_command` 替换为规范绝对路径、非全局可写的真实扫描可执行文件（退出码 `0` 放行，`1` 拦截）。默认占位路径刻意不存在以确保启动拒绝；`sandbox provider serve` 与 `sandbox doctor` 共用同一静态可执行准入边界（要求规范绝对、非全局可写的可执行文件，不区分大小写地拒绝常见 Shell 解释器、通用命令包装器与无条件放行命令及其符号链接），但静态检查无法证明任意可执行文件的检出逻辑，上线前仍需独立验证真实扫描器的退出码行为（或使用 Phase 6 v3 私有扫描服务隔离）。
+2. **部署真实 fail-closed 制品扫描器**：将 `provider.toml` 中的 `active_content_command` 与 `malware_command` 替换为规范绝对路径、非全局可写的真实扫描可执行文件（退出码 `0` 放行，`1` 拦截）。默认占位路径刻意不存在以确保启动拒绝；`sandbox provider serve` 与 `sandbox doctor` 共用同一静态可执行准入边界（要求规范绝对、非全局可写的可执行文件，按逐组件 POSIX 语义检查符号链接每一跳，不区分大小写地拒绝常见 Shell 解释器、通用命令包装器与无条件放行命令及其发行版变体，例如 Ubuntu 26.04 的 `gnutrue`），但静态检查无法证明任意可执行文件的检出逻辑，上线前仍需独立验证真实扫描器的退出码行为（或使用 Phase 6 v3 私有扫描服务隔离）。
 3. **对齐 Provider 容器运行身份（`coding.lifecycle.user`）**：起步模板默认采用非 root `user = "1000:1000"`（与 `expected_uid`/`expected_gid` 一致）。Provider 在 `data_root` 下为每个沙箱准备挂载目录时会执行 `os.Chown`，未赋予 `CAP_CHOWN` 的非特权 `sandbox provider serve` 进程需与 `coding.lifecycle.user` 保持相同 UID:GID（`sandbox doctor` 的 `provider_runtime_user` 检查项会自动校验该前提）。
 4. **挂载隔离材料代理并配置数据库最小权限**：将宿主机 `secrets/<role>/`（`0700`）分别挂载到 `/run/sandbox/secrets/<role>/`，对齐 `expected_uid` / `expected_gid`，启动各角色专属的 `workload-material-agent`（套接字权限 `0600`）。`.env` 中不含任何明文或占位密码。
 5. **使用 `--strict` 作为上线门禁**：

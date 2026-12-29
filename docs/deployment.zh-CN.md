@@ -25,4 +25,4 @@
 ## 开发模式与生产模式区别
 
 - **开发模式（`serve`）**：使用 `config.tpl.toml` 或 `deploy/kubernetes/development/`，仅运行本地 `/instances` 接口，无需外部 PostgreSQL、Valkey 或 PKI。
-- **生产模式（`product serve` / `provider serve` / `gateway serve`）**：强制执行启动期 fail-closed 校验，需要配置固定摘要镜像、只读密钥挂载（`0400`）、内部 mTLS/PKI、PostgreSQL/Valkey/S3 与严格的网络策略（详见 [运维指南](operations.zh-CN.md) 与 [`deploy/kubernetes/README.zh-CN.md`](../deploy/kubernetes/README.zh-CN.md)）。
+- **生产模式（`product serve` / `provider serve` / `gateway serve`）**：强制执行启动期 fail-closed 校验，需要配置固定摘要镜像、只读密钥挂载（`0400`）、内部 mTLS/PKI、PostgreSQL/Valkey/S3 与严格的网络策略（详见 [运维指南](operations.zh-CN.md) 与 [`deploy/kubernetes/README.zh-CN.md`](../deploy/kubernetes/README.zh-CN.md)）。如需按需启用 Product v2 ↔ Provider v2 四角色 Coding 执行闭环，可使用 `sandbox init --profile prod-coding` 生成加固配置包并通过 `sandbox doctor --strict` 门禁验收（见 [`examples/production-coding/README.zh-CN.md`](../examples/production-coding/README.zh-CN.md)）。
