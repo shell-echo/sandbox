@@ -87,10 +87,16 @@ type managedContainer struct {
 	running   bool
 }
 
+type volPrepLockEntry struct {
+	sem  chan struct{}
+	refs int
+}
+
 type mobyEngine struct {
-	client    *client.Client
-	pullToken chan struct{}
-	volPrepMu sync.Mutex
+	client         *client.Client
+	pullToken      chan struct{}
+	volPrepLocksMu sync.Mutex
+	volPrepLocks   map[string]*volPrepLockEntry
 }
 
 func newMobyEngine(host string) (*mobyEngine, error) {
@@ -121,6 +127,20 @@ func (e *mobyEngine) ping(ctx context.Context) error {
 }
 
 func (e *mobyEngine) ensureImage(ctx context.Context, image string, policy PullPolicy) error {
+	if policy == PullNever {
+		return nil
+	}
+	if policy == PullIfNotPresent {
+		// Fast path (ADR 0066): inspect locally cached images without holding
+		// the global pull semaphore so concurrent slots do not serialize on
+		// already-present images.
+		if _, err := e.client.ImageInspect(ctx, image); err == nil {
+			return nil
+		} else if !cerrdefs.IsNotFound(err) {
+			return err
+		}
+	}
+
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -128,10 +148,9 @@ func (e *mobyEngine) ensureImage(ctx context.Context, image string, policy PullP
 	}
 	defer func() { e.pullToken <- struct{}{} }()
 
-	if policy == PullNever {
-		return nil
-	}
 	if policy == PullIfNotPresent {
+		// Re-check under the pull token so concurrent misses for the same
+		// image coalesce onto a single pull.
 		if _, err := e.client.ImageInspect(ctx, image); err == nil {
 			return nil
 		} else if !cerrdefs.IsNotFound(err) {

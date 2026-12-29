@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/moby/moby/api/types/container"
@@ -56,6 +58,79 @@ func TestEnsureImageWaitHonorsContext(t *testing.T) {
 	cancel()
 	if err := engine.ensureImage(ctx, "example/shell:v1", PullAlways); !errors.Is(err, context.Canceled) {
 		t.Fatalf("ensureImage = %v, want context.Canceled", err)
+	}
+}
+
+func TestEnsureImageFastPathBypassesPullTokenAndCoalescesPull(t *testing.T) {
+	var (
+		inspectCalls atomic.Int32
+		pullCalls    atomic.Int32
+		imagePresent atomic.Bool
+	)
+	imagePresent.Store(true)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/images/") && strings.HasSuffix(r.URL.Path, "/json"):
+			inspectCalls.Add(1)
+			if imagePresent.Load() {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"Id":"sha256:cached"}`))
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message":"No such image"}`))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/images/create"):
+			pullCalls.Add(1)
+			imagePresent.Store(true)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"Pull complete"}` + "\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	apiClient, err := client.New(client.WithHost(server.URL), client.WithAPIVersion("1.55"))
+	if err != nil {
+		t.Fatalf("client.New: %v", err)
+	}
+	// Empty pullToken simulates another goroutine currently pulling an image.
+	eng := &mobyEngine{client: apiClient, pullToken: make(chan struct{}, 1)}
+
+	// 1. PullNever must return immediately without touching pullToken or Docker.
+	if err := eng.ensureImage(context.Background(), "example/shell:v1", PullNever); err != nil {
+		t.Fatalf("PullNever blocked or failed: %v", err)
+	}
+	if inspectCalls.Load() != 0 || pullCalls.Load() != 0 {
+		t.Fatalf("PullNever should not call Docker, inspect=%d pull=%d", inspectCalls.Load(), pullCalls.Load())
+	}
+
+	// 2. PullIfNotPresent for a locally cached image MUST bypass pullToken.
+	if err := eng.ensureImage(context.Background(), "example/shell:v1", PullIfNotPresent); err != nil {
+		t.Fatalf("cached PullIfNotPresent blocked or failed: %v", err)
+	}
+	if inspectCalls.Load() != 1 || pullCalls.Load() != 0 {
+		t.Fatalf("cached PullIfNotPresent calls = inspect:%d pull:%d, want 1/0", inspectCalls.Load(), pullCalls.Load())
+	}
+
+	// 3. Double-checked inspect under pullToken prevents duplicate pull when
+	// another goroutine finishes pulling the image while we waited for the token.
+	imagePresent.Store(false)
+	done := make(chan error, 1)
+	go func() {
+		done <- eng.ensureImage(context.Background(), "example/shell:v2", PullIfNotPresent)
+	}()
+	// Wait until the first fast-path inspect misses, then simulate peer pull completion.
+	for inspectCalls.Load() < 2 {
+	}
+	imagePresent.Store(true)
+	eng.pullToken <- struct{}{}
+	if err := <-done; err != nil {
+		t.Fatalf("double-checked PullIfNotPresent failed: %v", err)
+	}
+	if pullCalls.Load() != 0 {
+		t.Fatalf("expected double-checked inspect to avoid redundant pull, got pullCalls=%d", pullCalls.Load())
 	}
 }
 

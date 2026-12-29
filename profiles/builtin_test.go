@@ -28,4 +28,14 @@ func TestBuiltinCatalogCompleteValidAndCodingOnlyEnabled(t *testing.T) {
 	if !slices.Equal(enabled, []string{"coding"}) {
 		t.Fatalf("default-enabled built-ins = %v, want [coding]", enabled)
 	}
+
+	// Security baseline (ADR 0066): browser defaults to read-only workspace mount
+	// so compromised web content cannot poison /mnt/user-data for coding slots.
+	browserManifest, ok := cat.Get("browser")
+	if !ok {
+		t.Fatal("missing built-in browser manifest")
+	}
+	if browserManifest.Spec.Workspace.MountMode != "ro" {
+		t.Fatalf("browser default workspace.mount_mode = %q, want ro", browserManifest.Spec.Workspace.MountMode)
+	}
 }

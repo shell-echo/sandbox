@@ -86,12 +86,53 @@ func buildWorkspaceVolumePrepArchive(dirName string, uid, gid uint64, modTime ti
 	return buf.Bytes(), nil
 }
 
+// lockVolumePrep acquires an exclusive, context-cancellable per-volume lock so
+// distinct workspaces initialize volumes concurrently while concurrent attempts
+// targeting the same volumeName serialize cleanly without leaking map entries.
+func (e *mobyEngine) lockVolumePrep(ctx context.Context, volumeName string) (func(), error) {
+	e.volPrepLocksMu.Lock()
+	if e.volPrepLocks == nil {
+		e.volPrepLocks = make(map[string]*volPrepLockEntry)
+	}
+	entry, ok := e.volPrepLocks[volumeName]
+	if !ok {
+		entry = &volPrepLockEntry{sem: make(chan struct{}, 1)}
+		e.volPrepLocks[volumeName] = entry
+	}
+	entry.refs++
+	e.volPrepLocksMu.Unlock()
+
+	select {
+	case entry.sem <- struct{}{}:
+		return func() {
+			<-entry.sem
+			e.volPrepLocksMu.Lock()
+			entry.refs--
+			if entry.refs == 0 {
+				delete(e.volPrepLocks, volumeName)
+			}
+			e.volPrepLocksMu.Unlock()
+		}, nil
+	case <-ctx.Done():
+		e.volPrepLocksMu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(e.volPrepLocks, volumeName)
+		}
+		e.volPrepLocksMu.Unlock()
+		return nil, ctx.Err()
+	}
+}
+
 // prepareWorkspaceVolumeOwnership initializes the root directory ownership of a
 // newly created writable Docker named volume with the configured non-root
 // numeric workload UID:GID using a never-started archive carrier container.
 func (e *mobyEngine) prepareWorkspaceVolumeOwnership(ctx context.Context, image, volumeName, targetPath, user, namespace, controllerID string) error {
-	e.volPrepMu.Lock()
-	defer e.volPrepMu.Unlock()
+	unlock, err := e.lockVolumePrep(ctx, volumeName)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return prepareWorkspaceVolumeOwnershipWithAPI(ctx, e.client, image, volumeName, targetPath, user, namespace, controllerID)
 }
 

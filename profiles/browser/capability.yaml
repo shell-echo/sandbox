@@ -25,4 +25,4 @@ spec:
     nano_cpus: 2000000000
     pids_limit: 512
   workspace:
-    mount_mode: rw
+    mount_mode: ro

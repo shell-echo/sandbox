@@ -137,7 +137,7 @@ func TestBuildRuntimePodSpecThreeContainersSecretsExtensionsAndRESTClient(t *tes
 		t.Fatalf("unexpected RuntimePodSpec invariants: containers=%d secrets=%d", len(spec.Containers), len(spec.SecretVolumes))
 	}
 	// Verify supervisor mounts auth secret RO, worker does NOT mount supervisor-auth and mounts /uploads + /extensions RO!
-	var workerUploadsRO, workerExtRO, workerHasAuthSecret bool
+	var workerUploadsRO, workerExtRO, workerHasAuthSecret, workerHasBrowserUDS bool
 	for _, m := range spec.Containers[1].VolumeMounts {
 		if m.MountPath == "/uploads" && m.ReadOnly {
 			workerUploadsRO = true
@@ -148,9 +148,80 @@ func TestBuildRuntimePodSpecThreeContainersSecretsExtensionsAndRESTClient(t *tes
 		if m.Name == "supervisor-auth" {
 			workerHasAuthSecret = true
 		}
+		if m.Name == "browser-uds" || m.MountPath == "/run/sandbox-browser" {
+			workerHasBrowserUDS = true
+		}
 	}
-	if !workerUploadsRO || !workerExtRO || workerHasAuthSecret {
-		t.Fatalf("worker mount invariants violated: uploadsRO=%v extRO=%v authSecret=%v", workerUploadsRO, workerExtRO, workerHasAuthSecret)
+	if !workerUploadsRO || !workerExtRO || workerHasAuthSecret || workerHasBrowserUDS {
+		t.Fatalf("worker mount invariants violated: uploadsRO=%v extRO=%v authSecret=%v browserUDS=%v", workerUploadsRO, workerExtRO, workerHasAuthSecret, workerHasBrowserUDS)
+	}
+	// ADR 0066: browser CDP proxy runs over supervisor+browser-only private UDS,
+	// never mounted into worker or extra sidecars and never bound to Pod loopback TCP.
+	var supHasBrowserUDS, browserHasUDS, extraHasBrowserUDS bool
+	for _, m := range spec.Containers[0].VolumeMounts {
+		if m.Name == "browser-uds" && m.MountPath == "/run/sandbox-browser" {
+			supHasBrowserUDS = true
+		}
+	}
+	for _, m := range spec.Containers[2].VolumeMounts {
+		if m.Name == "browser-uds" && m.MountPath == "/run/sandbox-browser" {
+			browserHasUDS = true
+		}
+	}
+	for _, m := range spec.Containers[3].VolumeMounts {
+		if m.Name == "browser-uds" || m.MountPath == "/run/sandbox-browser" {
+			extraHasBrowserUDS = true
+		}
+	}
+	if !supHasBrowserUDS || !browserHasUDS || extraHasBrowserUDS {
+		t.Fatalf("browser-uds mount isolation violated: sup=%v browser=%v extra=%v", supHasBrowserUDS, browserHasUDS, extraHasBrowserUDS)
+	}
+	supArgStr := strings.Join(spec.Containers[0].Args, " ")
+	browserArgStr := strings.Join(spec.Containers[2].Args, " ")
+	if !strings.Contains(supArgStr, "--browser-cdp-socket /run/sandbox-browser/cdp.sock") {
+		t.Fatalf("supervisor missing --browser-cdp-socket arg: %v", spec.Containers[0].Args)
+	}
+	if !strings.Contains(browserArgStr, "--listen-socket /run/sandbox-browser/cdp.sock") || strings.Contains(browserArgStr, "--listen 127.0.0.1:") {
+		t.Fatalf("browser must listen on private UDS instead of loopback TCP: %v", spec.Containers[2].Args)
+	}
+
+	// TLS supervisor switches browser --public-ws-base to wss:// and AccessMode=view sets RO /workspace.
+	tlsSpec, err := drv.BuildRuntimePodSpec(RuntimePodPlan{
+		TenantID:                 "tenant-1",
+		WorkspaceID:              "ws-1",
+		SlotID:                   "slot-rt-tls",
+		SlotGeneration:           1,
+		InstanceID:               "inst-tls-1",
+		BootGeneration:           "boot-1",
+		IsolationProfile:         multitenant.IsolationHardened,
+		NetworkPolicyRef:         "strict-egress",
+		Image:                    "sandbox/runtime:v1",
+		SupervisorAuthSecretName: "sbx-sup-auth-1",
+		BootstrapTokenSecretName: "sbx-boot-tok-1",
+		SupervisorTLSSecretName:  "sbx-sup-tls-1",
+		EnableBrowser:            true,
+		AccessMode:               "view",
+		WorkerNanoCPUs:           1_000_000_000,
+		WorkerMemoryBytes:        1 << 30,
+		BrowserSeccompLocalhost:  "profiles/chromium-seccomp.json",
+	})
+	if err != nil {
+		t.Fatalf("BuildRuntimePodSpec(TLS+view): %v", err)
+	}
+	if !strings.Contains(strings.Join(tlsSpec.Containers[2].Args, " "), "--public-ws-base wss://127.0.0.1:8443/v1/ext/cdp") {
+		t.Fatalf("TLS supervisor must configure wss:// public-ws-base: %v", tlsSpec.Containers[2].Args)
+	}
+	if tlsSpec.Containers[1].Env["SANDBOX_ACCESS_MODE"] != "view" {
+		t.Fatalf("expected SANDBOX_ACCESS_MODE=view, got %q", tlsSpec.Containers[1].Env["SANDBOX_ACCESS_MODE"])
+	}
+	wsRO := false
+	for _, m := range tlsSpec.Containers[1].VolumeMounts {
+		if m.MountPath == "/workspace" && m.ReadOnly {
+			wsRO = true
+		}
+	}
+	if !wsRO {
+		t.Fatal("expected /workspace mounted ReadOnly when AccessMode=view")
 	}
 	// Custom user sidecar inherits hardened non-root readOnlyRootFilesystem baseline!
 	if !spec.Containers[3].SecurityContext.ReadOnlyRootFilesystem || !spec.Containers[3].SecurityContext.RunAsNonRoot {

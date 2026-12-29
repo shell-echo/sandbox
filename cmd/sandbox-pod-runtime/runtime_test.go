@@ -1,21 +1,29 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha1"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	podboot "github.com/shell-echo/sandbox/podruntime/bootstrap"
+	podbrowser "github.com/shell-echo/sandbox/podruntime/browser"
 	podclient "github.com/shell-echo/sandbox/podruntime/client"
 	podexec "github.com/shell-echo/sandbox/podruntime/exec"
 	podext "github.com/shell-echo/sandbox/podruntime/extensions"
@@ -398,5 +406,218 @@ func TestCrossNodeSyncEmptyDirToNonEmptyResumableChunksAndHTTPDisconnectMutex(t 
 		OperationID: "r-ok", Epoch: 3, WorkRev: 2, CommitID: "c2", SealedSeq: exp.SealedSeq, ManifestSHA256: exp.Manifest.ManifestSHA256,
 	}); err != nil {
 		t.Fatalf("ApplyReceipt matching sealed checkpoint: %v", err)
+	}
+}
+
+type staticCDPProcess struct {
+	done chan struct{}
+}
+
+func (p *staticCDPProcess) Wait() error { <-p.done; return nil }
+func (p *staticCDPProcess) Kill() error {
+	select {
+	case <-p.done:
+	default:
+		close(p.done)
+	}
+	return nil
+}
+
+type staticCDPLauncher struct {
+	endpoint string
+}
+
+func (l *staticCDPLauncher) Start(_ context.Context) (podbrowser.Process, string, error) {
+	return &staticCDPProcess{done: make(chan struct{})}, l.endpoint, nil
+}
+
+func TestBrowserPrivateUDSListenerAndSupervisorAuthenticatedCDPProxy(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	// 1. Refuse overwriting non-socket paths fail-closed.
+	regularFile := filepath.Join(t.TempDir(), "not-a-socket")
+	if err := os.WriteFile(regularFile, []byte("keep"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if _, _, err := newBrowserCDPListener("127.0.0.1:0", regularFile); err == nil {
+		t.Fatal("expected newBrowserCDPListener to reject overwriting regular file")
+	}
+
+	// 2. Start fake upstream Chromium CDP HTTP+WS server + browser CDPProxyHandler on private 0600 UDS.
+	var (
+		leakedMu      sync.Mutex
+		leakedHeaders []string
+	)
+	upstreamCDP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leakedMu.Lock()
+		for k := range r.Header {
+			if strings.HasPrefix(strings.ToLower(k), "x-sandbox-") {
+				leakedHeaders = append(leakedHeaders, k)
+			}
+		}
+		leakedMu.Unlock()
+		if r.URL.Path == "/json/version" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"Browser":"Chrome/130","webSocketDebuggerUrl":"ws://127.0.0.1:9222/devtools/browser/test-id"}`))
+			return
+		}
+		if r.URL.Path == "/devtools/browser/test-id" && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				http.Error(w, "no hijack", http.StatusInternalServerError)
+				return
+			}
+			conn, rw, err := hj.Hijack()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			sum := sha1.Sum([]byte(r.Header.Get("Sec-WebSocket-Key") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+			accept := base64.StdEncoding.EncodeToString(sum[:])
+			_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n")
+			_ = rw.Flush()
+			_, _ = io.Copy(conn, rw)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer upstreamCDP.Close()
+
+	bmgr, err := podbrowser.NewManager(&staticCDPLauncher{endpoint: upstreamCDP.URL})
+	if err != nil {
+		t.Fatalf("podbrowser.NewManager: %v", err)
+	}
+	defer bmgr.Close()
+
+	udsDir, err := os.MkdirTemp("/tmp", "spr-cdp-*")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(udsDir) })
+	sockPath := filepath.Join(udsDir, "cdp.sock")
+
+	ln, cleanupLn, err := newBrowserCDPListener("127.0.0.1:0", sockPath)
+	if err != nil {
+		t.Fatalf("newBrowserCDPListener: %v", err)
+	}
+	t.Cleanup(cleanupLn)
+
+	fi, err := os.Lstat(sockPath)
+	if err != nil {
+		t.Fatalf("Lstat(%s): %v", sockPath, err)
+	}
+	if fi.Mode()&os.ModeSocket == 0 || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("unexpected socket mode %v, want 0600 socket", fi.Mode())
+	}
+
+	cdpSrv := &http.Server{
+		Handler:           podbrowser.CDPProxyHandler(bmgr, "ws://127.0.0.1:8443/v1/ext/cdp"),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	go func() { _ = cdpSrv.Serve(ln) }()
+	t.Cleanup(func() { _ = cdpSrv.Close() })
+
+	// 3. Wire supervisor --browser-cdp-socket proxy handler onto an authenticated supervisor node.
+	callerPub, callerPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("GenerateKey(caller): %v", err)
+	}
+	serverPub, serverPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("GenerateKey(server): %v", err)
+	}
+	baseDir := t.TempDir()
+	sup, err := podsup.NewServer(podsup.Config{
+		InstanceID:     "inst-cdp-uds",
+		BootGeneration: "boot-cdp-uds",
+		CallerPubKey:   callerPub,
+		ServerPrivKey:  serverPriv,
+		WorkspaceDir:   filepath.Join(baseDir, "ws"),
+		StoreDir:       filepath.Join(baseDir, "store"),
+		StagingDir:     filepath.Join(baseDir, "staging"),
+		StateDir:       filepath.Join(baseDir, "state"),
+		ExtensionsDir:  filepath.Join(baseDir, "ext"),
+		InitialReady:   true,
+	})
+	if err != nil {
+		t.Fatalf("podsup.NewServer: %v", err)
+	}
+	t.Cleanup(func() { _ = sup.Close() })
+	cdpHandler, closeCDPTransport, err := newBrowserCDPProxyHandler(sockPath)
+	if err != nil {
+		t.Fatalf("newBrowserCDPProxyHandler: %v", err)
+	}
+	t.Cleanup(closeCDPTransport)
+	if err := sup.RegisterExtensionHandler("cdp", cdpHandler); err != nil {
+		t.Fatalf("RegisterExtensionHandler(cdp): %v", err)
+	}
+	ts := httptest.NewServer(sup.Handler())
+	t.Cleanup(ts.Close)
+	cli, err := podclient.New(podclient.Config{
+		BaseURL:        ts.URL,
+		InstanceID:     "inst-cdp-uds",
+		BootGeneration: "boot-cdp-uds",
+		CallerPrivKey:  callerPriv,
+		ServerPubKey:   serverPub,
+	})
+	if err != nil {
+		t.Fatalf("podclient.New: %v", err)
+	}
+
+	// 4. Unauthenticated request to /v1/ext/cdp/json/version MUST be rejected (401).
+	if code := httpGetStatus(t, ts.URL+"/v1/ext/cdp/json/version"); code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated /v1/ext/cdp/json/version = %d, want 401", code)
+	}
+
+	// 5. Authenticated Ed25519 request reaches the private UDS CDP proxy cleanly with X-Sandbox-* stripped.
+	var versionResp map[string]string
+	if err := cli.CallCustomExtension(ctx, http.MethodGet, "cdp", "json/version", nil, &versionResp); err != nil {
+		t.Fatalf("CallCustomExtension(cdp/json/version): %v", err)
+	}
+	if versionResp["Browser"] != "Chrome/130" || versionResp["webSocketDebuggerUrl"] != "ws://127.0.0.1:8443/v1/ext/cdp/devtools/browser/test-id" {
+		t.Fatalf("unexpected CDP version response: %+v", versionResp)
+	}
+	leakedMu.Lock()
+	leaked := append([]string(nil), leakedHeaders...)
+	leakedMu.Unlock()
+	if len(leaked) > 0 {
+		t.Fatalf("supervisor CDP proxy leaked X-Sandbox-* headers to browser container: %v", leaked)
+	}
+
+	// 6. Authenticated Ed25519 GET WebSocket upgrade over /v1/ext/cdp/* hijacks cleanly (C03).
+	u, _ := url.Parse(ts.URL)
+	wsReq, err := http.NewRequest(http.MethodGet, ts.URL+"/v1/ext/cdp/devtools/browser/test-id", nil)
+	if err != nil {
+		t.Fatalf("NewRequest WS: %v", err)
+	}
+	wsKey := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef"))
+	wsReq.Header.Set("Connection", "Upgrade")
+	wsReq.Header.Set("Upgrade", "websocket")
+	wsReq.Header.Set("Sec-WebSocket-Version", "13")
+	wsReq.Header.Set("Sec-WebSocket-Key", wsKey)
+	if _, err := podboot.SignRequest(wsReq, nil, "inst-cdp-uds", "boot-cdp-uds", callerPriv, time.Now().UTC()); err != nil {
+		t.Fatalf("SignRequest WS: %v", err)
+	}
+	rawConn, err := net.DialTimeout("tcp", u.Host, 3*time.Second)
+	if err != nil {
+		t.Fatalf("dial supervisor WS: %v", err)
+	}
+	defer rawConn.Close()
+	_ = rawConn.SetDeadline(time.Now().Add(5 * time.Second))
+	if err := wsReq.Write(rawConn); err != nil {
+		t.Fatalf("write signed WS upgrade: %v", err)
+	}
+	br := bufio.NewReader(rawConn)
+	wsResp, err := http.ReadResponse(br, wsReq)
+	if err != nil || wsResp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("expected 101 Switching Protocols over authenticated CDP WS, got resp=%v err=%v", wsResp, err)
+	}
+	if _, err := rawConn.Write([]byte("cdp-frame")); err != nil {
+		t.Fatalf("write cdp ws frame: %v", err)
+	}
+	echoBuf := make([]byte, 9)
+	if _, err := io.ReadFull(br, echoBuf); err != nil || string(echoBuf) != "cdp-frame" {
+		t.Fatalf("cdp ws echo = %q err=%v", string(echoBuf), err)
 	}
 }

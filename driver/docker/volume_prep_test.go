@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -348,5 +349,61 @@ func TestPrepareWorkspaceVolumeOwnershipWithAPIRacesAndRollback(t *testing.T) {
 	}
 	if _, ok := apiOK.volumes["vol-fresh"]; !ok {
 		t.Fatal("expected prepared fresh volume retained")
+	}
+}
+
+func TestMobyEngineLockVolumePrepPerVolumeConcurrencyAndCancel(t *testing.T) {
+	eng := &mobyEngine{}
+
+	// 1. Distinct volumes MUST acquire concurrently without blocking each other.
+	unlockA, err := eng.lockVolumePrep(context.Background(), "sbx-ws-alpha")
+	if err != nil {
+		t.Fatalf("lock alpha: %v", err)
+	}
+	unlockB, err := eng.lockVolumePrep(context.Background(), "sbx-ws-beta")
+	if err != nil {
+		unlockA()
+		t.Fatalf("lock beta concurrently: %v", err)
+	}
+
+	// 2. Second caller targeting the SAME volume must block and honor ctx cancel.
+	waitCtx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	if _, err := eng.lockVolumePrep(waitCtx, "sbx-ws-alpha"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected DeadlineExceeded waiting on same volume, got %v", err)
+	}
+
+	// 3. Same-volume serialization succeeds once the first holder unlocks.
+	var (
+		wg       sync.WaitGroup
+		acquired = make(chan struct{})
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		u, lErr := eng.lockVolumePrep(context.Background(), "sbx-ws-alpha")
+		if lErr != nil {
+			t.Errorf("second alpha lock failed: %v", lErr)
+			return
+		}
+		close(acquired)
+		u()
+	}()
+	select {
+	case <-acquired:
+		t.Fatal("second caller acquired same volume lock before first holder released")
+	case <-time.After(25 * time.Millisecond):
+	}
+
+	unlockA()
+	unlockB()
+	wg.Wait()
+
+	// 4. All ref-counted lock entries MUST be pruned after release (zero map leak).
+	eng.volPrepLocksMu.Lock()
+	remaining := len(eng.volPrepLocks)
+	eng.volPrepLocksMu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("expected 0 remaining volPrepLocks after unlock, got %d", remaining)
 	}
 }

@@ -406,6 +406,17 @@ func (a *Authenticator) Wrap(next http.Handler) http.Handler {
 		}
 
 		r.Body = io.NopCloser(bytes.NewReader(body))
+		if r.Method == http.MethodGet && isAuthenticatedWebSocketUpgrade(r) {
+			// Authenticated WebSocket upgrade (for example /v1/ext/cdp/devtools/*):
+			// clear per-request server ReadTimeout deadline and pass the raw
+			// http.ResponseWriter through so http.Hijacker succeeds without
+			// responseRecorder breaking protocol switching (ADR 0066).
+			rc := http.NewResponseController(w)
+			_ = rc.SetReadDeadline(time.Time{})
+			_ = rc.SetWriteDeadline(time.Time{})
+			next.ServeHTTP(w, r)
+			return
+		}
 		rec := &responseRecorder{header: make(http.Header), status: http.StatusOK}
 		next.ServeHTTP(rec, r)
 
@@ -547,4 +558,18 @@ func writeProbeJSON(w http.ResponseWriter, code int, body map[string]string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+func isAuthenticatedWebSocketUpgrade(r *http.Request) bool {
+	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
+		return false
+	}
+	for _, v := range r.Header.Values("Connection") {
+		for _, tok := range strings.Split(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(tok), "upgrade") {
+				return true
+			}
+		}
+	}
+	return false
 }

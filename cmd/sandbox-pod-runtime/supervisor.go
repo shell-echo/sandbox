@@ -11,7 +11,10 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"os"
+	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -70,6 +73,7 @@ func runSupervisor(ctx context.Context, args []string) error {
 		stagingDir       = fs.String("staging-dir", "/var/lib/sandbox-supervisor/staging", "private staging directory for resumable chunked imports")
 		stateDir         = fs.String("state-dir", "/var/lib/sandbox-supervisor/state", "supervisor-private directory for authoritative execution receipts and tombstones")
 		extensionsDir    = fs.String("extensions-dir", "", "optional directory for dynamic read-only user extension bundles")
+		browserCDPSocket = fs.String("browser-cdp-socket", "", "optional private Unix domain socket path for isolated browser /cdp/* proxy (served under authenticated /v1/ext/cdp/*)")
 		initialReady     = fs.Bool("initial-ready", false, "mark /readyz immediately after worker attaches")
 		bootstrapTimeout = fs.Duration("bootstrap-timeout", 30*time.Second, "deadline waiting for worker bootstrap handshake")
 		tlsCertFile      = fs.String("tls-cert-file", os.Getenv("SANDBOX_SUPERVISOR_TLS_CERT_FILE"), "optional TLS server certificate PEM file for HTTPS supervisor transport")
@@ -118,6 +122,17 @@ func runSupervisor(ctx context.Context, args []string) error {
 		return err
 	}
 	defer sup.Close()
+
+	if sockPath := strings.TrimSpace(*browserCDPSocket); sockPath != "" {
+		cdpHandler, closeCDPTransport, cErr := newBrowserCDPProxyHandler(sockPath)
+		if cErr != nil {
+			return cErr
+		}
+		defer closeCDPTransport()
+		if rErr := sup.RegisterExtensionHandler("cdp", cdpHandler); rErr != nil {
+			return fmt.Errorf("register browser CDP extension handler: %w", rErr)
+		}
+	}
 
 	tlsCfg, err := buildSupervisorTLSConfig(*tlsCertFile, *tlsKeyFile, *tlsClientCAFile)
 	if err != nil {
@@ -239,4 +254,54 @@ func buildSupervisorTLSConfig(certFile, keyFile, clientCAFile string) (*tls.Conf
 		cfg.ClientAuth = tls.RequireAndVerifyClientCert
 	}
 	return cfg, nil
+}
+
+// newBrowserCDPProxyHandler builds a reverse proxy forwarding authenticated
+// supervisor /v1/ext/cdp/* requests over the private supervisor<->browser UDS
+// (/run/sandbox-browser/cdp.sock) without exposing a Pod loopback TCP listener
+// to the untrusted worker container (ADR 0066).
+func newBrowserCDPProxyHandler(socketPath string) (http.Handler, func(), error) {
+	clean := strings.TrimSpace(socketPath)
+	if !filepath.IsAbs(clean) || filepath.Clean(clean) != clean {
+		return nil, nil, fmt.Errorf("invalid --browser-cdp-socket %q: must be a clean absolute path", socketPath)
+	}
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	tr := &http.Transport{
+		Proxy: nil,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, "unix", clean)
+		},
+		MaxIdleConns:          8,
+		MaxIdleConnsPerHost:   8,
+		IdleConnTimeout:       30 * time.Second,
+		ResponseHeaderTimeout: 25 * time.Second,
+	}
+	proxy := &httputil.ReverseProxy{
+		Transport: tr,
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			sub := path.Clean("/" + strings.TrimPrefix(pr.In.URL.Path, "/"))
+			pr.Out.URL.Scheme = "http"
+			pr.Out.URL.Host = "127.0.0.1"
+			pr.Out.Host = "127.0.0.1"
+			pr.Out.URL.Path = "/cdp" + sub
+			pr.Out.URL.RawPath = ""
+			// Strip supervisor mutual-auth headers and external Origin/forwarding
+			// headers so browser never sees supervisor auth metadata and never
+			// rejects already-authenticated remote callers on Origin mismatch.
+			for k := range pr.Out.Header {
+				if strings.HasPrefix(strings.ToLower(k), "x-sandbox-") {
+					pr.Out.Header.Del(k)
+				}
+			}
+			pr.Out.Header.Del("Origin")
+			pr.Out.Header.Del("X-Forwarded-For")
+			pr.Out.Header.Del("X-Forwarded-Host")
+			pr.Out.Header.Del("X-Forwarded-Proto")
+			pr.Out.Header.Del("Forwarded")
+		},
+		ErrorHandler: func(rw http.ResponseWriter, _ *http.Request, _ error) {
+			http.Error(rw, "browser CDP upstream unavailable", http.StatusBadGateway)
+		},
+	}
+	return proxy, tr.CloseIdleConnections, nil
 }

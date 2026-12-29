@@ -14,11 +14,13 @@ import (
 )
 
 const (
-	defaultRunSandboxBytes      int64 = 64 << 20  // 64 MiB memory-backed UDS/runtime dir
-	defaultSupervisorStateBytes int64 = 512 << 20 // 512 MiB supervisor staging/ledger
-	defaultExtensionsBytes      int64 = 256 << 20 // 256 MiB dynamic read-only user extension bundles
-	defaultScratchTmpBytes      int64 = 4 << 30   // 4 GiB isolated worker /tmp
-	defaultBrowserProfileBytes  int64 = 1 << 30   // 1 GiB isolated browser profile
+	defaultRunSandboxBytes      int64  = 64 << 20  // 64 MiB memory-backed UDS/runtime dir
+	defaultBrowserUDSBytes      int64  = 1 << 20   // 1 MiB memory-backed private supervisor<->browser UDS dir
+	defaultSupervisorStateBytes int64  = 512 << 20 // 512 MiB supervisor staging/ledger
+	defaultExtensionsBytes      int64  = 256 << 20 // 256 MiB dynamic read-only user extension bundles
+	defaultScratchTmpBytes      int64  = 4 << 30   // 4 GiB isolated worker /tmp
+	defaultBrowserProfileBytes  int64  = 1 << 30   // 1 GiB isolated browser profile
+	defaultBrowserCDPSocketPath string = "/run/sandbox-browser/cdp.sock"
 )
 
 // VolumeMountSpec describes a container volume mount.
@@ -159,6 +161,7 @@ type RuntimePodPlan struct {
 	BrowserCDPPort                 int    // defaults to 9223
 	InitialReady                   bool   // true ONLY for brand-new empty workspaces; false (default) enters StateRestoreReady (C-01)
 	EnableBrowser                  bool
+	AccessMode                     string // optional: "" | "control" | "view" (enforces controller-owned SANDBOX_ACCESS_MODE and RO /workspace mount for view)
 	WorkerNanoCPUs                 int64
 	WorkerMemoryBytes              int64
 	WorkspaceSizeLimitBytes        int64
@@ -281,6 +284,10 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 		if err := capabilities.ValidateEnvMap(plan.WorkerEnv); err != nil {
 			return RuntimePodSpec{}, fmt.Errorf("%w: worker env: %v", ErrInvalidPodPlan, err)
 		}
+	}
+	accessMode := strings.TrimSpace(plan.AccessMode)
+	if accessMode != "" && accessMode != "control" && accessMode != "view" {
+		return RuntimePodSpec{}, fmt.Errorf("%w: invalid access_mode %q (must be view or control)", ErrInvalidPodPlan, plan.AccessMode)
 	}
 
 	binPath := strings.TrimSpace(plan.RuntimeBinaryPath)
@@ -440,6 +447,9 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 
 	wrkEnv := copyEnvMap(plan.WorkerEnv)
 	wrkEnv["SANDBOX_BOOT_GENERATION"] = plan.BootGeneration
+	if accessMode != "" {
+		wrkEnv["SANDBOX_ACCESS_MODE"] = accessMode
+	}
 
 	supArgs := []string{
 		"supervisor",
@@ -468,6 +478,16 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 	if plan.InitialReady {
 		supArgs = append(supArgs, "--initial-ready=true")
 	}
+	if plan.EnableBrowser {
+		// Isolate browser CDP proxy traffic from the untrusted worker container
+		// via a supervisor+browser-only memory-backed UDS (ADR 0066).
+		volumes = append(volumes, EmptyDirVolumeSpec{
+			Name:           "browser-uds",
+			Medium:         "Memory",
+			SizeLimitBytes: defaultBrowserUDSBytes,
+		})
+		supArgs = append(supArgs, "--browser-cdp-socket", defaultBrowserCDPSocketPath)
+	}
 
 	supMounts := []VolumeMountSpec{
 		{Name: "run-sandbox", MountPath: "/run/sandbox"},
@@ -479,6 +499,12 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 		// Supervisor-private Ed25519 keys (never mounted in worker or browser).
 		{Name: "supervisor-auth", MountPath: "/run/secrets/auth", ReadOnly: true},
 		{Name: "bootstrap-token", MountPath: "/run/secrets/bootstrap", ReadOnly: true},
+	}
+	if plan.EnableBrowser {
+		supMounts = append(supMounts, VolumeMountSpec{
+			Name:      "browser-uds",
+			MountPath: "/run/sandbox-browser",
+		})
 	}
 	if tlsSecretName != "" {
 		supMounts = append(supMounts, VolumeMountSpec{
@@ -540,7 +566,7 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 			EphemeralStorageLimitBytes:   wrkEphemeral,
 			VolumeMounts: []VolumeMountSpec{
 				{Name: "run-sandbox", MountPath: "/run/sandbox"},
-				{Name: "workspace-vol", MountPath: "/workspace"},
+				{Name: "workspace-vol", MountPath: "/workspace", ReadOnly: accessMode == "view"},
 				{Name: "uploads-vol", MountPath: "/uploads", ReadOnly: true},
 				{Name: "extensions-vol", MountPath: "/extensions", ReadOnly: true},
 				{Name: "scratch-tmp", MountPath: "/tmp"},
@@ -562,11 +588,19 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 		browserSC := baseSC
 		browserSC.SeccompProfileType = "Localhost"
 		browserSC.SeccompLocalhostProfile = strings.TrimSpace(plan.BrowserSeccompLocalhost)
+		cdpWSScheme := "ws"
+		if tlsSecretName != "" {
+			cdpWSScheme = "wss"
+		}
 		containers = append(containers, ContainerSpec{
-			Name:                         "browser",
-			Image:                        browserImg,
-			Command:                      []string{binPath},
-			Args:                         []string{"browser", "--listen", fmt.Sprintf("127.0.0.1:%d", cdpPort), "--public-ws-base", fmt.Sprintf("ws://127.0.0.1:%d/cdp", cdpPort)},
+			Name:    "browser",
+			Image:   browserImg,
+			Command: []string{binPath},
+			Args: []string{
+				"browser",
+				"--listen-socket", defaultBrowserCDPSocketPath,
+				"--public-ws-base", fmt.Sprintf("%s://127.0.0.1:%d/v1/ext/cdp", cdpWSScheme, supPort),
+			},
 			NanoCPUs:                     1_000_000_000,
 			MemoryBytes:                  1 << 30,
 			EphemeralStorageRequestBytes: defaultBrowserProfileBytes,
@@ -576,6 +610,7 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 				{Name: "uploads-vol", MountPath: "/uploads", ReadOnly: true},
 				{Name: "extensions-vol", MountPath: "/extensions", ReadOnly: true},
 				{Name: "browser-profile", MountPath: "/tmp"},
+				{Name: "browser-uds", MountPath: "/run/sandbox-browser"},
 			},
 			SecurityContext: browserSC,
 		})
