@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/shell-echo/sandbox/internal/composable/lifecycle"
 )
 
 const (
@@ -51,6 +53,7 @@ type SlotLifecycleState string
 const (
 	SlotPending        SlotLifecycleState = "pending"
 	SlotCreating       SlotLifecycleState = "creating"
+	SlotPrepared       SlotLifecycleState = "prepared"
 	SlotReady          SlotLifecycleState = "ready"
 	SlotDraining       SlotLifecycleState = "draining"
 	SlotRemoving       SlotLifecycleState = "removing"
@@ -61,7 +64,7 @@ const (
 
 func isValidSlotState(s SlotLifecycleState) bool {
 	switch s {
-	case SlotPending, SlotCreating, SlotReady, SlotDraining, SlotRemoving, SlotRemoved, SlotFailed, SlotOutcomeUnknown:
+	case SlotPending, SlotCreating, SlotPrepared, SlotReady, SlotDraining, SlotRemoving, SlotRemoved, SlotFailed, SlotOutcomeUnknown:
 		return true
 	default:
 		return false
@@ -99,6 +102,7 @@ type PersistedSlot struct {
 	SocketRelDir        string                 `json:"socket_rel_dir,omitempty"`
 	EgressSocketRelDir  string                 `json:"egress_socket_rel_dir,omitempty"`
 	EgressGateway       *SlotGatewayAttachment `json:"egress_gateway,omitempty"`
+	RuntimeRef          *RuntimeRef            `json:"runtime_ref,omitempty"`
 	QuotaReservationID  string                 `json:"quota_reservation_id,omitempty"`
 	CreatedAt           time.Time              `json:"created_at"`
 	ReadyAt             time.Time              `json:"ready_at,omitempty"`
@@ -457,6 +461,65 @@ func (s *Store) TransactFullIfHealthy(ctx context.Context, fn func(workspaces ma
 	return s.transactInternal(ctx, true, fn)
 }
 
+// MarkSlotStateFenced atomically updates a slot's state (and optional runtime
+// identity fields) only when the exact 5-tuple generation fence matches.
+func (s *Store) MarkSlotStateFenced(ctx context.Context, fence lifecycle.SlotFence, update SlotStateUpdate) error {
+	return s.Transact(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+		_, ws, ok := lookupWorkspaceExactLocked(wss, fence.TenantID, fence.WorkspaceID)
+		if !ok || ws.Generation != fence.WorkspaceGeneration {
+			return nil
+		}
+		cur, exists := ws.Slots[fence.CapabilityID]
+		if !exists || !fence.Matches(ws.TenantID, ws.ID, ws.Generation, cur.CapabilityID, cur.SlotID, cur.SlotGeneration) {
+			return nil
+		}
+		if update.ActualSlotID != "" {
+			cur.SlotID = update.ActualSlotID
+		}
+		if update.ActualResourceKind != "" {
+			cur.ResourceKind = update.ActualResourceKind
+		}
+		if update.ActualSocketRelDir != "" {
+			cur.SocketRelDir = update.ActualSocketRelDir
+		}
+		if update.ActualEgressRelDir != "" {
+			cur.EgressSocketRelDir = update.ActualEgressRelDir
+		}
+		if update.ActualGateway != nil {
+			cur.EgressGateway = cloneSlotGateway(update.ActualGateway)
+		}
+		if update.ActualRuntimeRef != nil {
+			cur.RuntimeRef = update.ActualRuntimeRef.Clone()
+		}
+		cur.State = update.State
+		cur.LastErrorCode = update.LastErrorCode
+		cur.UpdatedAt = update.Now
+		ws.UpdatedAt = update.Now
+		return nil
+	})
+}
+
+// DeleteSlotFenced removes the exact 5-tuple-fenced slot record and reports
+// whether a matching slot was actually deleted (L3).
+func (s *Store) DeleteSlotFenced(ctx context.Context, fence lifecycle.SlotFence, now time.Time) (bool, error) {
+	deleted := false
+	err := s.Transact(ctx, func(wss map[string]*PersistedWorkspace, _ map[string]uint64) error {
+		_, ws, ok := lookupWorkspaceExactLocked(wss, fence.TenantID, fence.WorkspaceID)
+		if !ok || ws.Generation != fence.WorkspaceGeneration {
+			return nil
+		}
+		cur, exists := ws.Slots[fence.CapabilityID]
+		if !exists || !fence.Matches(ws.TenantID, ws.ID, ws.Generation, cur.CapabilityID, cur.SlotID, cur.SlotGeneration) {
+			return nil
+		}
+		delete(ws.Slots, fence.CapabilityID)
+		ws.UpdatedAt = now
+		deleted = true
+		return nil
+	})
+	return deleted, err
+}
+
 func (s *Store) transactInternal(ctx context.Context, requireHealthy bool, fn func(workspaces map[string]*PersistedWorkspace, nextGen map[string]uint64, quarantined map[string]QuarantinedSlotRecord) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -518,6 +581,12 @@ func (s *Store) transactInternal(ctx context.Context, requireHealthy bool, fn fu
 		return txErr
 	}
 	return nil
+}
+
+// ValidatePersistedWorkspaces verifies store-wide structural and identity
+// invariants on a workspace map (used by both Solo *Store and HA pgstore).
+func ValidatePersistedWorkspaces(workspaces map[string]*PersistedWorkspace) error {
+	return validateStoreState(workspaces)
 }
 
 func validateStoreState(workspaces map[string]*PersistedWorkspace) error {
@@ -716,6 +785,7 @@ func cloneSlot(in *PersistedSlot) *PersistedSlot {
 	}
 	cp := *in
 	cp.EgressGateway = cloneSlotGateway(in.EgressGateway)
+	cp.RuntimeRef = in.RuntimeRef.Clone()
 	return &cp
 }
 

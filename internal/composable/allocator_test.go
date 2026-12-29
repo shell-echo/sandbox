@@ -619,3 +619,354 @@ func TestDualSlotAllocatorTransparentEgressGatewayLifecycle(t *testing.T) {
 		t.Fatalf("expected failed Allocate to cut and clean up gateway, got %+v", gwProv.stopped)
 	}
 }
+
+type barrierSessionCoord struct {
+	mu           sync.Mutex
+	onAttach     func(ctx context.Context) error
+	detachedSlot []string
+}
+
+func (c *barrierSessionCoord) AttachSessionMember(ctx context.Context, _, slotID, _ string, _ uint64, readOnly bool) (instance.WorkspaceMountPlan, error) {
+	if c.onAttach != nil {
+		if err := c.onAttach(ctx); err != nil {
+			return instance.WorkspaceMountPlan{}, err
+		}
+	}
+	return instance.WorkspaceMountPlan{
+		Kind:     instance.WorkspaceMountVolume,
+		Source:   "sbx-ws-parallel",
+		Target:   instance.WorkspaceTargetPath,
+		ReadOnly: readOnly,
+	}, nil
+}
+
+func (c *barrierSessionCoord) ConfirmSessionMemberActive(_ context.Context, _, _ string, _ instance.WorkspaceMountEvidence) error {
+	return nil
+}
+
+func (c *barrierSessionCoord) MarkSessionMemberUnknown(_ context.Context, _, _ string) error {
+	return nil
+}
+
+func (c *barrierSessionCoord) DetachSessionMember(_ context.Context, _, slotID string) error {
+	c.mu.Lock()
+	c.detachedSlot = append(c.detachedSlot, slotID)
+	c.mu.Unlock()
+	return nil
+}
+
+type barrierSocketProv struct {
+	mu        sync.Mutex
+	root      string
+	onPrepare func() error
+	cleaned   []string
+}
+
+func (p *barrierSocketProv) PrepareSlotDir(slotID string, slotGen uint64) (string, string, error) {
+	if p.onPrepare != nil {
+		if err := p.onPrepare(); err != nil {
+			return "", "", err
+		}
+	}
+	rel := filepath.Join(slotID, "g1")
+	return filepath.Join(p.root, rel), rel, nil
+}
+
+func (p *barrierSocketProv) CleanupSlotDir(relDir string) error {
+	p.mu.Lock()
+	p.cleaned = append(p.cleaned, relDir)
+	p.mu.Unlock()
+	return nil
+}
+
+type barrierGatewayProv struct {
+	mu      sync.Mutex
+	onStart func(ctx context.Context) error
+	stopped []SlotGatewayAttachment
+}
+
+func (p *barrierGatewayProv) StartSlotGateway(ctx context.Context, _, _, slotID string, _ uint64, policyRef string) (SlotGatewayAttachment, error) {
+	if p.onStart != nil {
+		if err := p.onStart(ctx); err != nil {
+			return SlotGatewayAttachment{}, err
+		}
+	}
+	return SlotGatewayAttachment{
+		NetworkName:      "sandbox-egnet-" + slotID,
+		GatewayContainer: "sandbox-egw-" + slotID,
+		GatewayAddress:   "10.200.0.2",
+		WorkloadAddress:  "10.200.0.3",
+		Subnet:           "10.200.0.0/29",
+		LeaseID:          "lease-" + slotID,
+		PolicyRef:        policyRef,
+		PolicyDigest:     "sha256:parallel",
+	}, nil
+}
+
+func (p *barrierGatewayProv) StopSlotGateway(_ context.Context, att SlotGatewayAttachment) error {
+	p.mu.Lock()
+	p.stopped = append(p.stopped, att)
+	p.mu.Unlock()
+	return nil
+}
+
+func TestDualSlotAllocatorParallelPreparationAndPartialRollback(t *testing.T) {
+	ctx := context.Background()
+	reg, err := Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			PresetVSCode: {Enabled: boolPtr(true)},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	vscodeSpec, _ := reg.GetEnabled(PresetVSCode)
+
+	// 1. Rendezvous barrier proves session mount, UDS dir, and egress gateway
+	// prepare concurrently (would deadlock if executed sequentially).
+	var arrived sync.WaitGroup
+	arrived.Add(3)
+	release := make(chan struct{})
+	go func() {
+		arrived.Wait()
+		close(release)
+	}()
+
+	waitBarrier := func(c context.Context) error {
+		arrived.Done()
+		select {
+		case <-release:
+			return nil
+		case <-c.Done():
+			return c.Err()
+		case <-time.After(2 * time.Second):
+			return errors.New("parallel preparation barrier timed out (steps ran sequentially)")
+		}
+	}
+
+	sessCoord := &barrierSessionCoord{onAttach: waitBarrier}
+	sockProv := &barrierSocketProv{root: t.TempDir(), onPrepare: func() error { return waitBarrier(ctx) }}
+	gwProv := &barrierGatewayProv{onStart: waitBarrier}
+	direct := newFakeDirectDriver()
+
+	alloc, err := NewDualSlotAllocator(DualSlotAllocatorConfig{
+		Registry:       reg,
+		DirectDriver:   direct,
+		SessionMembers: sessCoord,
+		SocketDirs:     sockProv,
+		GatewayEgress:  gwProv,
+		WebProber:      &fakeWebProber{},
+	})
+	if err != nil {
+		t.Fatalf("NewDualSlotAllocator: %v", err)
+	}
+
+	res, err := alloc.Allocate(ctx, AllocationRequest{
+		WorkspaceID:      "ws-par",
+		TenantID:         "tenant-a",
+		SessionID:        "sess-par",
+		SlotID:           "slot-par-ok",
+		SlotGeneration:   1,
+		NetworkPolicyRef: "public-research",
+		Spec:             vscodeSpec,
+	})
+	if err != nil {
+		t.Fatalf("parallel Allocate failed: %v", err)
+	}
+	if res.SocketRelDir == "" || res.EgressGateway == nil {
+		t.Fatalf("expected UDS + egress gateway populated, got %+v", res)
+	}
+
+	// 2. Partial failure: gateway preparation fails after session + UDS succeed ->
+	// MUST compensate and roll back BOTH session member and UDS directory!
+	wantErr := errors.New("gateway boom")
+	sessCoord2 := &barrierSessionCoord{}
+	sockProv2 := &barrierSocketProv{root: t.TempDir()}
+	gwProv2 := &barrierGatewayProv{onStart: func(context.Context) error { return wantErr }}
+	alloc2, err := NewDualSlotAllocator(DualSlotAllocatorConfig{
+		Registry:       reg,
+		DirectDriver:   newFakeDirectDriver(),
+		SessionMembers: sessCoord2,
+		SocketDirs:     sockProv2,
+		GatewayEgress:  gwProv2,
+		WebProber:      &fakeWebProber{},
+	})
+	if err != nil {
+		t.Fatalf("NewDualSlotAllocator2: %v", err)
+	}
+
+	_, err = alloc2.Allocate(ctx, AllocationRequest{
+		WorkspaceID:      "ws-par",
+		TenantID:         "tenant-a",
+		SessionID:        "sess-par",
+		SlotID:           "slot-par-fail",
+		SlotGeneration:   2,
+		NetworkPolicyRef: "public-research",
+		Spec:             vscodeSpec,
+	})
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("expected wrapped gateway error %v, got %v", wantErr, err)
+	}
+	if len(sessCoord2.detachedSlot) != 1 || sessCoord2.detachedSlot[0] != "slot-par-fail" {
+		t.Fatalf("expected session member rolled back, got %v", sessCoord2.detachedSlot)
+	}
+	if len(sockProv2.cleaned) != 1 {
+		t.Fatalf("expected UDS dir rolled back, got %v", sockProv2.cleaned)
+	}
+}
+
+type fakeSlotWebProber struct {
+	mu          sync.Mutex
+	probedSlots []string
+	probedGens  []uint64
+	err         error
+}
+
+func (p *fakeSlotWebProber) ProbeSlotReady(_ context.Context, slotID string, slotGen uint64, _ string, _ string, _ int) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.probedSlots = append(p.probedSlots, slotID)
+	p.probedGens = append(p.probedGens, slotGen)
+	return p.err
+}
+
+func TestDualSlotAllocatorDockerExecMuxPathAndTransportDriftRecovery(t *testing.T) {
+	reg, err := Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			PresetVSCode: {Enabled: boolPtr(true)},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+
+	wsReg, _ := workspace.OpenRegistry("")
+	wsMgr, err := workspace.NewManager("default", dockervolume.New(), wsReg)
+	if err != nil {
+		t.Fatalf("workspace.NewManager: %v", err)
+	}
+	direct := newFakeDirectDriver()
+	prober := &fakeSlotWebProber{}
+
+	alloc, err := NewDualSlotAllocator(DualSlotAllocatorConfig{
+		Registry:         reg,
+		DirectDriver:     direct,
+		SessionMembers:   wsMgr,
+		SocketDirs:       nil, // intentionally nil in docker_exec_mux mode
+		SlotTransport:    "docker_exec_mux",
+		SlotShimHostPath: "/usr/local/libexec/sandbox-slot-shim",
+		SlotWebProber:    prober,
+	})
+	if err != nil {
+		t.Fatalf("NewDualSlotAllocator: %v", err)
+	}
+	if alloc.UsesHostUDSDir() {
+		t.Fatal("expected UsesHostUDSDir()=false in docker_exec_mux mode")
+	}
+
+	storePath := filepath.Join(t.TempDir(), "state.json")
+	store, err := OpenStore(storePath)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+	mgr, err := NewManager(nil,
+		WithRegistry(reg),
+		WithStore(store),
+		WithRichAllocator(alloc),
+		WithRuntimeReconciler(alloc),
+		WithSessionHook(&allocatorTestSessionHook{mgr: wsMgr}),
+		WithStartupGatewayFlags(true, true),
+		WithStartupWebTransport("docker_exec_mux"),
+	)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	ws, err := mgr.CreateWorkspace(ctx, WorkspaceSpec{
+		ID:           "ws-mux-1",
+		TenantID:     "tenant-a",
+		OwnerSubject: "alice",
+		Capabilities: []Capability{PresetVSCode},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	slot, ok := ws.Slots[PresetVSCode]
+	if !ok || slot.State != SlotReady {
+		t.Fatalf("expected vscode slot Ready, got %+v", ws.Slots)
+	}
+
+	// Verify DirectSlotCreateRequest received SlotShimHostPath and no SocketHostDir.
+	direct.mu.Lock()
+	createdReq := direct.created[slot.SlotID]
+	direct.mu.Unlock()
+	if createdReq.SlotShimHostPath != "/usr/local/libexec/sandbox-slot-shim" {
+		t.Fatalf("SlotShimHostPath = %q, want shim path", createdReq.SlotShimHostPath)
+	}
+	if createdReq.SocketHostDir != "" {
+		t.Fatalf("expected empty SocketHostDir in docker_exec_mux mode, got %q", createdReq.SocketHostDir)
+	}
+	if len(prober.probedSlots) == 0 || prober.probedSlots[0] != slot.SlotID || prober.probedGens[0] != slot.SlotGeneration {
+		t.Fatalf("expected SlotWebProber invoked with (%s, %d), got (%v, %v)", slot.SlotID, slot.SlotGeneration, prober.probedSlots, prober.probedGens)
+	}
+
+	// Persisted RuntimeRef MUST record TransportKind="docker_exec_mux" and empty SocketRelDir.
+	pws, exists := store.GetWorkspaceExact("tenant-a", "ws-mux-1")
+	if !exists {
+		t.Fatal("expected persisted workspace")
+	}
+	ps := pws.Slots[PresetVSCode]
+	if ps.SocketRelDir != "" || ps.RuntimeRef == nil || ps.RuntimeRef.TransportKind != "docker_exec_mux" {
+		t.Fatalf("unexpected persisted slot metadata: rel=%q ref=%+v", ps.SocketRelDir, ps.RuntimeRef)
+	}
+
+	// Recovery under the SAME transport keeps the slot alive.
+	if err := mgr.Recover(ctx); err != nil {
+		t.Fatalf("Recover(docker_exec_mux): %v", err)
+	}
+	if snap, err := mgr.SnapshotForTenant("tenant-a", "ws-mux-1"); err != nil || snap.Slots[PresetVSCode].State != SlotReady {
+		t.Fatalf("expected slot preserved under same transport, got %+v err=%v", snap, err)
+	}
+
+	// Recovery after switching transport to linux_uds MUST deterministically tear down the incompatible slot.
+	mgrLinux, err := NewManager(nil,
+		WithRegistry(reg),
+		WithStore(store),
+		WithRichAllocator(alloc),
+		WithRuntimeReconciler(alloc),
+		WithSessionHook(&allocatorTestSessionHook{mgr: wsMgr}),
+		WithStartupGatewayFlags(true, true),
+		WithStartupWebTransport("linux_uds"),
+	)
+	if err != nil {
+		t.Fatalf("NewManager(linux_uds): %v", err)
+	}
+	if err := mgrLinux.Recover(ctx); err != nil {
+		t.Fatalf("Recover(linux_uds): %v", err)
+	}
+	snapAfter, err := mgrLinux.SnapshotForTenant("tenant-a", "ws-mux-1")
+	if err != nil {
+		t.Fatalf("SnapshotForTenant after drift: %v", err)
+	}
+	if _, stillExists := snapAfter.Slots[PresetVSCode]; stillExists {
+		t.Fatalf("expected transport-mismatched vscode slot torn down during recovery, got %+v", snapAfter.Slots)
+	}
+}
+
+type allocatorTestSessionHook struct {
+	mgr *workspace.Manager
+}
+
+func (h *allocatorTestSessionHook) OpenSession(ctx context.Context, workspaceID, ownerSubject, tenantID string) (string, string, error) {
+	sess, err := h.mgr.OpenSession(ctx, workspaceID, ownerSubject, tenantID)
+	if err != nil {
+		return "", "", err
+	}
+	return sess.SessionID, sess.VolumeName, nil
+}
+
+func (h *allocatorTestSessionHook) CloseSession(ctx context.Context, sessionID string) error {
+	return h.mgr.CloseSession(ctx, sessionID)
+}

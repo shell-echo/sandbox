@@ -49,12 +49,29 @@ func (m *Manager) AcquireLifecycleOwner(ctx context.Context, tenantID, workspace
 	}
 	tok := hex.EncodeToString(rnd[:])
 
+	var haLease HALease
+	hasHALease := false
+	if m.haCoord != nil {
+		lease, err := m.haCoord.AcquireWorkspaceLease(ctx, tenantID, workspaceID, 0)
+		if err != nil {
+			if errors.Is(err, ErrWorkspaceBusy) {
+				return "", nil, fmt.Errorf("%w: workspace %q lease held by another replica", ErrWorkspaceBusy, workspaceID)
+			}
+			return "", nil, fmt.Errorf("acquire workspace %q HA lease: %w", workspaceID, err)
+		}
+		haLease = lease
+		hasHALease = true
+	}
+
 	m.mu.Lock()
 	if m.lifecycleOwners == nil {
 		m.lifecycleOwners = make(map[string]string)
 	}
 	if _, held := m.lifecycleOwners[wsKey]; held || m.lifecycleShared[wsKey] > 0 {
 		m.mu.Unlock()
+		if hasHALease {
+			_ = m.haCoord.ReleaseWorkspaceLease(context.Background(), haLease)
+		}
 		return "", nil, fmt.Errorf("%w: workspace %q has an active operation or lifecycle transition", ErrWorkspaceBusy, workspaceID)
 	}
 	m.lifecycleOwners[wsKey] = tok
@@ -62,14 +79,51 @@ func (m *Manager) AcquireLifecycleOwner(ctx context.Context, tenantID, workspace
 
 	released := false
 	release := func() {
+		didRelease := false
 		m.mu.Lock()
 		if !released && m.lifecycleOwners[wsKey] == tok {
 			delete(m.lifecycleOwners, wsKey)
 			released = true
+			didRelease = true
 		}
 		m.mu.Unlock()
+		if didRelease && hasHALease {
+			_ = m.haCoord.ReleaseWorkspaceLease(context.Background(), haLease)
+		}
 	}
 	return tok, release, nil
+}
+
+// acquireWorkspaceHALeaseIfUnowned acquires the distributed workspace lease in
+// HA mode for exclusive workspace transitions (CreateWorkspace /
+// DestroyWorkspace) unless ctx already carries this replica's active
+// AcquireLifecycleOwner token (which already owns the distributed lease).
+func (m *Manager) acquireWorkspaceHALeaseIfUnowned(ctx context.Context, tenantID, workspaceID string) (func(), error) {
+	if m.haCoord == nil {
+		return func() {}, nil
+	}
+	wsKey := WorkspaceStoreKey(tenantID, workspaceID)
+	m.mu.Lock()
+	owner := m.lifecycleOwners[wsKey]
+	m.mu.Unlock()
+	if owner != "" && lifecycleOpTokenFromContext(ctx) == owner {
+		return func() {}, nil
+	}
+	lease, err := m.haCoord.AcquireWorkspaceLease(ctx, tenantID, workspaceID, 0)
+	if err != nil {
+		if errors.Is(err, ErrWorkspaceBusy) {
+			return nil, fmt.Errorf("%w: workspace %q lease held by another replica", ErrWorkspaceBusy, workspaceID)
+		}
+		return nil, fmt.Errorf("acquire workspace %q HA lease: %w", workspaceID, err)
+	}
+	var released bool
+	return func() {
+		if released {
+			return
+		}
+		released = true
+		_ = m.haCoord.ReleaseWorkspaceLease(context.Background(), lease)
+	}, nil
 }
 
 // enterWorkspaceOperation acquires a shared (re-entrant) operational lease on

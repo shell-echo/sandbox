@@ -439,6 +439,49 @@ func runArchitectureImportBoundaries(t *testing.T, buildTags string) {
 			checkTestTransitive: true,
 		},
 		{
+			name:         "composable-core-purity",
+			exactSources: []string{"internal/composable"},
+			forbiddenDirect: []string{
+				"driver",
+				"provider",
+				"providerapi",
+				"product",
+				"productapi",
+				"productweb",
+				"gateway",
+				"server",
+				"internal/fleet",
+				"internal/composable/live",
+				"internal/composable/recording",
+				"internal/composable/gateway",
+				"internal/composable/egress",
+				"internal/composable/pgstore",
+				"internal/composable/k8sruntime",
+				"internal/composable/dockerruntime",
+				"internal/composable/valkeynotify",
+			},
+			forbiddenTransitive: []string{
+				"driver",
+				"providerapi",
+				"product",
+				"productapi",
+				"productweb",
+				"gateway",
+				"server",
+				"internal/fleet",
+				"internal/composable/live",
+				"internal/composable/recording",
+				"internal/composable/gateway",
+				"internal/composable/egress",
+				"internal/composable/pgstore",
+				"internal/composable/k8sruntime",
+				"internal/composable/dockerruntime",
+				"internal/composable/valkeynotify",
+			},
+			checkTestImports:    true,
+			checkTestTransitive: true,
+		},
+		{
 			name:           "fleet-k8ssource-containment",
 			sourcePrefixes: []string{"internal/fleet/k8ssource"},
 			forbiddenDirect: []string{
@@ -621,6 +664,44 @@ func TestFleetLeafThirdPartyContainment(t *testing.T) {
 				if dep == bad || strings.HasPrefix(dep, bad+"/") {
 					t.Errorf("third-party leaf containment violation: %s depends on %s", pkg.ImportPath, dep)
 				}
+			}
+		}
+	}
+}
+
+// TestComposableCoreThirdPartyPurity enforces ADR 0066 Invariant #6 directly on
+// the internal/composable root package (independent of Fleet's import chain):
+// concrete database, cache, container-daemon, and WebSocket drivers must live
+// in leaf adapter packages wired only from cmd/.
+func TestComposableCoreThirdPartyPurity(t *testing.T) {
+	pkgs := loadPackages(t, "", "./internal/composable")
+	if len(pkgs) == 0 {
+		t.Fatal("expected internal/composable package")
+	}
+	forbiddenThirdParty := []string{
+		"github.com/jackc/pgx/v5",
+		"github.com/redis/go-redis/v9",
+		"github.com/moby/moby",
+		"github.com/coder/websocket",
+	}
+	for _, pkg := range pkgs {
+		for _, dep := range append(append([]string(nil), pkg.Imports...), pkg.Deps...) {
+			for _, bad := range forbiddenThirdParty {
+				if dep == bad || strings.HasPrefix(dep, bad+"/") {
+					t.Errorf("composable core purity violation: %s depends on %s", pkg.ImportPath, dep)
+				}
+			}
+		}
+	}
+
+	// Enforce strict stdlib-only purity on pure zero-I/O decision subpackages
+	// (lifecycle/ and planner/, ADR 0066).
+	modPrefix := modulePath(t) + "/"
+	purePkgs := loadPackages(t, "", "./internal/composable/lifecycle", "./internal/composable/planner")
+	for _, pkg := range purePkgs {
+		for _, imp := range pkg.Imports {
+			if strings.HasPrefix(imp, modPrefix) || strings.Contains(imp, ".") {
+				t.Errorf("pure composable subpackage %s must only import Go stdlib, got %q", pkg.ImportPath, imp)
 			}
 		}
 	}

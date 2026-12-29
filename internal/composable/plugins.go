@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/internal/composable/planner"
 )
 
 // ErrSlotExecUnsupported is returned when the configured composable runtime
@@ -111,6 +112,41 @@ func (m *Manager) TouchSlotActivity(tenantID, workspaceID string, capID Capabili
 	m.mu.Unlock()
 }
 
+// PinSlotForGen increments both the in-memory idle-reaper pin count AND (when
+// an HA coordinator is configured) a distributed PostgreSQL slot pin so peer
+// replicas' idle reapers never tear down a slot while a remote exec/stream is
+// active (ADR 0066 M04).
+func (m *Manager) PinSlotForGen(ctx context.Context, slotID string, slotGen uint64, holderID string) func() {
+	if m == nil || slotID == "" {
+		return func() {}
+	}
+	unpinLocal := m.pinSlot(slotID)
+	hasRemote := false
+	if m.haCoord != nil && slotGen > 0 {
+		if holderID == "" {
+			if id, err := randomSlotID(); err == nil {
+				holderID = "pin-" + id
+			} else {
+				holderID = fmt.Sprintf("pin-%d", m.clock().UnixNano())
+			}
+		}
+		if err := m.haCoord.AcquireSlotPin(ctx, slotID, slotGen, holderID, 0); err == nil {
+			hasRemote = true
+		}
+	}
+	var released bool
+	return func() {
+		if released {
+			return
+		}
+		released = true
+		unpinLocal()
+		if hasRemote {
+			_ = m.haCoord.ReleaseSlotPin(context.Background(), slotID, slotGen, holderID)
+		}
+	}
+}
+
 // PinSlot increments the in-memory idle-reaper pin count for slotID and
 // returns an idempotent unpin function. Used by bounded long-running slot
 // consumers (such as active bypass recordings) to prevent idle reclamation
@@ -205,59 +241,38 @@ func (m *Manager) EnsureCapabilityForTenant(
 		return EnsureCapabilityResult{}, fmt.Errorf("%w: workspace %q is %s", ErrWorkspaceBusy, workspaceID, ws.State)
 	}
 
-	// 1. Direct slot reuse if already attached and ready.
-	if direct, ok := ws.Slots[string(capName)]; ok && direct.State == SlotReady {
-		if requestedMode != "" && direct.EffectiveAccessMode() != requestedMode {
-			return EnsureCapabilityResult{}, fmt.Errorf(
-				"%w: slot %q is already attached in access_mode=%s (detach before switching to %s)",
-				ErrWorkspaceBusy, capName, direct.EffectiveAccessMode(), requestedMode,
-			)
-		}
-		m.TouchSlotActivity(ws.TenantID, ws.ID, capName)
-		return EnsureCapabilityResult{
-			TenantID:            ws.TenantID,
-			WorkspaceID:         ws.ID,
-			WorkspaceGeneration: ws.Generation,
-			RequestedCapability: capName,
-			ProvidedBy:          capName,
-			Reused:              true,
-			Slot:                slotFromPersisted(direct),
-		}, nil
-	}
-
-	// 2. Composite slot reuse (e.g. "full" providing "coding", "browser", "desktop").
-	// Match only enabled composite providers and fail closed with
-	// ErrAmbiguousProvider if multiple active composites cover capName.
-	slotKeys := make([]string, 0, len(ws.Slots))
-	for k := range ws.Slots {
-		slotKeys = append(slotKeys, k)
-	}
-	slices.Sort(slotKeys)
-	var matches []*PersistedSlot
-	for _, k := range slotKeys {
-		candidate := ws.Slots[k]
+	// Delegate deterministic activation selection (direct reuse -> composite reuse
+	// -> on-demand cold attach) to the pure planner package (ADR 0066).
+	readyCandidates := make([]planner.ReadySlotCandidate, 0, len(ws.Slots))
+	for _, candidate := range ws.Slots {
 		if candidate == nil || candidate.State != SlotReady {
 			continue
 		}
-		spec, err := reg.GetEnabled(candidate.CapabilityID)
-		if err != nil || !slices.Contains(spec.CompositeProvides, string(capName)) {
-			continue
-		}
-		if requestedMode != "" && candidate.EffectiveAccessMode() != requestedMode {
-			continue
-		}
-		matches = append(matches, candidate)
+		spec, enabledErr := reg.GetEnabled(candidate.CapabilityID)
+		readyCandidates = append(readyCandidates, planner.ReadySlotCandidate{
+			CapabilityID:      candidate.CapabilityID,
+			AccessMode:        string(candidate.EffectiveAccessMode()),
+			CompositeProvides: spec.CompositeProvides,
+			Enabled:           enabledErr == nil,
+		})
 	}
-	if len(matches) > 1 {
-		names := make([]string, 0, len(matches))
-		for _, match := range matches {
-			names = append(names, match.CapabilityID)
+	plan, planErr := planner.PlanActivation(planner.ActivationInput{
+		RequestedCapability: string(capName),
+		RequestedAccessMode: string(requestedMode),
+		ReadySlots:          readyCandidates,
+	})
+	if planErr != nil {
+		if errors.Is(planErr, planner.ErrAccessModeConflict) {
+			return EnsureCapabilityResult{}, fmt.Errorf("%w: %v", ErrWorkspaceBusy, planErr)
 		}
-		return EnsureCapabilityResult{}, fmt.Errorf("%w: capability %q provided by multiple active composites %v", ErrAmbiguousProvider, capName, names)
+		if errors.Is(planErr, planner.ErrAmbiguousProvider) {
+			return EnsureCapabilityResult{}, fmt.Errorf("%w: %v", ErrAmbiguousProvider, planErr)
+		}
+		return EnsureCapabilityResult{}, planErr
 	}
-	if len(matches) == 1 {
-		provider := matches[0]
-		providerCap := Capability(provider.CapabilityID)
+	if plan.Reused {
+		providerCap := Capability(plan.ProvidedBy)
+		providerSlot := ws.Slots[plan.ProvidedBy]
 		m.TouchSlotActivity(ws.TenantID, ws.ID, providerCap)
 		return EnsureCapabilityResult{
 			TenantID:            ws.TenantID,
@@ -266,7 +281,7 @@ func (m *Manager) EnsureCapabilityForTenant(
 			RequestedCapability: capName,
 			ProvidedBy:          providerCap,
 			Reused:              true,
-			Slot:                slotFromPersisted(provider),
+			Slot:                slotFromPersisted(providerSlot),
 		}, nil
 	}
 
@@ -335,7 +350,7 @@ func (m *Manager) ExecInWorkspaceForTenant(
 		return WorkspaceExecResult{}, fmt.Errorf("%w: capability %q (adapter %s) does not support command execution", ErrInvalidWorkspace, ensured.ProvidedBy, providerSpec.Adapter)
 	}
 
-	unpin := m.pinSlot(ensured.Slot.SlotID)
+	unpin := m.PinSlotForGen(ctx, ensured.Slot.SlotID, ensured.Slot.SlotGeneration, "")
 	defer unpin()
 	m.TouchSlotActivity(ensured.TenantID, ensured.WorkspaceID, ensured.ProvidedBy)
 
@@ -380,6 +395,19 @@ func (m *Manager) detachSlotIfIdle(
 	}
 	defer releaseOp()
 
+	// Check distributed slot pins BEFORE transitioning to SlotRemoving so an
+	// idle reaper on Replica B never tears down a slot pinned by a live exec or
+	// proxy stream on Replica A (ADR 0066 M04). Fail closed on DB errors.
+	if m.haCoord != nil {
+		pinned, pinErr := m.haCoord.HasActiveSlotPins(ctx, expectedSlotID, expectedSlotGen)
+		if pinErr != nil {
+			return false, fmt.Errorf("check HA slot pins for %s: %w", expectedSlotID, pinErr)
+		}
+		if pinned {
+			return false, nil
+		}
+	}
+
 	capID := string(capName)
 	var (
 		wsTenantID string
@@ -404,6 +432,15 @@ func (m *Manager) detachSlotIfIdle(
 		}
 		if slot.SlotID != expectedSlotID || slot.SlotGeneration != expectedSlotGen {
 			return errSlotNotIdle
+		}
+		// Never reap a host slot while dependent slots still reference it (H05).
+		for otherCap, other := range ws.Slots {
+			if other == nil || otherCap == capID || other.State == SlotRemoved {
+				continue
+			}
+			if other.RuntimeRef != nil && other.RuntimeRef.HostSlotID != "" && other.RuntimeRef.HostSlotID == slot.SlotID {
+				return errSlotNotIdle
+			}
 		}
 
 		now := m.clock().UTC()
@@ -439,28 +476,23 @@ func (m *Manager) detachSlotIfIdle(
 		return false, err
 	}
 
-	teardownAt := target.EffectiveTeardownAt(m.clock().UTC())
-	if m.onSlotRevoke != nil {
-		m.onSlotRevoke(workspaceID, target.SlotID, target.SlotGeneration)
-	}
-	m.clearFrameStateForSlot(target.SlotID)
-	m.closeCodeContextsForSlot(target.SlotID)
-
-	if err := m.allocator.DestroySlot(ctx, target.SlotID, DestroySlotRequest{
-		WorkspaceID:        workspaceID,
-		SessionID:          sessID,
-		CapabilityID:       capID,
-		ResourceKind:       target.EffectiveResourceKind(),
-		SlotGen:            target.SlotGeneration,
-		SocketRelDir:       target.SocketRelDir,
-		EgressSocketRelDir: target.EgressSocketRelDir,
-		EgressGateway:      cloneSlotGateway(target.EgressGateway),
+	storeCtx := context.WithoutCancel(ctx)
+	if err := m.teardownSlot(ctx, storeCtx, slotTeardownContext{
+		TenantID:     wsTenantID,
+		OwnerSubject: wsOwner,
+		WorkspaceID:  workspaceID,
+		WorkspaceGen: wsGen,
+		SessionID:    sessID,
+	}, target, slotTeardownOptions{
+		RevokeLive:     true,
+		EmitUsage:      true,
+		ReleaseQuota:   true,
+		QuotaCommitted: true,
+		DestroyErrCode: "idle_reap_destroy_failed",
+		UsageErrCode:   "usage_meter_failed",
+		ErrPrefix:      fmt.Sprintf("reap idle %s slot", capID),
+		TeardownAt:     m.clock().UTC(),
 	}); err != nil {
-		_ = m.markSlotOutcomeUnknown(context.WithoutCancel(ctx), wsTenantID, workspaceID, wsGen, capID, target.SlotID, target.SlotGeneration, "idle_reap_destroy_failed")
-		return false, fmt.Errorf("reap idle %s slot: %w", capID, err)
-	}
-
-	if err := m.finalizeDestroyedSlot(context.WithoutCancel(ctx), wsTenantID, wsOwner, workspaceID, wsGen, capName, target, teardownAt, true); err != nil {
 		return false, err
 	}
 	return true, nil

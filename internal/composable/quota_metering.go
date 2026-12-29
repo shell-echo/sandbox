@@ -476,7 +476,19 @@ func (m *Manager) reconcileQuotaOnRecovery(ctx context.Context) error {
 	if m.quotaCtrl == nil {
 		return nil
 	}
-	wss, quarantined, _ := m.store.ObserveAtomic()
+	var (
+		wss         []*PersistedWorkspace
+		quarantined []QuarantinedSlotRecord
+	)
+	if reader, ok := m.store.(ErrorAwareStateReader); ok {
+		var err error
+		wss, quarantined, _, err = reader.ObserveAtomicContext(ctx)
+		if err != nil {
+			return fmt.Errorf("observe persisted state for quota reconciliation: %w", err)
+		}
+	} else {
+		wss, quarantined, _ = m.store.ObserveAtomic()
+	}
 	var active []QuotaAllocation
 	for _, ws := range wss {
 		if ws == nil || ws.State == WorkspaceDestroyed {
