@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"path/filepath"
 	"slices"
@@ -295,6 +296,15 @@ func (d *Driver) CreateComposableSlot(ctx context.Context, plan SlotCreatePlan) 
 			BindOptions: &mount.BindOptions{Propagation: mount.PropagationRPrivate},
 		})
 	}
+	if d.options.ExecBrokerBinary != "" {
+		extraMounts = append(extraMounts, mount.Mount{
+			Type:        mount.TypeBind,
+			Source:      d.options.ExecBrokerBinary,
+			Target:      ExecBrokerContainerTargetPath,
+			ReadOnly:    true,
+			BindOptions: &mount.BindOptions{Propagation: mount.PropagationRPrivate},
+		})
+	}
 
 	var entrypoint []string
 	var command []string
@@ -517,8 +527,8 @@ func (d *Driver) ExecComposableSlot(ctx context.Context, slotID, resourceKind st
 	if resourceKind != ResourceKindComposableSlot && resourceKind != ResourceKindWarmIdle {
 		return instance.ExecResult{}, fmt.Errorf("%w: unsupported slot resource kind %q", instance.ErrInvalidSpec, resourceKind)
 	}
-	runner, ok := d.engine.(execEngine)
-	if !ok {
+	runner, hasExec := d.engine.(execEngine)
+	if !hasExec && d.brokerPool == nil {
 		return instance.ExecResult{}, instance.ErrExecUnsupported
 	}
 	info, err := d.inspectResourceByKind(ctx, slotID, resourceKind)
@@ -530,7 +540,65 @@ func (d *Driver) ExecComposableSlot(ctx context.Context, slotID, resourceKind st
 	}
 	// Pass empty user so Docker executes under the slot container's own
 	// configured non-root User.
+	if res, brokerErr, handled := d.tryExecViaBroker(ctx, info, "", req); handled {
+		return res, brokerErr
+	}
+	if !hasExec {
+		return instance.ExecResult{}, instance.ErrExecUnsupported
+	}
 	return runner.exec(ctx, info.id, "", req)
+}
+
+// ExecComposableSlotStream runs a bounded command inside a running, owned
+// composable slot container and streams demultiplexed stdout and stderr chunks
+// in real time. Context cancellation triggers SANDBOX_EXEC_TAG reaping inside
+// the container.
+func (d *Driver) ExecComposableSlotStream(ctx context.Context, slotID, resourceKind string, req instance.ExecRequest, stdout, stderr io.Writer) (int, error) {
+	if err := instance.ValidateID(slotID); err != nil {
+		return 0, err
+	}
+	if err := req.Validate(); err != nil {
+		return 0, err
+	}
+	if resourceKind == "" {
+		resourceKind = ResourceKindComposableSlot
+	}
+	if resourceKind != ResourceKindComposableSlot && resourceKind != ResourceKindWarmIdle {
+		return 0, fmt.Errorf("%w: unsupported slot resource kind %q", instance.ErrInvalidSpec, resourceKind)
+	}
+	if stdout == nil {
+		stdout = io.Discard
+	}
+	if stderr == nil {
+		stderr = io.Discard
+	}
+	runner, hasStream := d.engine.(streamExecEngine)
+	if hasStream || d.brokerPool != nil {
+		info, err := d.inspectResourceByKind(ctx, slotID, resourceKind)
+		if err != nil {
+			return 0, err
+		}
+		if !info.running {
+			return 0, fmt.Errorf("%w: composable slot %q is not running", instance.ErrInvalidTransition, slotID)
+		}
+		if code, brokerErr, handled := d.tryExecStreamViaBroker(ctx, info, "", req, stdout, stderr); handled {
+			return code, brokerErr
+		}
+		if hasStream {
+			return runner.execStream(ctx, info.id, "", req, stdout, stderr)
+		}
+	}
+	res, err := d.ExecComposableSlot(ctx, slotID, resourceKind, req)
+	if err != nil {
+		return 0, err
+	}
+	if res.Stdout != "" {
+		_, _ = io.WriteString(stdout, res.Stdout)
+	}
+	if res.Stderr != "" {
+		_, _ = io.WriteString(stderr, res.Stderr)
+	}
+	return res.ExitCode, nil
 }
 
 // StartInteractiveComposableSlot attaches a bidirectional stdin/stdout/stderr
@@ -584,11 +652,16 @@ func (d *Driver) StopAndRemoveSlotByKind(ctx context.Context, slotID, resourceKi
 		return err
 	}
 	if errors.Is(err, instance.ErrNotFound) {
+		d.clearPrevCPU(slotID)
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	if d.brokerPool != nil {
+		d.brokerPool.evictContainer(info.id)
+	}
+	d.clearPrevCPU(slotID)
 	if info.running {
 		_ = d.engine.stop(opCtx, info.id, d.options.StopTimeoutSeconds)
 	}

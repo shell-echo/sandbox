@@ -1,14 +1,25 @@
 package docker
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/mount"
 
 	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/internal/execbroker"
 )
 
 func testOptions() Options {
@@ -269,7 +280,25 @@ func (e *fakeEngine) create(_ context.Context, request createRequest) (string, e
 			rw:          !request.workspaceMount.ReadOnly,
 		})
 	}
-	e.containers[request.name] = containerInfo{id: id, labels: request.labels, mounts: mounts, status: "created"}
+	for _, em := range request.extraMounts {
+		if em.Type == mount.TypeBind {
+			mounts = append(mounts, containerMount{
+				kind:        instance.WorkspaceMountBind,
+				source:      em.Source,
+				destination: em.Target,
+				rw:          !em.ReadOnly,
+			})
+		}
+	}
+	e.containers[request.name] = containerInfo{
+		id:          id,
+		labels:      request.labels,
+		mounts:      mounts,
+		status:      "created",
+		tmpfs:       request.tmpfs,
+		memoryLimit: request.memoryBytes,
+		pidsLimit:   request.pidsLimit,
+	}
 	return id, nil
 }
 
@@ -397,5 +426,335 @@ func TestDriverCreateWithWorkspaceAndInspectMountEvidence(t *testing.T) {
 	}
 	if _, leaked := ev.Labels[controllerLabel]; leaked {
 		t.Fatalf("non-workspace label leaked into mount evidence: %+v", ev.Labels)
+	}
+}
+
+func TestDriverProjectedTmpfsMountOption(t *testing.T) {
+	ctx := context.Background()
+
+	// Default (0) does NOT mount /mnt/projected tmpfs.
+	eng0 := newFakeEngine()
+	drv0, err := newDriver(eng0, testOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := drv0.Create(ctx, "inst-no-projected", instance.Spec{Name: "shell", Workload: instance.WorkloadShell}); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := eng0.lastCreate.tmpfs[instance.DefaultProjectedTargetPath]; exists {
+		t.Fatalf("unexpected /mnt/projected tmpfs when ProjectedTmpfsBytes=0: %+v", eng0.lastCreate.tmpfs)
+	}
+	if !eng0.lastCreate.readonly {
+		t.Fatal("ReadonlyRootfs must remain true")
+	}
+
+	// Configured 64 MiB mounts /mnt/projected owned by workload uid:gid while
+	// keeping ReadonlyRootfs=true and sticky /tmp unchanged.
+	opts := testOptions()
+	opts.User = "1000:1000"
+	opts.ProjectedTmpfsBytes = 64 << 20
+	eng1 := newFakeEngine()
+	drv1, err := newDriver(eng1, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := drv1.Create(ctx, "inst-projected", instance.Spec{Name: "shell", Workload: instance.WorkloadShell}); err != nil {
+		t.Fatal(err)
+	}
+	if !eng1.lastCreate.readonly {
+		t.Fatal("ReadonlyRootfs must remain true with ProjectedTmpfsBytes > 0")
+	}
+	wantProjected := "rw,nosuid,nodev,size=67108864,mode=0755,uid=1000,gid=1000"
+	if got := eng1.lastCreate.tmpfs[instance.DefaultProjectedTargetPath]; got != wantProjected {
+		t.Fatalf("tmpfs[/mnt/projected] = %q, want %q", got, wantProjected)
+	}
+	wantTmp := "rw,noexec,nosuid,nodev,size=64m,mode=1777"
+	if got := eng1.lastCreate.tmpfs["/tmp"]; got != wantTmp {
+		t.Fatalf("tmpfs[/tmp] = %q, want %q", got, wantTmp)
+	}
+
+	// Custom ProjectedMountPath mounts tmpfs at /mnt/assets instead of /mnt/projected.
+	customOpts := testOptions()
+	customOpts.User = "1000:1000"
+	customOpts.ProjectedTmpfsBytes = 64 << 20
+	customOpts.ProjectedMountPath = "/mnt/assets"
+	engCustom := newFakeEngine()
+	drvCustom, err := newDriver(engCustom, customOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := drvCustom.Create(ctx, "inst-assets", instance.Spec{Name: "shell", Workload: instance.WorkloadShell}); err != nil {
+		t.Fatal(err)
+	}
+	if got := engCustom.lastCreate.tmpfs["/mnt/assets"]; got != wantProjected {
+		t.Fatalf("tmpfs[/mnt/assets] = %q, want %q", got, wantProjected)
+	}
+	if _, exists := engCustom.lastCreate.tmpfs[instance.DefaultProjectedTargetPath]; exists {
+		t.Fatalf("unexpected default projected mount when custom path set: %+v", engCustom.lastCreate.tmpfs)
+	}
+
+	// Invalid ProjectedTmpfsBytes bounds rejected.
+	for _, bad := range []int64{-1, 512 << 10, (256 << 20) + 1} {
+		badOpts := testOptions()
+		badOpts.ProjectedTmpfsBytes = bad
+		if _, err := newDriver(newFakeEngine(), badOpts); err == nil {
+			t.Fatalf("expected validation error for ProjectedTmpfsBytes=%d", bad)
+		}
+	}
+
+	// Invalid ProjectedMountPath values rejected.
+	for _, badPath := range []string{"/etc/bad", "/mnt/user-data", "/mnt/a/b", "/mnt/BadUpper"} {
+		badOpts := testOptions()
+		badOpts.ProjectedMountPath = badPath
+		if _, err := newDriver(newFakeEngine(), badOpts); err == nil {
+			t.Fatalf("expected validation error for ProjectedMountPath=%q", badPath)
+		}
+	}
+}
+
+func writeMinimalTestELF(t *testing.T) string {
+	t.Helper()
+	hdr := make([]byte, 64)
+	copy(hdr[0:4], []byte{0x7f, 'E', 'L', 'F'})
+	hdr[4] = 2                                    // ELFCLASS64
+	hdr[5] = 1                                    // ELFDATA2LSB
+	hdr[6] = 1                                    // EV_CURRENT
+	hdr[7] = 3                                    // ELFOSABI_LINUX
+	binary.LittleEndian.PutUint16(hdr[16:18], 2)  // ET_EXEC
+	binary.LittleEndian.PutUint16(hdr[18:20], 62) // EM_X86_64
+	binary.LittleEndian.PutUint32(hdr[20:24], 1)  // EV_CURRENT
+	binary.LittleEndian.PutUint16(hdr[52:54], 64) // e_ehsize
+	p := filepath.Join(t.TempDir(), "sandbox-exec-broker")
+	if err := os.WriteFile(p, hdr, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+type pipeInteractiveProc struct {
+	conn      net.Conn
+	stderrR   *io.PipeReader
+	stderrW   *io.PipeWriter
+	closeOnce sync.Once
+	onClose   func()
+}
+
+func (p *pipeInteractiveProc) Stdin() io.WriteCloser { return p.conn }
+func (p *pipeInteractiveProc) Stdout() io.Reader     { return p.conn }
+func (p *pipeInteractiveProc) Stderr() io.Reader     { return p.stderrR }
+func (p *pipeInteractiveProc) Close() error {
+	var err error
+	p.closeOnce.Do(func() {
+		err = p.conn.Close()
+		_ = p.stderrW.Close()
+		_ = p.stderrR.Close()
+		if p.onClose != nil {
+			p.onClose()
+		}
+	})
+	return err
+}
+
+type fakeBrokerEngine struct {
+	*fakeEngine
+	launchCount     atomic.Int32
+	fallbackCount   atomic.Int32
+	streamFallbacks atomic.Int32
+	failLaunch      atomic.Bool
+
+	mu          sync.Mutex
+	serverConns []net.Conn
+	lastUser    string
+}
+
+func (e *fakeBrokerEngine) startDirectInteractiveExec(_ context.Context, _, user string, cmd, _ []string) (instance.InteractiveExecProcess, error) {
+	if len(cmd) == 0 || cmd[0] != ExecBrokerContainerTargetPath {
+		return nil, fmt.Errorf("unexpected broker cmd: %v", cmd)
+	}
+	if e.failLaunch.Load() {
+		return nil, errors.New("broker exec attach unavailable")
+	}
+	e.launchCount.Add(1)
+	e.mu.Lock()
+	e.lastUser = user
+	e.mu.Unlock()
+
+	clientConn, serverConn := net.Pipe()
+	srv := execbroker.NewServer(serverConn, execbroker.ServerConfig{CancelGrace: 50 * time.Millisecond})
+	go func() {
+		_ = srv.Serve(context.Background())
+	}()
+	e.mu.Lock()
+	e.serverConns = append(e.serverConns, serverConn)
+	e.mu.Unlock()
+
+	stderrR, stderrW := io.Pipe()
+	return &pipeInteractiveProc{
+		conn:    clientConn,
+		stderrR: stderrR,
+		stderrW: stderrW,
+		onClose: func() { _ = serverConn.Close() },
+	}, nil
+}
+
+func (e *fakeBrokerEngine) killAllServerConns() {
+	e.mu.Lock()
+	conns := append([]net.Conn(nil), e.serverConns...)
+	e.serverConns = nil
+	e.mu.Unlock()
+	for _, c := range conns {
+		_ = c.Close()
+	}
+}
+
+func (e *fakeBrokerEngine) exec(_ context.Context, _, _ string, req instance.ExecRequest) (instance.ExecResult, error) {
+	e.fallbackCount.Add(1)
+	return instance.ExecResult{Stdout: "fallback:" + req.Command, ExitCode: 0}, nil
+}
+
+func (e *fakeBrokerEngine) execStream(_ context.Context, _, _ string, req instance.ExecRequest, stdout, _ io.Writer) (int, error) {
+	e.streamFallbacks.Add(1)
+	_, _ = io.WriteString(stdout, "fallback-stream:"+req.Command)
+	return 0, nil
+}
+
+func TestWithExecBrokerBinaryValidationAndMount(t *testing.T) {
+	// Non-ELF script rejected fail-closed.
+	scriptPath := filepath.Join(t.TempDir(), "fake-broker.sh")
+	if err := os.WriteFile(scriptPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newDriver(newFakeEngine(), testOptions(), WithExecBrokerBinary(scriptPath)); err == nil {
+		t.Fatal("expected ELF validation error for shell script")
+	}
+
+	// Valid Linux ELF accepted and mounted read-only at /run/sandbox-exec-broker.
+	elfPath := writeMinimalTestELF(t)
+	eng := newFakeEngine()
+	drv, err := newDriver(eng, testOptions(), WithExecBrokerBinary(elfPath))
+	if err != nil {
+		t.Fatalf("newDriver(WithExecBrokerBinary): %v", err)
+	}
+	defer func() { _ = drv.Close() }()
+	if !drv.ExecBrokerEnabled() {
+		t.Fatal("expected ExecBrokerEnabled() == true")
+	}
+	if err := drv.Create(context.Background(), "inst-broker", instance.Spec{Name: "sh", Workload: instance.WorkloadShell}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	found := false
+	for _, m := range eng.lastCreate.extraMounts {
+		if m.Target == ExecBrokerContainerTargetPath {
+			found = true
+			if m.Type != mount.TypeBind || m.Source != elfPath || !m.ReadOnly {
+				t.Fatalf("unexpected broker mount: %+v", m)
+			}
+			if m.BindOptions == nil || m.BindOptions.Propagation != mount.PropagationRPrivate {
+				t.Fatalf("broker mount must use rprivate propagation: %+v", m)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("expected read-only broker bind mount at %s in %+v", ExecBrokerContainerTargetPath, eng.lastCreate.extraMounts)
+	}
+}
+
+func TestExecBrokerLazyLaunchMultiplexIdleTTLAndFallback(t *testing.T) {
+	elfPath := writeMinimalTestELF(t)
+	eng := &fakeBrokerEngine{fakeEngine: newFakeEngine()}
+	drv, err := newDriver(eng, testOptions(), WithExecBrokerBinary(elfPath), WithExecBrokerIdleTTL(60*time.Millisecond))
+	if err != nil {
+		t.Fatalf("newDriver: %v", err)
+	}
+	defer func() { _ = drv.Close() }()
+
+	ctx := context.Background()
+	if err := drv.Create(ctx, "inst-b1", instance.Spec{Name: "sh", Workload: instance.WorkloadShell}); err != nil {
+		t.Fatal(err)
+	}
+	if err := drv.Start(ctx, "inst-b1"); err != nil {
+		t.Fatal(err)
+	}
+	// Lazy launch: zero broker spawned at Start before first Exec.
+	if eng.launchCount.Load() != 0 {
+		t.Fatalf("expected lazy launch (0 before first exec), got %d", eng.launchCount.Load())
+	}
+
+	// Concurrent Exec + ExecStream share ONE persistent broker session.
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			if idx%2 == 0 {
+				res, err := drv.Exec(ctx, "inst-b1", instance.ExecRequest{Command: fmt.Sprintf("printf 'ok-%d'", idx)})
+				if err != nil || res.ExitCode != 0 || res.Stdout != fmt.Sprintf("ok-%d", idx) {
+					errs <- fmt.Errorf("Exec %d = (%+v, %v)", idx, res, err)
+				}
+			} else {
+				var out bytes.Buffer
+				code, err := drv.ExecStream(ctx, "inst-b1", instance.ExecRequest{Command: fmt.Sprintf("printf 'st-%d'", idx)}, &out, io.Discard)
+				if err != nil || code != 0 || out.String() != fmt.Sprintf("st-%d", idx) {
+					errs <- fmt.Errorf("ExecStream %d = (%d, %q, %v)", idx, code, out.String(), err)
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if eng.launchCount.Load() != 1 || eng.fallbackCount.Load() != 0 || eng.streamFallbacks.Load() != 0 {
+		t.Fatalf("expected 1 persistent broker launch and 0 fallbacks, got launches=%d fb=%d streamFb=%d",
+			eng.launchCount.Load(), eng.fallbackCount.Load(), eng.streamFallbacks.Load())
+	}
+
+	// Wait past IdleTTL -> broker is torn down, next Exec lazily relaunches it.
+	time.Sleep(110 * time.Millisecond)
+	res, err := drv.Exec(ctx, "inst-b1", instance.ExecRequest{Command: "printf 'after-ttl'"})
+	if err != nil || res.Stdout != "after-ttl" {
+		t.Fatalf("Exec after idle TTL = (%+v, %v)", res, err)
+	}
+	if eng.launchCount.Load() != 2 {
+		t.Fatalf("expected broker relaunch after idle TTL (launchCount=2), got %d", eng.launchCount.Load())
+	}
+
+	// Broken pipe on active broker evicts dead session and falls back cleanly.
+	eng.killAllServerConns()
+	eng.failLaunch.Store(true)
+	resFB, err := drv.Exec(ctx, "inst-b1", instance.ExecRequest{Command: "echo recovered"})
+	if err != nil || resFB.Stdout != "fallback:echo recovered" {
+		t.Fatalf("expected transparent fallback on broken pipe, got (%+v, %v)", resFB, err)
+	}
+	var fbStream bytes.Buffer
+	codeFB, err := drv.ExecStream(ctx, "inst-b1", instance.ExecRequest{Command: "echo srec"}, &fbStream, io.Discard)
+	if err != nil || codeFB != 0 || fbStream.String() != "fallback-stream:echo srec" {
+		t.Fatalf("expected stream transparent fallback, got (%d, %q, %v)", codeFB, fbStream.String(), err)
+	}
+	eng.failLaunch.Store(false)
+
+	// Container without broker mount (e.g. legacy container or third-party plugin)
+	// transparently bypasses broker and runs standard docker exec.
+	eng.containers[containerName("inst-legacy")] = containerInfo{
+		id:      "docker-inst-legacy",
+		status:  "running",
+		running: true,
+		labels: map[string]string{
+			managedLabel:      "true",
+			resourceKindLabel: ResourceKindInstance,
+			instanceLabel:     "inst-legacy",
+			namespaceLabel:    testOptions().Namespace,
+			controllerLabel:   testOptions().ControllerID,
+		},
+	}
+	launchesBefore := eng.launchCount.Load()
+	resLeg, err := drv.Exec(ctx, "inst-legacy", instance.ExecRequest{Command: "echo legacy"})
+	if err != nil || resLeg.Stdout != "fallback:echo legacy" {
+		t.Fatalf("legacy container Exec = (%+v, %v)", resLeg, err)
+	}
+	if eng.launchCount.Load() != launchesBefore {
+		t.Fatalf("broker should not attempt launch on container without broker mount")
 	}
 }

@@ -285,3 +285,152 @@ func TestBuildRuntimePodSpecThreeContainersSecretsExtensionsAndRESTClient(t *tes
 		t.Fatalf("expected distinct secret validation failure, got %v", err)
 	}
 }
+
+func TestBuildRuntimePodSpecProjectedROAndUserDataMountParity(t *testing.T) {
+	drv, err := NewDriver(Config{
+		Namespace:    "sandbox-prod",
+		ControllerID: "ctrl-parity",
+		Client:       &fakePodClient{},
+		RuntimeCapabilities: multitenant.RuntimeCapabilities{
+			K8sRuntimeClasses: []string{"gvisor"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewDriver: %v", err)
+	}
+
+	basePlan := func() RuntimePodPlan {
+		return RuntimePodPlan{
+			TenantID:                 "tenant-p",
+			WorkspaceID:              "ws-p",
+			SlotID:                   "slot-parity-1",
+			SlotGeneration:           1,
+			InstanceID:               "inst-p-1",
+			BootGeneration:           "boot-p-1",
+			IsolationProfile:         multitenant.IsolationHardened,
+			NetworkPolicyRef:         "strict-egress",
+			Image:                    "sandbox/runtime:v1",
+			SupervisorAuthSecretName: "sbx-auth-p",
+			BootstrapTokenSecretName: "sbx-boot-p",
+			EnableBrowser:            true,
+			BrowserSeccompLocalhost:  "profiles/chromium-seccomp.json",
+			WorkerNanoCPUs:           1_000_000_000,
+			WorkerMemoryBytes:        1 << 30,
+			ExtraContainers: []ExtraContainerPlan{
+				{
+					Name:        "helper-sidecar",
+					Image:       "acme/helper:1.0",
+					Command:     []string{"/usr/local/bin/helper"},
+					NanoCPUs:    250_000_000,
+					MemoryBytes: 128 << 20,
+				},
+			},
+		}
+	}
+
+	// 1. ProjectedSizeLimitBytes bounds validation (0 | 1..256 MiB) and ProjectedMountPath validation.
+	for _, bad := range []int64{-1, 512 << 10, MaxProjectedSizeLimitBytes + 1} {
+		p := basePlan()
+		p.ProjectedSizeLimitBytes = bad
+		if _, err := drv.BuildRuntimePodSpec(p); !errors.Is(err, ErrInvalidPodPlan) {
+			t.Fatalf("expected ErrInvalidPodPlan for ProjectedSizeLimitBytes=%d, got %v", bad, err)
+		}
+	}
+	for _, badPath := range []string{"/etc/bad", "/mnt/user-data", "/mnt/a/b"} {
+		p := basePlan()
+		p.ProjectedMountPath = badPath
+		if _, err := drv.BuildRuntimePodSpec(p); !errors.Is(err, ErrInvalidPodPlan) {
+			t.Fatalf("expected ErrInvalidPodPlan for ProjectedMountPath=%q, got %v", badPath, err)
+		}
+	}
+
+	// 2. When ProjectedSizeLimitBytes == 0, projected-vol is omitted, while worker
+	//    still mounts workspace-vol at BOTH /workspace and /mnt/user-data.
+	p0 := basePlan()
+	spec0, err := drv.BuildRuntimePodSpec(p0)
+	if err != nil {
+		t.Fatalf("BuildRuntimePodSpec(projected=0): %v", err)
+	}
+	for _, v := range spec0.Volumes {
+		if v.Name == "projected-vol" {
+			t.Fatalf("unexpected projected-vol when ProjectedSizeLimitBytes=0")
+		}
+	}
+	var hasWS, hasUserData bool
+	for _, m := range spec0.Containers[1].VolumeMounts {
+		if m.Name == "workspace-vol" && m.MountPath == "/workspace" && !m.ReadOnly {
+			hasWS = true
+		}
+		if m.Name == "workspace-vol" && m.MountPath == "/mnt/user-data" && !m.ReadOnly {
+			hasUserData = true
+		}
+	}
+	if !hasWS || !hasUserData {
+		t.Fatalf("worker must mount workspace-vol RW at /workspace and /mnt/user-data: ws=%v userData=%v", hasWS, hasUserData)
+	}
+
+	// 3. When ProjectedSizeLimitBytes > 0 (default 64 MiB), projected-vol is Memory
+	//    emptyDir mounted RW on supervisor (+ --projected-dir /mnt/projected) and
+	//    kernel-enforced ReadOnly=true on worker, browser, and ExtraContainers.
+	p1 := basePlan()
+	p1.ProjectedSizeLimitBytes = DefaultProjectedSizeLimitBytes
+	p1.AccessMode = "view"
+	spec1, err := drv.BuildRuntimePodSpec(p1)
+	if err != nil {
+		t.Fatalf("BuildRuntimePodSpec(projected=64MiB): %v", err)
+	}
+
+	var foundProjectedVol bool
+	for _, v := range spec1.Volumes {
+		if v.Name == "projected-vol" {
+			foundProjectedVol = true
+			if v.Medium != "Memory" || v.SizeLimitBytes != DefaultProjectedSizeLimitBytes {
+				t.Fatalf("projected-vol = %+v, want Memory %d", v, DefaultProjectedSizeLimitBytes)
+			}
+		}
+	}
+	if !foundProjectedVol {
+		t.Fatal("missing projected-vol emptyDir volume")
+	}
+
+	supArgs := strings.Join(spec1.Containers[0].Args, " ")
+	if !strings.Contains(supArgs, "--projected-dir /mnt/projected") {
+		t.Fatalf("supervisor missing --projected-dir /mnt/projected: %v", spec1.Containers[0].Args)
+	}
+	assertMount := func(c ContainerSpec, mountPath, volName string, wantRO bool) {
+		t.Helper()
+		for _, m := range c.VolumeMounts {
+			if m.MountPath == mountPath {
+				if m.Name != volName || m.ReadOnly != wantRO {
+					t.Fatalf("container %s mount %s = {name:%q ro:%v}, want {name:%q ro:%v}",
+						c.Name, mountPath, m.Name, m.ReadOnly, volName, wantRO)
+				}
+				return
+			}
+		}
+		t.Fatalf("container %s missing mount %s", c.Name, mountPath)
+	}
+
+	assertMount(spec1.Containers[0], "/mnt/projected", "projected-vol", false)
+	assertMount(spec1.Containers[1], "/mnt/projected", "projected-vol", true)
+	assertMount(spec1.Containers[1], "/workspace", "workspace-vol", true)
+	assertMount(spec1.Containers[1], "/mnt/user-data", "workspace-vol", true)
+	assertMount(spec1.Containers[2], "/mnt/projected", "projected-vol", true)
+	assertMount(spec1.Containers[3], "/mnt/projected", "projected-vol", true)
+
+	// 4. Custom ProjectedMountPath mounts projected-vol at /mnt/assets across all containers.
+	pCustom := basePlan()
+	pCustom.ProjectedSizeLimitBytes = DefaultProjectedSizeLimitBytes
+	pCustom.ProjectedMountPath = "/mnt/assets"
+	specCustom, err := drv.BuildRuntimePodSpec(pCustom)
+	if err != nil {
+		t.Fatalf("BuildRuntimePodSpec(projected=/mnt/assets): %v", err)
+	}
+	if !strings.Contains(strings.Join(specCustom.Containers[0].Args, " "), "--projected-dir /mnt/assets") {
+		t.Fatalf("supervisor missing --projected-dir /mnt/assets: %v", specCustom.Containers[0].Args)
+	}
+	assertMount(specCustom.Containers[0], "/mnt/assets", "projected-vol", false)
+	assertMount(specCustom.Containers[1], "/mnt/assets", "projected-vol", true)
+	assertMount(specCustom.Containers[2], "/mnt/assets", "projected-vol", true)
+	assertMount(specCustom.Containers[3], "/mnt/assets", "projected-vol", true)
+}

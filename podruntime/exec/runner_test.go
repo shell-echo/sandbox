@@ -365,3 +365,54 @@ func TestRunnerNoOutputTimeoutCleanEnvAndLookupUpdatesAfterPendingCleanup(t *tes
 		t.Fatalf("expected StatusTimedOut on NoOutputTimeout, got %+v", noOutRes)
 	}
 }
+
+func TestRunnerSplitStdoutStderrAndOutputSinkStreaming(t *testing.T) {
+	dir := t.TempDir()
+	r, err := NewRunner(Config{
+		ScriptDir:      filepath.Join(dir, "scripts"),
+		StateDir:       filepath.Join(dir, "state"),
+		BootGeneration: "boot-stream",
+	})
+	if err != nil {
+		t.Fatalf("NewRunner: %v", err)
+	}
+
+	var (
+		mu       sync.Mutex
+		gotOut   strings.Builder
+		gotErr   strings.Builder
+		chunkCnt int
+	)
+	res, err := r.ExecuteStream(context.Background(), Request{
+		OperationID: "op-split-1",
+		Command:     `printf "out-1\n"; printf "err-1\n" >&2; sleep 0.05; printf "out-2\n"; printf "err-2\n" >&2`,
+		Timeout:     5 * time.Second,
+	}, func(stream string, p []byte) {
+		mu.Lock()
+		chunkCnt++
+		if stream == "stderr" {
+			gotErr.Write(p)
+		} else {
+			gotOut.Write(p)
+		}
+		mu.Unlock()
+	})
+	if err != nil {
+		t.Fatalf("ExecuteStream: %v", err)
+	}
+	if res.Status != StatusCompleted || res.ExitCode == nil || *res.ExitCode != 0 {
+		t.Fatalf("unexpected ExecuteStream result: %+v", res)
+	}
+	if res.Stdout != "out-1\nout-2\n" || res.Stderr != "err-1\nerr-2\n" {
+		t.Fatalf("split buffers mismatch: stdout=%q stderr=%q", res.Stdout, res.Stderr)
+	}
+	if !strings.Contains(res.Output, "out-1") || !strings.Contains(res.Output, "err-2") {
+		t.Fatalf("combined Output must preserve both streams for backward compat: %q", res.Output)
+	}
+	mu.Lock()
+	sOut, sErr, cnt := gotOut.String(), gotErr.String(), chunkCnt
+	mu.Unlock()
+	if sOut != "out-1\nout-2\n" || sErr != "err-1\nerr-2\n" || cnt < 2 {
+		t.Fatalf("OutputSink mismatch: stdout=%q stderr=%q chunks=%d", sOut, sErr, cnt)
+	}
+}

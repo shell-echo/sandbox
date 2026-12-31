@@ -3,115 +3,44 @@ package docker
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/client"
 
+	"github.com/shell-echo/sandbox/driver/internal/posixio"
 	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/internal/execbroker"
 )
 
 const (
-	sandboxExecTagEnvKey = "SANDBOX_EXEC_TAG"
-	execForceKillTimeout = 2 * time.Second
+	sandboxExecTagEnvKey     = posixio.SandboxExecTagEnvKey
+	execForceKillTimeout     = 2 * time.Second
+	defaultExecBrokerIdleTTL = 2 * time.Minute
+	execBrokerPingTimeout    = 2 * time.Second
+
+	// Thin aliases over driver/internal/posixio so all Docker helpers share the
+	// single audited process-hygiene kernel across runtimes.
+	execOOMAdjustWrapperScript = posixio.ExecOOMAdjustWrapperScript
+	execForceKillScript        = posixio.ExecForceKillScript
+	binaryExecWatchdogScript   = posixio.BinaryExecWatchdogScript
 )
 
-// execOOMAdjustWrapperScript raises oom_score_adj best-effort so OOM kills
-// prioritize user commands over supervisory daemons (guestagent, Xvnc, code
-// interpreter kernels), then exec-replaces the wrapper with /bin/sh -c "$1"
-// so no extra shell lingers and exit codes (including 128+signal) pass through.
-const execOOMAdjustWrapperScript = `printf 100 > /proc/self/oom_score_adj 2>/dev/null || true
-exec /bin/sh -c "$1"`
-
-// execForceKillScript sweeps any processes (including forked grandchildren)
-// inside the target container carrying this exec's unique SANDBOX_EXEC_TAG,
-// sending SIGTERM followed by a short grace period and SIGKILL.
-const execForceKillScript = `tag="SANDBOX_EXEC_TAG=$1"
-self="$$"
-pids=""
-for f in /proc/[0-9]*/environ; do
-  p="${f#/proc/}"
-  p="${p%/environ}"
-  [ "$p" = "$self" ] && continue
-  if tr '\0' '\n' < "$f" 2>/dev/null | grep -Fxq "$tag"; then
-    pids="$pids $p"
-  fi
-done
-[ -z "$pids" ] && exit 0
-kill -TERM $pids 2>/dev/null || true
-sleep 0.15 2>/dev/null || sleep 1
-kill -KILL $pids 2>/dev/null || true`
-
 func randomExecTag() string {
-	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return fmt.Sprintf("exec-%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(raw[:])
+	return posixio.RandomExecTag()
 }
 
 func appendExecTagEnv(base []string, tag string) []string {
-	prefix := sandboxExecTagEnvKey + "="
-	out := make([]string, 0, len(base)+1)
-	for _, kv := range base {
-		if strings.HasPrefix(kv, prefix) {
-			continue
-		}
-		out = append(out, kv)
-	}
-	return append(out, prefix+tag)
+	return posixio.AppendExecTagEnv(base, tag)
 }
-
-// binaryExecWatchdogScript runs a fixed argv command (passed strictly as
-// positional parameters after "--", never interpolated) with two automatic
-// termination guards:
-//  1. Instant SIGTERM (and SIGKILL fallback) when stdin hits EOF via CloseWrite(),
-//     so host-side context cancellation or ErrFrameTooLarge terminates the
-//     container helper immediately even if it is blocked before writing stdout.
-//  2. Bounded timeout ($1 seconds) so the helper cannot outlive a crashed host.
-//
-// Watchdog subshells close stdout/stderr immediately so stdcopy observes only
-// the wrapped binary's clean output stream, and traps reap child sleep/cat
-// processes so zero orphan processes remain on exit.
-const binaryExecWatchdogScript = `sec=$1; shift
-exec 3<&0
-"$@" </dev/null 3<&- &
-pid=$!
-(
-  trap 'kill "$c" 2>/dev/null; exit 0' TERM INT
-  cat <&3 >/dev/null 2>&1 & c=$!
-  wait "$c" 2>/dev/null
-  kill -TERM "$pid" 2>/dev/null
-  sleep 1 & s2=$!
-  wait "$s2" 2>/dev/null
-  kill -KILL "$pid" 2>/dev/null
-) >/dev/null 2>&1 &
-eof_wd=$!
-(
-  trap 'kill "$s" 2>/dev/null; exit 0' TERM INT
-  sleep "$sec" & s=$!
-  wait "$s" 2>/dev/null
-  kill -TERM "$pid" 2>/dev/null
-  sleep 1 & s2=$!
-  wait "$s2" 2>/dev/null
-  kill -KILL "$pid" 2>/dev/null
-) </dev/null >/dev/null 2>&1 3<&- &
-tm_wd=$!
-exec 3<&-
-wait "$pid"
-rc=$?
-kill -TERM "$eof_wd" "$tm_wd" 2>/dev/null || true
-wait "$eof_wd" "$tm_wd" 2>/dev/null || true
-exit "$rc"`
 
 type execEngine interface {
 	exec(ctx context.Context, containerID string, user string, req instance.ExecRequest) (instance.ExecResult, error)
@@ -133,22 +62,8 @@ type directInteractiveExecEngine interface {
 	startDirectInteractiveExec(ctx context.Context, containerID, user string, cmd, env []string) (instance.InteractiveExecProcess, error)
 }
 
-type boundedBuffer struct {
-	buf bytes.Buffer
-	max int
-}
-
-func (b *boundedBuffer) Write(p []byte) (int, error) {
-	remaining := b.max - b.buf.Len()
-	if remaining > 0 {
-		if len(p) > remaining {
-			_, _ = b.buf.Write(p[:remaining])
-		} else {
-			_, _ = b.buf.Write(p)
-		}
-	}
-	// Drain excess bytes cleanly so the container process never blocks on pipe writes.
-	return len(p), nil
+type execTagReaperEngine interface {
+	forceKillExecTag(containerID, user, tag string)
 }
 
 type strictLimitBuffer struct {
@@ -163,6 +78,447 @@ func (b *strictLimitBuffer) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
+// --- Optional zero-intrusion per-container exec-broker pool ---
+
+type brokerExecStream struct {
+	proc        instance.InteractiveExecProcess
+	sessCancel  context.CancelFunc
+	forceKillFn func()
+	writeMu     sync.Mutex
+	closing     atomic.Bool
+	closeOnce   sync.Once
+	closeErr    error
+}
+
+func (s *brokerExecStream) Read(p []byte) (int, error) {
+	return s.proc.Stdout().Read(p)
+}
+
+func (s *brokerExecStream) Write(p []byte) (int, error) {
+	if s.closing.Load() {
+		return 0, io.ErrClosedPipe
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if s.closing.Load() {
+		return 0, io.ErrClosedPipe
+	}
+	stdin := s.proc.Stdin()
+	if stdin == nil {
+		return 0, io.ErrClosedPipe
+	}
+	return stdin.Write(p)
+}
+
+func (s *brokerExecStream) Close() error {
+	s.closeOnce.Do(func() {
+		s.closing.Store(true)
+		if s.sessCancel != nil {
+			s.sessCancel()
+		}
+		s.closeErr = s.proc.Close()
+		if s.closeErr != nil && s.forceKillFn != nil {
+			s.forceKillFn()
+		}
+	})
+	return s.closeErr
+}
+
+type brokerSession struct {
+	client    *execbroker.Client
+	inFlight  int
+	idleTimer *time.Timer
+}
+
+func (s *brokerSession) close() {
+	if s == nil {
+		return
+	}
+	if s.idleTimer != nil {
+		s.idleTimer.Stop()
+	}
+	if s.client != nil {
+		_ = s.client.Close()
+	}
+}
+
+type execBrokerPool struct {
+	idleTTL time.Duration
+
+	mu        sync.Mutex
+	closed    bool
+	sessions  map[string]*brokerSession
+	launching map[string]chan struct{}
+}
+
+func newExecBrokerPool(idleTTL time.Duration) *execBrokerPool {
+	if idleTTL <= 0 {
+		idleTTL = defaultExecBrokerIdleTTL
+	}
+	return &execBrokerPool{
+		idleTTL:   idleTTL,
+		sessions:  make(map[string]*brokerSession),
+		launching: make(map[string]chan struct{}),
+	}
+}
+
+func brokerPoolKey(containerID, user string) string {
+	return containerID + "\x00" + user
+}
+
+func (p *execBrokerPool) acquire(
+	ctx context.Context,
+	key string,
+	launch func(context.Context) (*execbroker.Client, error),
+) (*brokerSession, bool) {
+	for {
+		p.mu.Lock()
+		if p.closed {
+			p.mu.Unlock()
+			return nil, false
+		}
+		if sess := p.sessions[key]; sess != nil {
+			if sess.client.Alive() {
+				if sess.idleTimer != nil {
+					sess.idleTimer.Stop()
+					sess.idleTimer = nil
+				}
+				sess.inFlight++
+				p.mu.Unlock()
+				return sess, true
+			}
+			delete(p.sessions, key)
+			p.mu.Unlock()
+			sess.close()
+			continue
+		}
+		if waitCh := p.launching[key]; waitCh != nil {
+			p.mu.Unlock()
+			select {
+			case <-waitCh:
+				continue
+			case <-ctx.Done():
+				return nil, false
+			}
+		}
+		waitCh := make(chan struct{})
+		p.launching[key] = waitCh
+		p.mu.Unlock()
+
+		cli, err := launch(ctx)
+
+		p.mu.Lock()
+		delete(p.launching, key)
+		close(waitCh)
+		if err != nil || cli == nil {
+			p.mu.Unlock()
+			return nil, false
+		}
+		if p.closed {
+			p.mu.Unlock()
+			_ = cli.Close()
+			return nil, false
+		}
+		sess := &brokerSession{
+			client:   cli,
+			inFlight: 1,
+		}
+		p.sessions[key] = sess
+		p.mu.Unlock()
+		return sess, true
+	}
+}
+
+func (p *execBrokerPool) release(key string, sess *brokerSession) {
+	p.mu.Lock()
+	if sess.inFlight > 0 {
+		sess.inFlight--
+	}
+	if !p.closed && p.sessions[key] == sess {
+		if !sess.client.Alive() {
+			delete(p.sessions, key)
+			p.mu.Unlock()
+			sess.close()
+			return
+		}
+		if sess.inFlight == 0 && p.idleTTL > 0 {
+			if sess.idleTimer != nil {
+				sess.idleTimer.Stop()
+			}
+			sess.idleTimer = time.AfterFunc(p.idleTTL, func() {
+				p.evictIfIdle(key, sess)
+			})
+		}
+	}
+	p.mu.Unlock()
+}
+
+func (p *execBrokerPool) evictIfIdle(key string, sess *brokerSession) {
+	p.mu.Lock()
+	if p.sessions[key] == sess && sess.inFlight == 0 {
+		delete(p.sessions, key)
+		sess.idleTimer = nil
+		p.mu.Unlock()
+		sess.close()
+		return
+	}
+	p.mu.Unlock()
+}
+
+func (p *execBrokerPool) evictSession(key string, sess *brokerSession) {
+	p.mu.Lock()
+	if p.sessions[key] == sess {
+		delete(p.sessions, key)
+		if sess.idleTimer != nil {
+			sess.idleTimer.Stop()
+			sess.idleTimer = nil
+		}
+	}
+	p.mu.Unlock()
+	sess.close()
+}
+
+func (p *execBrokerPool) evictContainer(containerID string) {
+	if containerID == "" {
+		return
+	}
+	prefix := containerID + "\x00"
+	p.mu.Lock()
+	var evicted []*brokerSession
+	for k, sess := range p.sessions {
+		if strings.HasPrefix(k, prefix) {
+			delete(p.sessions, k)
+			if sess.idleTimer != nil {
+				sess.idleTimer.Stop()
+				sess.idleTimer = nil
+			}
+			evicted = append(evicted, sess)
+		}
+	}
+	p.mu.Unlock()
+	for _, sess := range evicted {
+		sess.close()
+	}
+}
+
+func (p *execBrokerPool) close() {
+	p.mu.Lock()
+	p.closed = true
+	evicted := make([]*brokerSession, 0, len(p.sessions))
+	for k, sess := range p.sessions {
+		delete(p.sessions, k)
+		if sess.idleTimer != nil {
+			sess.idleTimer.Stop()
+			sess.idleTimer = nil
+		}
+		evicted = append(evicted, sess)
+	}
+	p.mu.Unlock()
+	for _, sess := range evicted {
+		sess.close()
+	}
+}
+
+func hasExecBrokerMount(mounts []containerMount) bool {
+	for _, m := range mounts {
+		if m.destination == ExecBrokerContainerTargetPath && m.kind == instance.WorkspaceMountBind && !m.rw {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Driver) launchExecBrokerClient(ctx context.Context, containerID, user string) (*execbroker.Client, error) {
+	directRunner, ok := d.engine.(directInteractiveExecEngine)
+	if !ok {
+		return nil, errors.New("engine does not support direct interactive exec")
+	}
+	brokerTag := randomExecTag()
+	cmd := []string{ExecBrokerContainerTargetPath}
+	env := []string{sandboxExecTagEnvKey + "=" + brokerTag}
+
+	sessCtx, sessCancel := context.WithCancel(context.Background())
+	stopDial := context.AfterFunc(ctx, sessCancel)
+	proc, err := directRunner.startDirectInteractiveExec(sessCtx, containerID, user, cmd, env)
+	if !stopDial() {
+		if proc != nil {
+			_ = proc.Close()
+		}
+		sessCancel()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			return nil, err
+		}
+		return nil, context.Canceled
+	}
+	if err != nil {
+		sessCancel()
+		return nil, err
+	}
+	// Drain broker stderr so diagnostic messages never stall pipe writes or
+	// corrupt length-prefixed binary frames on stdout.
+	go func() {
+		if stderr := proc.Stderr(); stderr != nil {
+			_, _ = io.Copy(io.Discard, stderr)
+		}
+	}()
+
+	var forceKillFn func()
+	if reaper, ok := d.engine.(execTagReaperEngine); ok {
+		forceKillFn = func() {
+			reaper.forceKillExecTag(containerID, user, brokerTag)
+		}
+	}
+
+	stream := &brokerExecStream{
+		proc:        proc,
+		sessCancel:  sessCancel,
+		forceKillFn: forceKillFn,
+	}
+	cli := execbroker.NewClient(stream)
+	pingCtx, cancel := context.WithTimeout(ctx, execBrokerPingTimeout)
+	err = cli.Ping(pingCtx)
+	cancel()
+	if err != nil {
+		_ = cli.Close()
+		return nil, err
+	}
+	return cli, nil
+}
+
+func (d *Driver) tryExecViaBroker(
+	ctx context.Context,
+	info containerInfo,
+	user string,
+	req instance.ExecRequest,
+) (instance.ExecResult, error, bool) {
+	if d.brokerPool == nil || !hasExecBrokerMount(info.mounts) {
+		return instance.ExecResult{}, nil, false
+	}
+	key := brokerPoolKey(info.id, user)
+	sess, ok := d.brokerPool.acquire(ctx, key, func(launchCtx context.Context) (*execbroker.Client, error) {
+		return d.launchExecBrokerClient(launchCtx, info.id, user)
+	})
+	if !ok {
+		if ctx.Err() != nil {
+			return instance.ExecResult{}, ctx.Err(), true
+		}
+		return instance.ExecResult{}, nil, false
+	}
+
+	tag := randomExecTag()
+	resp, err := sess.client.Exec(ctx, execbroker.ExecRequest{
+		Command:        req.Command,
+		Cwd:            req.Cwd,
+		Env:            appendExecTagEnv(req.SortedEnv(), tag),
+		MaxOutputBytes: instance.MaxExecOutputBytes,
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			alive := sess.client.Alive()
+			d.brokerPool.release(key, sess)
+			if !alive {
+				if reaper, ok := d.engine.(execTagReaperEngine); ok {
+					reaper.forceKillExecTag(info.id, user, tag)
+				}
+			}
+			return instance.ExecResult{}, ctx.Err(), true
+		}
+		if errors.Is(err, execbroker.ErrClosed) {
+			d.brokerPool.evictSession(key, sess)
+			if reaper, ok := d.engine.(execTagReaperEngine); ok {
+				reaper.forceKillExecTag(info.id, user, tag)
+			}
+			return instance.ExecResult{}, nil, false
+		}
+		d.brokerPool.release(key, sess)
+		return instance.ExecResult{}, err, true
+	}
+	d.brokerPool.release(key, sess)
+	return instance.ExecResult{
+		Stdout:   string(resp.Stdout),
+		Stderr:   string(resp.Stderr),
+		ExitCode: resp.ExitCode,
+	}, nil, true
+}
+
+type trackingWriter struct {
+	dst     io.Writer
+	emitted *atomic.Bool
+}
+
+func (w *trackingWriter) Write(p []byte) (int, error) {
+	if len(p) > 0 {
+		w.emitted.Store(true)
+	}
+	return w.dst.Write(p)
+}
+
+func (d *Driver) tryExecStreamViaBroker(
+	ctx context.Context,
+	info containerInfo,
+	user string,
+	req instance.ExecRequest,
+	stdout, stderr io.Writer,
+) (int, error, bool) {
+	if d.brokerPool == nil || !hasExecBrokerMount(info.mounts) {
+		return 0, nil, false
+	}
+	key := brokerPoolKey(info.id, user)
+	sess, ok := d.brokerPool.acquire(ctx, key, func(launchCtx context.Context) (*execbroker.Client, error) {
+		return d.launchExecBrokerClient(launchCtx, info.id, user)
+	})
+	if !ok {
+		if ctx.Err() != nil {
+			return 0, ctx.Err(), true
+		}
+		return 0, nil, false
+	}
+
+	tag := randomExecTag()
+	var emitted atomic.Bool
+	resp, err := sess.client.ExecStream(
+		ctx,
+		execbroker.ExecRequest{
+			Command: req.Command,
+			Cwd:     req.Cwd,
+			Env:     appendExecTagEnv(req.SortedEnv(), tag),
+		},
+		&trackingWriter{dst: stdout, emitted: &emitted},
+		&trackingWriter{dst: stderr, emitted: &emitted},
+	)
+	if err != nil {
+		if ctx.Err() != nil {
+			alive := sess.client.Alive()
+			d.brokerPool.release(key, sess)
+			if !alive {
+				if reaper, ok := d.engine.(execTagReaperEngine); ok {
+					reaper.forceKillExecTag(info.id, user, tag)
+				}
+			}
+			return 0, ctx.Err(), true
+		}
+		if errors.Is(err, execbroker.ErrClosed) {
+			d.brokerPool.evictSession(key, sess)
+			if reaper, ok := d.engine.(execTagReaperEngine); ok {
+				reaper.forceKillExecTag(info.id, user, tag)
+			}
+			if !emitted.Load() {
+				// Broken pipe before any output was emitted -> fall back cleanly
+				// to standard docker exec.
+				return 0, nil, false
+			}
+			return 0, err, true
+		}
+		d.brokerPool.release(key, sess)
+		return 0, err, true
+	}
+	d.brokerPool.release(key, sess)
+	return resp.ExitCode, nil, true
+}
+
 // Exec runs a bounded command inside a managed, running Docker container.
 func (d *Driver) Exec(ctx context.Context, id string, req instance.ExecRequest) (instance.ExecResult, error) {
 	if err := instance.ValidateID(id); err != nil {
@@ -171,8 +527,8 @@ func (d *Driver) Exec(ctx context.Context, id string, req instance.ExecRequest) 
 	if err := req.Validate(); err != nil {
 		return instance.ExecResult{}, err
 	}
-	runner, ok := d.engine.(execEngine)
-	if !ok {
+	runner, hasExec := d.engine.(execEngine)
+	if !hasExec && d.brokerPool == nil {
 		return instance.ExecResult{}, instance.ErrExecUnsupported
 	}
 	info, err := d.inspectOwned(ctx, id)
@@ -181,6 +537,12 @@ func (d *Driver) Exec(ctx context.Context, id string, req instance.ExecRequest) 
 	}
 	if !info.running {
 		return instance.ExecResult{}, fmt.Errorf("%w: docker container %q is not running", instance.ErrInvalidTransition, id)
+	}
+	if res, brokerErr, handled := d.tryExecViaBroker(ctx, info, d.options.User, req); handled {
+		return res, brokerErr
+	}
+	if !hasExec {
+		return instance.ExecResult{}, instance.ErrExecUnsupported
 	}
 	return runner.exec(ctx, info.id, d.options.User, req)
 }
@@ -201,7 +563,8 @@ func (d *Driver) ExecStream(ctx context.Context, id string, req instance.ExecReq
 	if stderr == nil {
 		stderr = io.Discard
 	}
-	if runner, ok := d.engine.(streamExecEngine); ok {
+	runner, hasStream := d.engine.(streamExecEngine)
+	if hasStream || d.brokerPool != nil {
 		info, err := d.inspectOwned(ctx, id)
 		if err != nil {
 			return 0, err
@@ -209,7 +572,12 @@ func (d *Driver) ExecStream(ctx context.Context, id string, req instance.ExecReq
 		if !info.running {
 			return 0, fmt.Errorf("%w: docker container %q is not running", instance.ErrInvalidTransition, id)
 		}
-		return runner.execStream(ctx, info.id, d.options.User, req, stdout, stderr)
+		if code, brokerErr, handled := d.tryExecStreamViaBroker(ctx, info, d.options.User, req, stdout, stderr); handled {
+			return code, brokerErr
+		}
+		if hasStream {
+			return runner.execStream(ctx, info.id, d.options.User, req, stdout, stderr)
+		}
 	}
 	res, err := d.Exec(ctx, id, req)
 	if err != nil {
@@ -249,15 +617,15 @@ func (d *Driver) StartInteractiveExec(ctx context.Context, id string, req instan
 }
 
 func (e *mobyEngine) exec(ctx context.Context, containerID, user string, req instance.ExecRequest) (instance.ExecResult, error) {
-	stdout := &boundedBuffer{max: instance.MaxExecOutputBytes}
-	stderr := &boundedBuffer{max: instance.MaxExecOutputBytes}
+	stdout := posixio.NewBoundedBuffer(instance.MaxExecOutputBytes)
+	stderr := posixio.NewBoundedBuffer(instance.MaxExecOutputBytes)
 	exitCode, err := e.execStream(ctx, containerID, user, req, stdout, stderr)
 	if err != nil {
 		return instance.ExecResult{}, err
 	}
 	return instance.ExecResult{
-		Stdout:   stdout.buf.String(),
-		Stderr:   stderr.buf.String(),
+		Stdout:   stdout.String(),
+		Stderr:   stderr.String(),
 		ExitCode: exitCode,
 	}, nil
 }
@@ -514,7 +882,7 @@ func (e *mobyEngine) execBinary(
 	defer attached.Close()
 
 	stdout := &strictLimitBuffer{max: maxStdoutBytes}
-	stderr := &boundedBuffer{max: maxStderrBytes}
+	stderr := posixio.NewBoundedBuffer(maxStderrBytes)
 
 	copyDone := make(chan error, 1)
 	go func() {
@@ -530,31 +898,31 @@ func (e *mobyEngine) execBinary(
 		attached.Close()
 		<-copyDone
 		if stopErr := e.waitExecStopped(created.ID, 1500*time.Millisecond); stopErr != nil {
-			return nil, stderr.buf.Bytes(), 0, errors.Join(ctx.Err(), stopErr)
+			return nil, stderr.Bytes(), 0, errors.Join(ctx.Err(), stopErr)
 		}
-		return nil, stderr.buf.Bytes(), 0, ctx.Err()
+		return nil, stderr.Bytes(), 0, ctx.Err()
 	case copyErr := <-copyDone:
 		if copyErr != nil && !errors.Is(copyErr, io.EOF) {
 			if errors.Is(copyErr, ErrFrameTooLarge) {
 				_ = attached.CloseWrite()
 				attached.Close()
 				if stopErr := e.waitExecStopped(created.ID, 1500*time.Millisecond); stopErr != nil {
-					return nil, stderr.buf.Bytes(), 0, errors.Join(ErrFrameTooLarge, stopErr)
+					return nil, stderr.Bytes(), 0, errors.Join(ErrFrameTooLarge, stopErr)
 				}
-				return nil, stderr.buf.Bytes(), 0, ErrFrameTooLarge
+				return nil, stderr.Bytes(), 0, ErrFrameTooLarge
 			}
 			_ = attached.CloseWrite()
 			attached.Close()
 			_ = e.waitExecStopped(created.ID, 1500*time.Millisecond)
-			return nil, stderr.buf.Bytes(), 0, fmt.Errorf("read docker binary exec output: %w", copyErr)
+			return nil, stderr.Bytes(), 0, fmt.Errorf("read docker binary exec output: %w", copyErr)
 		}
 	}
 
 	inspectRes, err := e.client.ExecInspect(ctx, created.ID, client.ExecInspectOptions{})
 	if err != nil {
-		return nil, stderr.buf.Bytes(), 0, fmt.Errorf("inspect docker binary exec: %w", err)
+		return nil, stderr.Bytes(), 0, fmt.Errorf("inspect docker binary exec: %w", err)
 	}
-	return stdout.buf.Bytes(), stderr.buf.Bytes(), inspectRes.ExitCode, nil
+	return stdout.buf.Bytes(), stderr.Bytes(), inspectRes.ExitCode, nil
 }
 
 func (e *mobyEngine) startDirectInteractiveExec(
@@ -609,3 +977,5 @@ func (e *mobyEngine) startDirectInteractiveExec(
 
 	return proc, nil
 }
+
+var _ execTagReaperEngine = (*mobyEngine)(nil)

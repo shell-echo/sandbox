@@ -142,6 +142,8 @@ type Request struct {
 }
 
 // Result is the durable execution evidence for an OperationID.
+// Output retains the combined stdout+stderr capture for backward compatibility,
+// while Stdout and Stderr provide split stream captures.
 type Result struct {
 	OperationID    string       `json:"operation_id"`
 	BootGeneration string       `json:"boot_generation"`
@@ -150,12 +152,18 @@ type Result struct {
 	ExitCode       *int         `json:"exit_code,omitempty"`
 	Signal         string       `json:"signal,omitempty"`
 	Output         string       `json:"output"`
+	Stdout         string       `json:"stdout,omitempty"`
+	Stderr         string       `json:"stderr,omitempty"`
 	Truncated      bool         `json:"truncated"`
 	NotStarted     bool         `json:"not_started,omitempty"`
 	CleanupState   CleanupState `json:"cleanup_state"`
 	StartedAt      time.Time    `json:"started_at"`
 	FinishedAt     time.Time    `json:"finished_at"`
 }
+
+// OutputSink receives incremental stdout/stderr output chunks while a command
+// executes inside ExecuteStream. stream is strictly "stdout" or "stderr".
+type OutputSink func(stream string, p []byte)
 
 type persistedState struct {
 	BootGeneration string            `json:"boot_generation"`
@@ -411,7 +419,13 @@ func (r *Runner) Cancel(operationID string) error {
 // Execute runs req as a non-interactive Bash script with closed stdin, explicit
 // minimal environment, bounded output, no-output timeout, idempotency, durable
 // pre-start admission, cancel tombstones, and cleanup verification.
-func (r *Runner) Execute(ctx context.Context, req Request) (res Result, err error) {
+func (r *Runner) Execute(ctx context.Context, req Request) (Result, error) {
+	return r.ExecuteStream(ctx, req, nil)
+}
+
+// ExecuteStream behaves identically to Execute while optionally streaming
+// incremental demultiplexed stdout/stderr chunks to sink as they arrive.
+func (r *Runner) ExecuteStream(ctx context.Context, req Request, sink OutputSink) (res Result, err error) {
 	if req.OperationID == "" || len(req.OperationID) > DefaultMaxOperationID || req.Command == "" {
 		return Result{}, ErrInvalidRequest
 	}
@@ -563,8 +577,23 @@ func (r *Runner) Execute(ctx context.Context, req Request) (res Result, err erro
 	cmd.Env = mergeBaseAndRequestEnv(r.cfg.BaseEnv, req.Env)
 	cmd.Stdin = nil
 	outBuf := newBoundedBuffer(r.cfg.MaxOutputBytes)
-	cmd.Stdout = outBuf
-	cmd.Stderr = outBuf
+	stdoutBuf := newBoundedBuffer(r.cfg.MaxOutputBytes)
+	stderrBuf := newBoundedBuffer(r.cfg.MaxOutputBytes)
+	var sinkMu sync.Mutex
+	cmd.Stdout = &streamOutputWriter{
+		stream:   "stdout",
+		own:      stdoutBuf,
+		combined: outBuf,
+		sink:     sink,
+		sinkMu:   &sinkMu,
+	}
+	cmd.Stderr = &streamOutputWriter{
+		stream:   "stderr",
+		own:      stderrBuf,
+		combined: outBuf,
+		sink:     sink,
+		sinkMu:   &sinkMu,
+	}
 	cmd.WaitDelay = 500 * time.Millisecond
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
@@ -682,7 +711,9 @@ func (r *Runner) Execute(ctx context.Context, req Request) (res Result, err erro
 		ExitCode:       exitCode,
 		Signal:         sigName,
 		Output:         outBuf.String(),
-		Truncated:      outBuf.Truncated(),
+		Stdout:         stdoutBuf.String(),
+		Stderr:         stderrBuf.String(),
+		Truncated:      outBuf.Truncated() || stdoutBuf.Truncated() || stderrBuf.Truncated(),
 		StartedAt:      startedAt,
 		FinishedAt:     time.Now().UTC(),
 	}
@@ -900,12 +931,16 @@ func (r *Runner) recordTombstoneLocked(opID string) {
 	r.tombstones[opID] = time.Now().UnixNano()
 }
 
+func resultBufferedBytes(res Result) int {
+	return len(res.Output) + len(res.Stdout) + len(res.Stderr)
+}
+
 func (r *Runner) recordLedgerLocked(res Result) {
 	if old, exists := r.ledger[res.OperationID]; exists {
-		r.ledgerBytes -= len(old.Output)
+		r.ledgerBytes -= resultBufferedBytes(old)
 	}
 	r.ledger[res.OperationID] = res
-	r.ledgerBytes += len(res.Output)
+	r.ledgerBytes += resultBufferedBytes(res)
 
 	for len(r.ledger) > r.cfg.MaxLedgerEntries || r.ledgerBytes > r.cfg.MaxLedgerOutputBytes {
 		var oldestKey string
@@ -921,7 +956,7 @@ func (r *Runner) recordLedgerLocked(res Result) {
 		if oldestKey == "" {
 			break
 		}
-		r.ledgerBytes -= len(r.ledger[oldestKey].Output)
+		r.ledgerBytes -= resultBufferedBytes(r.ledger[oldestKey])
 		delete(r.ledger, oldestKey)
 	}
 }
@@ -972,7 +1007,7 @@ func (r *Runner) loadState() error {
 	if st.BootGeneration == r.cfg.BootGeneration && st.Ledger != nil {
 		r.ledger = st.Ledger
 		for _, v := range r.ledger {
-			r.ledgerBytes += len(v.Output)
+			r.ledgerBytes += resultBufferedBytes(v)
 		}
 	}
 	// If a previous process crashed while an operation was in flight, record
@@ -1035,6 +1070,30 @@ func (r *Runner) persistState(st persistedState) error {
 		return syncErr
 	}
 	return nil
+}
+
+type streamOutputWriter struct {
+	stream   string
+	own      *boundedBuffer
+	combined *boundedBuffer
+	sink     OutputSink
+	sinkMu   *sync.Mutex
+}
+
+func (w *streamOutputWriter) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	_, _ = w.own.Write(p)
+	_, _ = w.combined.Write(p)
+	if w.sink != nil {
+		cp := make([]byte, len(p))
+		copy(cp, p)
+		w.sinkMu.Lock()
+		w.sink(w.stream, cp)
+		w.sinkMu.Unlock()
+	}
+	return len(p), nil
 }
 
 type boundedBuffer struct {

@@ -25,9 +25,10 @@ import (
 )
 
 const (
-	MaxFrameBytes    = 4 << 20 // 4 MiB per JSON-RPC frame
-	DefaultSendQueue = 64
-	DefaultWriteWait = 5 * time.Second
+	MaxFrameBytes       = 4 << 20 // 4 MiB per JSON-RPC frame
+	MaxStreamChunkBytes = 64 << 10
+	DefaultSendQueue    = 64
+	DefaultWriteWait    = 5 * time.Second
 )
 
 type WorkerStatus struct {
@@ -37,15 +38,22 @@ type WorkerStatus struct {
 	QuarantineWhy  string `json:"quarantine_why,omitempty"`
 }
 
+// StreamChunk carries one incremental stdout/stderr slice emitted by op="exec_stream".
+type StreamChunk struct {
+	Stream string `json:"stream"` // "stdout" | "stderr"
+	Data   []byte `json:"data"`
+}
+
 type Request struct {
 	ID          string           `json:"id"`
-	Op          string           `json:"op"` // "exec" | "cancel" | "lookup" | "status"
+	Op          string           `json:"op"` // "exec" | "exec_stream" | "cancel" | "lookup" | "status"
 	ExecReq     *podexec.Request `json:"exec_req,omitempty"`
 	OperationID string           `json:"operation_id,omitempty"`
 }
 
 type Response struct {
 	ID      string          `json:"id"`
+	Chunk   *StreamChunk    `json:"chunk,omitempty"`
 	Result  *podexec.Result `json:"result,omitempty"`
 	Status  *WorkerStatus   `json:"status,omitempty"`
 	ErrCode string          `json:"err_code,omitempty"`
@@ -111,19 +119,21 @@ type Client struct {
 	nextID    atomic.Uint64
 	sendCh    chan []byte
 
-	mu      sync.Mutex
-	closed  bool
-	pending map[string]chan Response
-	done    chan struct{}
+	mu            sync.Mutex
+	closed        bool
+	pending       map[string]chan Response
+	streamPending map[string]func(StreamChunk)
+	done          chan struct{}
 }
 
 func NewClient(conn net.Conn) *Client {
 	c := &Client{
-		conn:      conn,
-		writeWait: DefaultWriteWait,
-		sendCh:    make(chan []byte, DefaultSendQueue),
-		pending:   make(map[string]chan Response),
-		done:      make(chan struct{}),
+		conn:          conn,
+		writeWait:     DefaultWriteWait,
+		sendCh:        make(chan []byte, DefaultSendQueue),
+		pending:       make(map[string]chan Response),
+		streamPending: make(map[string]func(StreamChunk)),
+		done:          make(chan struct{}),
 	}
 	go c.writeLoop()
 	go c.readLoop()
@@ -157,6 +167,7 @@ func (c *Client) readLoop() {
 			close(ch)
 			delete(c.pending, id)
 		}
+		clear(c.streamPending)
 		c.mu.Unlock()
 		close(c.done)
 	}()
@@ -170,11 +181,21 @@ func (c *Client) readLoop() {
 			_ = c.conn.Close()
 			return
 		}
+		if resp.Chunk != nil {
+			c.mu.Lock()
+			cb := c.streamPending[resp.ID]
+			c.mu.Unlock()
+			if cb != nil {
+				cb(*resp.Chunk)
+			}
+			continue
+		}
 		c.mu.Lock()
 		ch, ok := c.pending[resp.ID]
 		if ok {
 			delete(c.pending, resp.ID)
 		}
+		delete(c.streamPending, resp.ID)
 		c.mu.Unlock()
 		if ok {
 			ch <- resp
@@ -183,6 +204,17 @@ func (c *Client) readLoop() {
 }
 
 func (c *Client) Call(ctx context.Context, req Request) (Response, error) {
+	return c.callWithStream(ctx, req, nil)
+}
+
+// CallExecStream invokes op="exec_stream", delivering each incremental
+// stdout/stderr frame to onChunk before returning the terminal Response.
+func (c *Client) CallExecStream(ctx context.Context, execReq podexec.Request, onChunk func(StreamChunk)) (Response, error) {
+	reqCopy := execReq
+	return c.callWithStream(ctx, Request{Op: "exec_stream", ExecReq: &reqCopy}, onChunk)
+}
+
+func (c *Client) callWithStream(ctx context.Context, req Request, onChunk func(StreamChunk)) (Response, error) {
 	id := fmt.Sprintf("rpc-%d", c.nextID.Add(1))
 	req.ID = id
 
@@ -202,6 +234,9 @@ func (c *Client) Call(ctx context.Context, req Request) (Response, error) {
 		return Response{}, errors.New("worker rpc connection closed")
 	}
 	c.pending[id] = ch
+	if onChunk != nil {
+		c.streamPending[id] = onChunk
+	}
 	c.mu.Unlock()
 
 	// Context-aware bounded send queue: a stalled peer never blocks callers past ctx.Done().
@@ -230,6 +265,7 @@ func (c *Client) Call(ctx context.Context, req Request) (Response, error) {
 func (c *Client) removePending(id string) {
 	c.mu.Lock()
 	delete(c.pending, id)
+	delete(c.streamPending, id)
 	c.mu.Unlock()
 }
 
@@ -296,6 +332,33 @@ scanLoop:
 					resp.ErrMsg = "exec_req is required"
 				} else {
 					res, err := runner.Execute(connCtx, *r.ExecReq)
+					if err != nil {
+						resp.ErrCode = errorCode(err)
+						resp.ErrMsg = err.Error()
+					} else {
+						resp.Result = &res
+					}
+				}
+			case "exec_stream":
+				if r.ExecReq == nil {
+					resp.ErrCode = "invalid_request"
+					resp.ErrMsg = "exec_req is required"
+				} else {
+					res, err := runner.ExecuteStream(connCtx, *r.ExecReq, func(stream string, p []byte) {
+						for len(p) > 0 {
+							n := min(len(p), MaxStreamChunkBytes)
+							chunkData := make([]byte, n)
+							copy(chunkData, p[:n])
+							send(Response{
+								ID: r.ID,
+								Chunk: &StreamChunk{
+									Stream: stream,
+									Data:   chunkData,
+								},
+							})
+							p = p[n:]
+						}
+					})
 					if err != nil {
 						resp.ErrCode = errorCode(err)
 						resp.ErrMsg = err.Error()

@@ -69,6 +69,7 @@ func runSupervisor(ctx context.Context, args []string) error {
 		serverPrivFlag   = fs.String("server-privkey", "", "server Ed25519 private key (base64)")
 		serverPrivFile   = fs.String("server-privkey-file", "", "file containing server Ed25519 private key (base64)")
 		workspaceDir     = fs.String("workspace-dir", "/workspace", "workspace root directory")
+		projectedDir     = fs.String("projected-dir", "", "optional confined directory for projected read-only auxiliary mounts")
 		storeDir         = fs.String("store-dir", "", "optional generational workspace store directory")
 		stagingDir       = fs.String("staging-dir", "/var/lib/sandbox-supervisor/staging", "private staging directory for resumable chunked imports")
 		stateDir         = fs.String("state-dir", "/var/lib/sandbox-supervisor/state", "supervisor-private directory for authoritative execution receipts and tombstones")
@@ -112,6 +113,7 @@ func runSupervisor(ctx context.Context, args []string) error {
 		CallerPubKey:   ed25519.PublicKey(callerPub),
 		ServerPrivKey:  ed25519.PrivateKey(serverPriv),
 		WorkspaceDir:   *workspaceDir,
+		ProjectedDir:   *projectedDir,
 		StoreDir:       *storeDir,
 		StagingDir:     *stagingDir,
 		StateDir:       *stateDir,

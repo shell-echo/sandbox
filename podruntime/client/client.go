@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -30,6 +31,16 @@ import (
 const (
 	DefaultChunkSize = 2 << 20 // 2 MiB per signed Range/chunk frame
 	MaxChunkSize     = 8 << 20
+
+	// FileRootWorkspace and FileRootProjected address the two confined supervisor
+	// file stores (/workspace <-> /mnt/user-data and the optional projected mount).
+	FileRootWorkspace = "workspace"
+	FileRootProjected = "projected"
+
+	// SingleShotMaxBytes is the threshold above which file and archive transfers
+	// automatically switch to chunked signed staging (<= 4 MiB per signed frame).
+	SingleShotMaxBytes int64 = 4 << 20
+	defaultExecPollMS        = 5000
 )
 
 var (
@@ -247,6 +258,146 @@ func (c *Client) Lookup(ctx context.Context, operationID string) (podexec.Result
 	return res, err
 }
 
+// ExecStreamChunk is one ordered stdout/stderr output slice returned by PollExec.
+type ExecStreamChunk struct {
+	Seq    uint64 `json:"seq"`
+	Stream string `json:"stream"` // "stdout" | "stderr"
+	Data   []byte `json:"data"`
+}
+
+// ExecStartResponse is returned by StartExec (POST /v1/exec/start).
+type ExecStartResponse struct {
+	OperationID string          `json:"operation_id"`
+	Status      podexec.Status  `json:"status"`
+	Result      *podexec.Result `json:"result,omitempty"`
+}
+
+// ExecPollResponse is returned by PollExec (GET /v1/exec/poll).
+type ExecPollResponse struct {
+	OperationID string            `json:"operation_id"`
+	Status      podexec.Status    `json:"status"`
+	NextSeq     uint64            `json:"next_seq"`
+	Truncated   bool              `json:"truncated,omitempty"`
+	Chunks      []ExecStreamChunk `json:"chunks,omitempty"`
+	Done        bool              `json:"done"`
+	Result      *podexec.Result   `json:"result,omitempty"`
+	ErrCode     string            `json:"err_code,omitempty"`
+	ErrMsg      string            `json:"err_msg,omitempty"`
+}
+
+// StartExec launches an asynchronous streaming command via POST /v1/exec/start.
+func (c *Client) StartExec(ctx context.Context, req podexec.Request) (ExecStartResponse, error) {
+	var res ExecStartResponse
+	err := c.doJSON(ctx, http.MethodPost, "/v1/exec/start", map[string]any{
+		"operation_id":         req.OperationID,
+		"command":              req.Command,
+		"work_dir":             req.WorkDir,
+		"timeout_ms":           req.Timeout.Milliseconds(),
+		"no_output_timeout_ms": req.NoOutputTimeout.Milliseconds(),
+		"env":                  req.Env,
+	}, &res)
+	return res, err
+}
+
+// PollExec long-polls incremental stdout/stderr chunks and terminal status via
+// GET /v1/exec/poll.
+func (c *Client) PollExec(ctx context.Context, operationID string, afterSeq uint64, wait time.Duration) (ExecPollResponse, error) {
+	q := url.Values{}
+	q.Set("operation_id", operationID)
+	q.Set("after_seq", strconv.FormatUint(afterSeq, 10))
+	waitMS := defaultExecPollMS
+	if wait >= 0 {
+		waitMS = int(wait / time.Millisecond)
+	}
+	q.Set("wait_ms", strconv.Itoa(waitMS))
+	var res ExecPollResponse
+	err := c.doJSON(ctx, http.MethodGet, "/v1/exec/poll?"+q.Encode(), nil, &res)
+	return res, err
+}
+
+// StreamExec starts req asynchronously, streams incremental stdout/stderr
+// chunks to stdout/stderr via signed long-polling, and triggers supervisor
+// Cancel (durable tombstone + worker PID-1 sweep) whenever ctx is cancelled.
+func (c *Client) StreamExec(ctx context.Context, req podexec.Request, stdout, stderr io.Writer) (podexec.Result, error) {
+	startResp, err := c.StartExec(ctx, req)
+	if err != nil {
+		return podexec.Result{}, err
+	}
+	if startResp.Result != nil {
+		if startResp.Result.Stdout != "" && stdout != nil {
+			_, _ = io.WriteString(stdout, startResp.Result.Stdout)
+		}
+		if startResp.Result.Stderr != "" && stderr != nil {
+			_, _ = io.WriteString(stderr, startResp.Result.Stderr)
+		}
+		if startResp.Result.Stdout == "" && startResp.Result.Stderr == "" && startResp.Result.Output != "" && stdout != nil {
+			_, _ = io.WriteString(stdout, startResp.Result.Output)
+		}
+		return *startResp.Result, nil
+	}
+
+	var afterSeq uint64
+	for {
+		if err := ctx.Err(); err != nil {
+			cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_ = c.Cancel(cancelCtx, req.OperationID)
+			cancel()
+			return podexec.Result{}, err
+		}
+		wait := time.Duration(defaultExecPollMS) * time.Millisecond
+		if dl, hasDL := ctx.Deadline(); hasDL {
+			rem := time.Until(dl)
+			if rem < wait {
+				wait = max(rem, 50*time.Millisecond)
+			}
+		}
+		pollResp, err := c.PollExec(ctx, req.OperationID, afterSeq, wait)
+		if err != nil {
+			if ctx.Err() != nil {
+				cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				_ = c.Cancel(cancelCtx, req.OperationID)
+				cancel()
+				return podexec.Result{}, ctx.Err()
+			}
+			return podexec.Result{}, err
+		}
+		for _, ch := range pollResp.Chunks {
+			if ch.Seq > afterSeq {
+				afterSeq = ch.Seq
+			}
+			if len(ch.Data) == 0 {
+				continue
+			}
+			switch ch.Stream {
+			case "stderr":
+				if stderr != nil {
+					_, _ = stderr.Write(ch.Data)
+				}
+			default:
+				if stdout != nil {
+					_, _ = stdout.Write(ch.Data)
+				}
+			}
+		}
+		if pollResp.Done {
+			if pollResp.ErrCode != "" {
+				return podexec.Result{}, &APIError{
+					StatusCode: http.StatusBadGateway,
+					Code:       pollResp.ErrCode,
+					Message:    pollResp.ErrMsg,
+				}
+			}
+			if pollResp.Result != nil {
+				return *pollResp.Result, nil
+			}
+			return podexec.Result{
+				OperationID: req.OperationID,
+				Status:      pollResp.Status,
+			}, nil
+		}
+	}
+}
+
 func (c *Client) ConfigureEpoch(ctx context.Context, wsID string, epoch, baseWorkRev, observedUploadsRev int64, enableWrites bool) (podws.CoordinatorState, error) {
 	var st podws.CoordinatorState
 	err := c.doJSON(ctx, http.MethodPost, "/v1/workspace/epoch", map[string]any{
@@ -272,28 +423,346 @@ func (c *Client) WorkspaceState(ctx context.Context) (podws.CoordinatorState, er
 }
 
 func (c *Client) WriteFileAtomic(ctx context.Context, relPath string, mode uint32, appendMode bool, data []byte) error {
-	q := url.Values{}
-	q.Set("path", relPath)
-	if mode != 0 {
-		q.Set("mode", strconv.FormatUint(uint64(mode), 8))
-	}
-	if appendMode {
-		q.Set("append", "true")
-	}
-	extra := map[string]string{}
-	if !appendMode {
-		sum := sha256.Sum256(data)
-		extra["X-Expected-SHA256"] = hex.EncodeToString(sum[:])
-	}
-	_, _, err := c.doSigned(ctx, http.MethodPut, "/v1/files/write?"+q.Encode(), "application/octet-stream", data, extra)
+	_, _, err := c.WriteFileFromReader(ctx, FileRootWorkspace, relPath, mode, appendMode, int64(len(data)), bytes.NewReader(data))
 	return err
 }
 
 func (c *Client) DeleteFile(ctx context.Context, relPath string) error {
-	q := url.Values{}
-	q.Set("path", relPath)
-	_, _, err := c.doSigned(ctx, http.MethodDelete, "/v1/files/delete?"+q.Encode(), "", nil, nil)
+	_, err := c.DeleteFileWithOptions(ctx, FileRootWorkspace, relPath, false, false)
 	return err
+}
+
+// DeleteFileWithOptions deletes a file under root ("workspace" | "projected")
+// with optional regular-only (EISDIR parity) and ignore-missing flags.
+func (c *Client) DeleteFileWithOptions(ctx context.Context, root, relPath string, regularOnly, ignoreMissing bool) (bool, error) {
+	q := url.Values{}
+	if root != "" && root != FileRootWorkspace {
+		q.Set("root", root)
+	}
+	q.Set("path", relPath)
+	if regularOnly {
+		q.Set("regular_only", "true")
+	}
+	if ignoreMissing {
+		q.Set("ignore_missing", "true")
+	}
+	_, body, err := c.doSigned(ctx, http.MethodDelete, "/v1/files/delete?"+q.Encode(), "", nil, nil)
+	if err != nil {
+		return false, err
+	}
+	var out struct {
+		Removed *bool `json:"removed,omitempty"`
+	}
+	if err := json.Unmarshal(body, &out); err == nil && out.Removed != nil {
+		return *out.Removed, nil
+	}
+	return true, nil
+}
+
+func (c *Client) effectiveTransferChunkSize() int64 {
+	sz := c.chunkSize
+	if sz <= 0 || sz > SingleShotMaxBytes {
+		sz = SingleShotMaxBytes
+	}
+	return sz
+}
+
+func randomStageID() (string, error) {
+	var raw [12]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return "st-" + hex.EncodeToString(raw[:]), nil
+}
+
+func (c *Client) uploadStagedChunks(ctx context.Context, src io.Reader) (stageID string, totalBytes int64, shaHex string, err error) {
+	stageID, err = randomStageID()
+	if err != nil {
+		return "", 0, "", err
+	}
+	chunkSize := c.effectiveTransferChunkSize()
+	buf := make([]byte, chunkSize)
+	h := sha256.New()
+	var offset int64
+
+	for {
+		n, rErr := io.ReadFull(src, buf)
+		if rErr != nil && !errors.Is(rErr, io.EOF) && !errors.Is(rErr, io.ErrUnexpectedEOF) {
+			return "", offset, "", rErr
+		}
+		if n > 0 || (offset == 0 && errors.Is(rErr, io.EOF)) {
+			chunk := buf[:n]
+			_, _ = h.Write(chunk)
+			chunkSum := sha256.Sum256(chunk)
+			q := url.Values{}
+			q.Set("stage_id", stageID)
+			q.Set("offset", strconv.FormatInt(offset, 10))
+			if _, _, err := c.doSigned(ctx, http.MethodPut, "/v1/files/stage/chunk?"+q.Encode(), "application/octet-stream", chunk, map[string]string{
+				"X-Chunk-SHA256": hex.EncodeToString(chunkSum[:]),
+			}); err != nil {
+				return "", offset, "", err
+			}
+			offset += int64(n)
+		}
+		if errors.Is(rErr, io.EOF) || errors.Is(rErr, io.ErrUnexpectedEOF) {
+			break
+		}
+	}
+	return stageID, offset, hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// WriteFileFromReader writes a regular file under root ("workspace" | "projected"),
+// automatically selecting the single-shot fast path for known payloads <= 4 MiB
+// and chunked signed staging (<= 4 MiB/chunk) for larger or streaming payloads.
+func (c *Client) WriteFileFromReader(ctx context.Context, root, relPath string, mode uint32, appendMode bool, size int64, src io.Reader) (int64, string, error) {
+	if src == nil {
+		src = bytes.NewReader(nil)
+		size = 0
+	}
+	if size >= 0 && size <= SingleShotMaxBytes {
+		data, err := io.ReadAll(io.LimitReader(src, SingleShotMaxBytes+1))
+		if err != nil {
+			return 0, "", err
+		}
+		if int64(len(data)) > SingleShotMaxBytes {
+			return 0, "", errors.New("single-shot write payload exceeded declared size")
+		}
+		sum := sha256.Sum256(data)
+		payloadSHA := hex.EncodeToString(sum[:])
+
+		q := url.Values{}
+		if root != "" && root != FileRootWorkspace {
+			q.Set("root", root)
+		}
+		q.Set("path", relPath)
+		if mode != 0 {
+			q.Set("mode", strconv.FormatUint(uint64(mode), 8))
+		}
+		if appendMode {
+			q.Set("append", "true")
+		}
+		extra := map[string]string{}
+		if !appendMode {
+			extra["X-Expected-SHA256"] = payloadSHA
+		}
+		_, respBody, err := c.doSigned(ctx, http.MethodPut, "/v1/files/write?"+q.Encode(), "application/octet-stream", data, extra)
+		if err != nil {
+			return 0, "", err
+		}
+		var out struct {
+			Size   int64  `json:"size"`
+			SHA256 string `json:"sha256"`
+		}
+		_ = json.Unmarshal(respBody, &out)
+		if appendMode {
+			return int64(len(data)), payloadSHA, nil
+		}
+		if out.SHA256 != "" {
+			return int64(len(data)), out.SHA256, nil
+		}
+		return int64(len(data)), payloadSHA, nil
+	}
+
+	stageID, stagedBytes, payloadSHA, err := c.uploadStagedChunks(ctx, src)
+	if err != nil {
+		return 0, "", err
+	}
+	commitReq := map[string]any{
+		"stage_id":        stageID,
+		"path":            relPath,
+		"append":          appendMode,
+		"expected_size":   stagedBytes,
+		"expected_sha256": payloadSHA,
+	}
+	if root != "" && root != FileRootWorkspace {
+		commitReq["root"] = root
+	}
+	if mode != 0 {
+		commitReq["mode"] = strconv.FormatUint(uint64(mode), 8)
+	}
+	var out struct {
+		Size   int64  `json:"size"`
+		SHA256 string `json:"sha256"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/v1/files/stage/commit-write", commitReq, &out); err != nil {
+		return 0, "", err
+	}
+	if appendMode {
+		return stagedBytes, payloadSHA, nil
+	}
+	if out.SHA256 != "" {
+		return stagedBytes, out.SHA256, nil
+	}
+	return stagedBytes, payloadSHA, nil
+}
+
+// ExtractArchive uploads and extracts a sanitized POSIX tar stream into root
+// ("workspace" | "projected"), transparently choosing single-shot (<= 4 MiB) or
+// chunked signed staging (> 4 MiB).
+func (c *Client) ExtractArchive(ctx context.Context, root, destRel string, replace []string, readOnly bool, size int64, tarStream io.Reader) (podfiles.ArchiveExtractResult, error) {
+	if tarStream == nil {
+		return podfiles.ArchiveExtractResult{}, errors.New("tar stream is required")
+	}
+	if size >= 0 && size <= SingleShotMaxBytes {
+		data, err := io.ReadAll(io.LimitReader(tarStream, SingleShotMaxBytes+1))
+		if err != nil {
+			return podfiles.ArchiveExtractResult{}, err
+		}
+		if int64(len(data)) > SingleShotMaxBytes {
+			return podfiles.ArchiveExtractResult{}, errors.New("single-shot archive exceeded declared size")
+		}
+		sum := sha256.Sum256(data)
+		q := url.Values{}
+		if root != "" && root != FileRootWorkspace {
+			q.Set("root", root)
+		}
+		if destRel != "" {
+			q.Set("dest", destRel)
+		}
+		if len(replace) > 0 {
+			q.Set("replace", strings.Join(replace, ","))
+		}
+		if readOnly {
+			q.Set("read_only", "true")
+		}
+		_, respBody, err := c.doSigned(ctx, http.MethodPut, "/v1/files/archive?"+q.Encode(), "application/x-tar", data, map[string]string{
+			"X-Expected-SHA256": hex.EncodeToString(sum[:]),
+		})
+		if err != nil {
+			return podfiles.ArchiveExtractResult{}, err
+		}
+		var res podfiles.ArchiveExtractResult
+		if err := json.Unmarshal(respBody, &res); err != nil {
+			return podfiles.ArchiveExtractResult{}, err
+		}
+		return res, nil
+	}
+
+	stageID, stagedBytes, archiveSHA, err := c.uploadStagedChunks(ctx, tarStream)
+	if err != nil {
+		return podfiles.ArchiveExtractResult{}, err
+	}
+	commitReq := map[string]any{
+		"stage_id":        stageID,
+		"dest":            destRel,
+		"replace":         replace,
+		"read_only":       readOnly,
+		"expected_size":   stagedBytes,
+		"expected_sha256": archiveSHA,
+	}
+	if root != "" && root != FileRootWorkspace {
+		commitReq["root"] = root
+	}
+	var res podfiles.ArchiveExtractResult
+	if err := c.doJSON(ctx, http.MethodPost, "/v1/files/stage/commit-extract", commitReq, &res); err != nil {
+		return podfiles.ArchiveExtractResult{}, err
+	}
+	return res, nil
+}
+
+// PackArchive downloads a confined tar archive from root ("workspace" | "projected")
+// into dst, transparently consuming either a single-shot 200 OK response
+// (<= 4 MiB) or a staged 202 Accepted chunked download (> 4 MiB).
+func (c *Client) PackArchive(ctx context.Context, root, pathRel string, maxBytes int64, maxFiles int, dst io.Writer) (podfiles.ArchivePackResult, error) {
+	if dst == nil {
+		return podfiles.ArchivePackResult{}, errors.New("destination writer is required")
+	}
+	q := url.Values{}
+	if root != "" && root != FileRootWorkspace {
+		q.Set("root", root)
+	}
+	if pathRel != "" {
+		q.Set("path", pathRel)
+	}
+	if maxBytes > 0 {
+		q.Set("max_bytes", strconv.FormatInt(maxBytes, 10))
+	}
+	if maxFiles > 0 {
+		q.Set("max_files", strconv.Itoa(maxFiles))
+	}
+	resp, body, err := c.doSigned(ctx, http.MethodGet, "/v1/files/archive?"+q.Encode(), "", nil, nil)
+	if err != nil {
+		return podfiles.ArchivePackResult{}, err
+	}
+
+	if resp.StatusCode == http.StatusOK {
+		if wantSHA := resp.Header.Get("X-Chunk-SHA256"); wantSHA != "" {
+			sum := sha256.Sum256(body)
+			if hex.EncodeToString(sum[:]) != wantSHA {
+				return podfiles.ArchivePackResult{}, errors.New("packed archive sha256 mismatch")
+			}
+		}
+		if len(body) > 0 {
+			n, wErr := dst.Write(body)
+			if wErr != nil {
+				return podfiles.ArchivePackResult{}, wErr
+			}
+			if n != len(body) {
+				return podfiles.ArchivePackResult{}, io.ErrShortWrite
+			}
+		}
+		filesPacked, _ := strconv.Atoi(resp.Header.Get("X-Files-Packed"))
+		bytesPacked, _ := strconv.ParseInt(resp.Header.Get("X-Bytes-Packed"), 10, 64)
+		return podfiles.ArchivePackResult{
+			FilesPacked: filesPacked,
+			BytesPacked: bytesPacked,
+		}, nil
+	}
+
+	if resp.StatusCode != http.StatusAccepted {
+		return podfiles.ArchivePackResult{}, fmt.Errorf("unexpected archive pack HTTP status %d", resp.StatusCode)
+	}
+
+	var staged struct {
+		StageID     string `json:"stage_id"`
+		TotalBytes  int64  `json:"total_bytes"`
+		FilesPacked int    `json:"files_packed"`
+		BytesPacked int64  `json:"bytes_packed"`
+		SHA256      string `json:"sha256"`
+	}
+	if err := json.Unmarshal(body, &staged); err != nil || staged.StageID == "" || staged.TotalBytes < 0 {
+		return podfiles.ArchivePackResult{}, errors.New("invalid staged archive pack response")
+	}
+
+	chunkSize := c.effectiveTransferChunkSize()
+	h := sha256.New()
+	var offset int64
+	for offset < staged.TotalBytes {
+		want := min(chunkSize, staged.TotalBytes-offset)
+		cq := url.Values{}
+		cq.Set("stage_id", staged.StageID)
+		cq.Set("offset", strconv.FormatInt(offset, 10))
+		cq.Set("length", strconv.FormatInt(want, 10))
+		cResp, cBody, err := c.doSigned(ctx, http.MethodGet, "/v1/files/stage/pack-chunk?"+cq.Encode(), "", nil, nil)
+		if err != nil {
+			return podfiles.ArchivePackResult{}, err
+		}
+		if wantChunkSHA := cResp.Header.Get("X-Chunk-SHA256"); wantChunkSHA != "" {
+			csum := sha256.Sum256(cBody)
+			if hex.EncodeToString(csum[:]) != wantChunkSHA {
+				return podfiles.ArchivePackResult{}, errors.New("staged pack chunk sha256 mismatch")
+			}
+		}
+		if len(cBody) == 0 {
+			return podfiles.ArchivePackResult{}, ErrShortStreamRead
+		}
+		n, wErr := dst.Write(cBody)
+		if wErr != nil {
+			return podfiles.ArchivePackResult{}, wErr
+		}
+		if n != len(cBody) {
+			return podfiles.ArchivePackResult{}, io.ErrShortWrite
+		}
+		_, _ = h.Write(cBody)
+		offset += int64(n)
+	}
+	if staged.SHA256 != "" && hex.EncodeToString(h.Sum(nil)) != staged.SHA256 {
+		return podfiles.ArchivePackResult{}, errors.New("staged archive full sha256 mismatch")
+	}
+	return podfiles.ArchivePackResult{
+		FilesPacked: staged.FilesPacked,
+		BytesPacked: staged.BytesPacked,
+	}, nil
 }
 
 func (c *Client) FindFiles(ctx context.Context, basePath, glob string, includeHidden bool, limit int) ([]string, error) {
@@ -348,10 +817,22 @@ func (c *Client) CallCustomExtension(ctx context.Context, method, extName, subPa
 	return c.doJSON(ctx, method, p, reqBody, out)
 }
 
-// ReadFileRange downloads one verified byte range from supervisor.
+// ReadFileRange downloads one verified byte range from the workspace root.
 func (c *Client) ReadFileRange(ctx context.Context, relPath string, start, end int64) ([]byte, int64, error) {
+	return c.ReadFileRangeFromRoot(ctx, FileRootWorkspace, relPath, start, end, 0)
+}
+
+// ReadFileRangeFromRoot downloads one verified byte range from root
+// ("workspace" | "projected") with an optional max_bytes server-side size guard.
+func (c *Client) ReadFileRangeFromRoot(ctx context.Context, root, relPath string, start, end, maxBytes int64) ([]byte, int64, error) {
 	q := url.Values{}
+	if root != "" && root != FileRootWorkspace {
+		q.Set("root", root)
+	}
 	q.Set("path", relPath)
+	if maxBytes > 0 {
+		q.Set("max_bytes", strconv.FormatInt(maxBytes, 10))
+	}
 	headers := map[string]string{}
 	if start >= 0 && end >= start {
 		headers["Range"] = fmt.Sprintf("bytes=%d-%d", start, end)
@@ -373,18 +854,33 @@ func (c *Client) ReadFileRange(ctx context.Context, relPath string, start, end i
 	return body, totalSize, nil
 }
 
-// DownloadFileToWriter streams a file of arbitrary size using verified Range
-// chunks, failing closed if the source shrinks mid-stream.
+// DownloadFileToWriter streams a file of arbitrary size from workspace using
+// verified Range chunks, failing closed if the source shrinks mid-stream.
 func (c *Client) DownloadFileToWriter(ctx context.Context, relPath string, w io.Writer) (int64, string, error) {
+	return c.DownloadFileFromRoot(ctx, FileRootWorkspace, relPath, 0, w)
+}
+
+// DownloadFileFromRoot streams a regular file from root ("workspace" | "projected")
+// into w using verified signed Range chunks (<= 4 MiB per frame) and optional
+// maxBytes enforcement.
+func (c *Client) DownloadFileFromRoot(ctx context.Context, root, relPath string, maxBytes int64, w io.Writer) (int64, string, error) {
 	h := sha256.New()
+	chunkSize := c.effectiveTransferChunkSize()
 	var (
 		offset        int64
 		expectedTotal int64 = -1
 	)
 	for {
-		chunk, totalSize, err := c.ReadFileRange(ctx, relPath, offset, offset+c.chunkSize-1)
+		chunk, totalSize, err := c.ReadFileRangeFromRoot(ctx, root, relPath, offset, offset+chunkSize-1, maxBytes)
 		if err != nil {
 			return offset, "", err
+		}
+		if maxBytes > 0 && totalSize > maxBytes {
+			return offset, "", &APIError{
+				StatusCode: http.StatusRequestEntityTooLarge,
+				Code:       "file_too_large",
+				Message:    "file exceeds max_bytes limit",
+			}
 		}
 		if expectedTotal < 0 {
 			expectedTotal = totalSize
@@ -392,15 +888,17 @@ func (c *Client) DownloadFileToWriter(ctx context.Context, relPath string, w io.
 			return offset, "", fmt.Errorf("%w: total size changed from %d to %d", ErrShortStreamRead, expectedTotal, totalSize)
 		}
 		if len(chunk) > 0 {
-			n, wErr := w.Write(chunk)
-			if wErr != nil {
-				return offset, "", wErr
-			}
-			if n != len(chunk) {
-				return offset, "", io.ErrShortWrite
+			if w != nil {
+				n, wErr := w.Write(chunk)
+				if wErr != nil {
+					return offset, "", wErr
+				}
+				if n != len(chunk) {
+					return offset, "", io.ErrShortWrite
+				}
 			}
 			_, _ = h.Write(chunk)
-			offset += int64(n)
+			offset += int64(len(chunk))
 		}
 		if offset >= expectedTotal {
 			break

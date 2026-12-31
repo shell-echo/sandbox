@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/mount"
 
 	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/internal/execbroker"
 )
 
 const (
@@ -38,6 +41,10 @@ const (
 	LabelComposableSlotGen       = "io.github.shell-echo.sandbox.slot-generation"
 	LabelComposableCapabilityID  = "io.github.shell-echo.sandbox.capability-id"
 	LabelComposableSpecDigest    = "io.github.shell-echo.sandbox.spec-digest"
+
+	// ExecBrokerContainerTargetPath is the fixed read-only bind target inside
+	// containers when opt-in exec-broker acceleration is configured.
+	ExecBrokerContainerTargetPath = execbroker.ContainerBinaryPath
 )
 
 // PullPolicy controls when the configured runtime image is pulled.
@@ -65,6 +72,52 @@ type Options struct {
 	Command                 []string
 	Namespace               string
 	ControllerID            string
+	ProjectedTmpfsBytes     int64
+	ProjectedMountPath      string
+	ProductionMode          bool
+	DisableSocketAutoDetect bool
+	ExecBrokerBinary        string
+	ExecBrokerIdleTTL       time.Duration
+}
+
+// DriverOption configures optional Docker driver features without breaking
+// existing two-argument New(ctx, options) callers.
+type DriverOption func(*Options)
+
+// WithExecBrokerBinary enables opt-in zero-intrusion exec-broker acceleration
+// by validating path as a static Linux ELF binary, mounting it read-only at
+// /run/sandbox-exec-broker in newly created containers, and launching one lazy
+// persistent broker per container with idle-TTL teardown and transparent
+// fallback to standard docker exec. Passing "" disables the exec-broker.
+func WithExecBrokerBinary(path string) DriverOption {
+	return func(o *Options) {
+		o.ExecBrokerBinary = strings.TrimSpace(path)
+	}
+}
+
+// WithExecBrokerIdleTTL overrides the idle teardown duration for lazy
+// per-container exec-broker streams (default 2m).
+func WithExecBrokerIdleTTL(ttl time.Duration) DriverOption {
+	return func(o *Options) {
+		o.ExecBrokerIdleTTL = ttl
+	}
+}
+
+// WithProductionMode enforces fail-closed production socket resolution
+// (skipping developer Docker context and $HOME socket auto-detection).
+func WithProductionMode(production bool) DriverOption {
+	return func(o *Options) {
+		o.ProductionMode = production
+	}
+}
+
+// WithAutoDetectSocket toggles developer-mode local Docker socket
+// auto-detection when Host is empty. ProductionMode always takes precedence
+// and fails closed regardless of this setting.
+func WithAutoDetectSocket(enabled bool) DriverOption {
+	return func(o *Options) {
+		o.DisableSocketAutoDetect = !enabled
+	}
 }
 
 func isAllowedOCIRuntime(name string) bool {
@@ -118,39 +171,115 @@ func (o Options) validate() error {
 	if !validOwnershipValue(o.ControllerID) {
 		return errors.New("docker controller ID must contain 1-63 letters, digits, dots, underscores, or hyphens")
 	}
+	if o.ProjectedTmpfsBytes != 0 && (o.ProjectedTmpfsBytes < (1<<20) || o.ProjectedTmpfsBytes > (256<<20)) {
+		return fmt.Errorf("docker projected_tmpfs_bytes must be 0 or between %d and %d", 1<<20, 256<<20)
+	}
+	if _, err := instance.ValidateProjectedMountPath(o.ProjectedMountPath); err != nil {
+		return fmt.Errorf("docker projected_mount_path: %w", err)
+	}
+	if strings.TrimSpace(o.ExecBrokerBinary) != "" {
+		if err := execbroker.ValidateBinaryELF(strings.TrimSpace(o.ExecBrokerBinary)); err != nil {
+			return err
+		}
+	}
+	if o.ExecBrokerIdleTTL < 0 {
+		return errors.New("docker exec_broker_idle_ttl must not be negative")
+	}
 	return nil
 }
 
 // Driver manages Docker containers without owning instance metadata or
 // lifecycle policy. It verifies ownership labels before every mutation.
 type Driver struct {
-	engine  engine
-	options Options
+	engine           engine
+	options          Options
+	dockerHostSource string
+	fileCounters     *instance.FileTransferCounters
+	brokerPool       *execBrokerPool
+
+	telemetryMu    sync.Mutex
+	telemetryCache *cachedRuntimeTelemetry
+	telemetryTTL   time.Duration
+	prevCPU        map[string]prevCPUSample
+	nowFn          func() time.Time
+}
+
+func initDriver(eng engine, options Options, hostSource string) *Driver {
+	options.ProjectedMountPath = instance.EffectiveProjectedMountPath(options.ProjectedMountPath)
+	d := &Driver{
+		engine:           eng,
+		options:          options,
+		dockerHostSource: hostSource,
+		fileCounters:     &instance.FileTransferCounters{},
+		telemetryTTL:     defaultTelemetryCacheTTL,
+		prevCPU:          make(map[string]prevCPUSample),
+	}
+	if options.ExecBrokerBinary != "" {
+		d.brokerPool = newExecBrokerPool(options.ExecBrokerIdleTTL)
+	}
+	return d
+}
+
+func (d *Driver) projectedMountPath() string {
+	if d == nil {
+		return instance.DefaultProjectedTargetPath
+	}
+	return instance.EffectiveProjectedMountPath(d.options.ProjectedMountPath)
 }
 
 // New connects to Docker Engine, negotiates a compatible API version, and
 // fails fast when the selected daemon is unavailable or is not a Linux engine.
-func New(ctx context.Context, options Options) (*Driver, error) {
+func New(ctx context.Context, options Options, opts ...DriverOption) (*Driver, error) {
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&options)
+		}
+	}
+	options.ExecBrokerBinary = strings.TrimSpace(options.ExecBrokerBinary)
 	if err := options.validate(); err != nil {
 		return nil, err
 	}
-	engine, err := newMobyEngine(options.Host)
+	effectiveHost, hostSource := ResolveEffectiveDockerHost(options.Host, options.ProductionMode || options.DisableSocketAutoDetect)
+	eng, err := newMobyEngine(effectiveHost)
 	if err != nil {
-		return nil, fmt.Errorf("create docker client: %w", err)
+		return nil, sanitizeDockerConnectError("create docker client", hostSource, err)
 	}
 	pingCtx, cancel := context.WithTimeout(ctx, connectTimeout)
-	err = engine.ping(pingCtx)
+	err = eng.ping(pingCtx)
 	cancel()
 	if err != nil {
-		_ = engine.close()
-		return nil, fmt.Errorf("connect to docker engine: %w", err)
+		_ = eng.close()
+		return nil, sanitizeDockerConnectError("connect to docker engine", hostSource, err)
 	}
-	drv := &Driver{engine: engine, options: options}
+	drv := initDriver(eng, options, hostSource)
 	if err := drv.verifyConfiguredOCIRuntime(ctx); err != nil {
-		_ = engine.close()
+		_ = drv.Close()
 		return nil, err
 	}
 	return drv, nil
+}
+
+// FileCounters returns the driver-owned atomic file/archive transfer and
+// security-block counters for telemetry observation.
+func (d *Driver) FileCounters() *instance.FileTransferCounters {
+	if d == nil {
+		return nil
+	}
+	return d.fileCounters
+}
+
+// DockerHostSource returns the sanitized closed enum describing how the Docker
+// Engine endpoint was selected (never a host path or socket URL).
+func (d *Driver) DockerHostSource() string {
+	if d == nil || d.dockerHostSource == "" {
+		return DockerHostSourceDefault
+	}
+	return d.dockerHostSource
+}
+
+// ExecBrokerEnabled reports whether opt-in exec-broker acceleration is enabled.
+func (d *Driver) ExecBrokerEnabled() bool {
+	return d != nil && d.options.ExecBrokerBinary != ""
 }
 
 // OCIRuntime returns the configured OCI runtime override (empty when using the
@@ -167,7 +296,7 @@ func (d *Driver) verifyConfiguredOCIRuntime(ctx context.Context) error {
 	defer cancel()
 	pInfo, err := d.InspectPlatformInfo(infoCtx)
 	if err != nil {
-		return fmt.Errorf("verify configured docker oci_runtime %q: %w", d.options.OCIRuntime, err)
+		return sanitizeDockerConnectError(fmt.Sprintf("verify configured docker oci_runtime %q", d.options.OCIRuntime), d.dockerHostSource, err)
 	}
 	if !slices.Contains(pInfo.Runtimes, d.options.OCIRuntime) {
 		return fmt.Errorf("configured docker oci_runtime %q is not registered on Docker Engine (available: %v)", d.options.OCIRuntime, pInfo.Runtimes)
@@ -175,14 +304,24 @@ func (d *Driver) verifyConfiguredOCIRuntime(ctx context.Context) error {
 	return nil
 }
 
-func newDriver(engine engine, options Options) (*Driver, error) {
+func newDriver(engine engine, options Options, opts ...DriverOption) (*Driver, error) {
 	if engine == nil {
 		return nil, errors.New("docker engine is required")
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&options)
+		}
+	}
+	options.ExecBrokerBinary = strings.TrimSpace(options.ExecBrokerBinary)
 	if err := options.validate(); err != nil {
 		return nil, err
 	}
-	return &Driver{engine: engine, options: options}, nil
+	hostSource := DockerHostSourceDefault
+	if strings.TrimSpace(options.Host) != "" {
+		hostSource = DockerHostSourceConfig
+	}
+	return initDriver(engine, options, hostSource), nil
 }
 
 func (d *Driver) Create(ctx context.Context, id string, spec instance.Spec) error {
@@ -234,6 +373,21 @@ func (d *Driver) createInternal(ctx context.Context, id string, spec instance.Sp
 		}
 	}
 	init := true
+	tmpfs := map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777"}
+	if d.options.ProjectedTmpfsBytes > 0 {
+		tmpfs[d.projectedMountPath()] = fmt.Sprintf("rw,nosuid,nodev,size=%d,mode=0755", d.options.ProjectedTmpfsBytes)
+		tmpfs = applyWorkloadTmpfsOwnership(tmpfs, d.options.User)
+	}
+	var extraMounts []mount.Mount
+	if d.options.ExecBrokerBinary != "" {
+		extraMounts = append(extraMounts, mount.Mount{
+			Type:        mount.TypeBind,
+			Source:      d.options.ExecBrokerBinary,
+			Target:      ExecBrokerContainerTargetPath,
+			ReadOnly:    true,
+			BindOptions: &mount.BindOptions{Propagation: mount.PropagationRPrivate},
+		})
+	}
 	request := createRequest{
 		name:            containerName(id),
 		runtime:         d.options.OCIRuntime,
@@ -246,9 +400,10 @@ func (d *Driver) createInternal(ctx context.Context, id string, spec instance.Sp
 		init:            &init,
 		user:            d.options.User,
 		readonly:        true,
-		tmpfs:           map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777"},
+		tmpfs:           tmpfs,
 		workspaceVolume: spec.WorkspaceVolume,
 		workspaceMount:  mountPlan,
+		extraMounts:     extraMounts,
 		labels:          labels,
 	}
 	operationCtx, cancel := d.operationContext(ctx)
@@ -394,6 +549,10 @@ func (d *Driver) Stop(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	if d.brokerPool != nil {
+		d.brokerPool.evictContainer(info.id)
+	}
+	d.clearPrevCPU(id)
 	if err := d.engine.stop(operationCtx, info.id, d.options.StopTimeoutSeconds); err != nil {
 		return translateNotFound("stop docker container", err)
 	}
@@ -408,11 +567,16 @@ func (d *Driver) Remove(ctx context.Context, id string) error {
 		return err
 	}
 	if errors.Is(err, instance.ErrNotFound) {
+		d.clearPrevCPU(id)
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	if d.brokerPool != nil {
+		d.brokerPool.evictContainer(info.id)
+	}
+	d.clearPrevCPU(id)
 	if err := d.engine.remove(operationCtx, info.id); err != nil && !cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("remove docker container: %w", err)
 	}
@@ -423,8 +587,12 @@ func (d *Driver) operationContext(parent context.Context) (context.Context, cont
 	return context.WithTimeout(parent, time.Duration(d.options.OperationTimeoutSeconds)*time.Second)
 }
 
-// Close releases idle Docker client connections after the server stops.
+// Close releases idle Docker client connections and shuts down any active
+// per-container exec-broker streams after the server stops.
 func (d *Driver) Close() error {
+	if d.brokerPool != nil {
+		d.brokerPool.close()
+	}
 	return d.engine.close()
 }
 

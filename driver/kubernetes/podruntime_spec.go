@@ -21,6 +21,12 @@ const (
 	defaultScratchTmpBytes      int64  = 4 << 30   // 4 GiB isolated worker /tmp
 	defaultBrowserProfileBytes  int64  = 1 << 30   // 1 GiB isolated browser profile
 	defaultBrowserCDPSocketPath string = "/run/sandbox-browser/cdp.sock"
+
+	// DefaultProjectedSizeLimitBytes is the default memory-backed emptyDir size
+	// limit for the projected mount when enabled on Kubernetes RuntimePods.
+	DefaultProjectedSizeLimitBytes int64 = 64 << 20
+	MinProjectedSizeLimitBytes     int64 = 1 << 20
+	MaxProjectedSizeLimitBytes     int64 = 256 << 20
 )
 
 // VolumeMountSpec describes a container volume mount.
@@ -167,6 +173,8 @@ type RuntimePodPlan struct {
 	WorkspaceSizeLimitBytes        int64
 	ScratchTmpSizeLimitBytes       int64
 	ExtensionsSizeLimitBytes       int64
+	ProjectedSizeLimitBytes        int64  // 0 (disabled) or [1 MiB, 256 MiB]; default 64 MiB when enabled
+	ProjectedMountPath             string // optional single-segment /mnt/<name> target (default /mnt/projected)
 	WorkerSeccompLocalhost         string // optional localhost seccomp profile for worker
 	BrowserSeccompLocalhost        string // required when EnableBrowser is true
 	SupervisorEnv                  map[string]string
@@ -356,6 +364,14 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 	if extLimit > maxEphemeralStorageBytes {
 		return RuntimePodSpec{}, fmt.Errorf("%w: extensions sizeLimit out of bounds", ErrInvalidPodPlan)
 	}
+	projectedLimit := plan.ProjectedSizeLimitBytes
+	if projectedLimit < 0 || (projectedLimit > 0 && (projectedLimit < MinProjectedSizeLimitBytes || projectedLimit > MaxProjectedSizeLimitBytes)) {
+		return RuntimePodSpec{}, fmt.Errorf("%w: projected_size_limit_bytes must be 0 or between %d and %d", ErrInvalidPodPlan, MinProjectedSizeLimitBytes, MaxProjectedSizeLimitBytes)
+	}
+	projectedPath, err := instance.ValidateProjectedMountPath(plan.ProjectedMountPath)
+	if err != nil {
+		return RuntimePodSpec{}, fmt.Errorf("%w: projected_mount_path: %v", ErrInvalidPodPlan, err)
+	}
 	supEphemeral, err := checkedAddInt64(defaultSupervisorStateBytes, wsLimit, extLimit)
 	if err != nil {
 		return RuntimePodSpec{}, fmt.Errorf("%w: supervisor ephemeral storage: %v", ErrInvalidPodPlan, err)
@@ -478,6 +494,14 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 	if plan.InitialReady {
 		supArgs = append(supArgs, "--initial-ready=true")
 	}
+	if projectedLimit > 0 {
+		volumes = append(volumes, EmptyDirVolumeSpec{
+			Name:           "projected-vol",
+			Medium:         "Memory",
+			SizeLimitBytes: projectedLimit,
+		})
+		supArgs = append(supArgs, "--projected-dir", projectedPath)
+	}
 	if plan.EnableBrowser {
 		// Isolate browser CDP proxy traffic from the untrusted worker container
 		// via a supervisor+browser-only memory-backed UDS (ADR 0066).
@@ -499,6 +523,13 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 		// Supervisor-private Ed25519 keys (never mounted in worker or browser).
 		{Name: "supervisor-auth", MountPath: "/run/secrets/auth", ReadOnly: true},
 		{Name: "bootstrap-token", MountPath: "/run/secrets/bootstrap", ReadOnly: true},
+	}
+	if projectedLimit > 0 {
+		supMounts = append(supMounts, VolumeMountSpec{
+			Name:      "projected-vol",
+			MountPath: projectedPath,
+			ReadOnly:  false,
+		})
 	}
 	if plan.EnableBrowser {
 		supMounts = append(supMounts, VolumeMountSpec{
@@ -528,6 +559,23 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 	}
 	if probePort > 0 {
 		supPorts = append(supPorts, ContainerPortSpec{Name: "probe", ContainerPort: probePort, Protocol: "TCP"})
+	}
+
+	workerMounts := []VolumeMountSpec{
+		{Name: "run-sandbox", MountPath: "/run/sandbox"},
+		{Name: "workspace-vol", MountPath: "/workspace", ReadOnly: accessMode == "view"},
+		{Name: "workspace-vol", MountPath: instance.WorkspaceTargetPath, ReadOnly: accessMode == "view"},
+		{Name: "uploads-vol", MountPath: "/uploads", ReadOnly: true},
+		{Name: "extensions-vol", MountPath: "/extensions", ReadOnly: true},
+		{Name: "scratch-tmp", MountPath: "/tmp"},
+		{Name: "bootstrap-token", MountPath: "/run/secrets/bootstrap", ReadOnly: true},
+	}
+	if projectedLimit > 0 {
+		workerMounts = append(workerMounts, VolumeMountSpec{
+			Name:      "projected-vol",
+			MountPath: projectedPath,
+			ReadOnly:  true,
+		})
 	}
 
 	containers := []ContainerSpec{
@@ -564,15 +612,8 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 			MemoryBytes:                  plan.WorkerMemoryBytes,
 			EphemeralStorageRequestBytes: wrkEphemeral,
 			EphemeralStorageLimitBytes:   wrkEphemeral,
-			VolumeMounts: []VolumeMountSpec{
-				{Name: "run-sandbox", MountPath: "/run/sandbox"},
-				{Name: "workspace-vol", MountPath: "/workspace", ReadOnly: accessMode == "view"},
-				{Name: "uploads-vol", MountPath: "/uploads", ReadOnly: true},
-				{Name: "extensions-vol", MountPath: "/extensions", ReadOnly: true},
-				{Name: "scratch-tmp", MountPath: "/tmp"},
-				{Name: "bootstrap-token", MountPath: "/run/secrets/bootstrap", ReadOnly: true},
-			},
-			SecurityContext: workerSC,
+			VolumeMounts:                 workerMounts,
+			SecurityContext:              workerSC,
 		},
 	}
 
@@ -592,6 +633,20 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 		if tlsSecretName != "" {
 			cdpWSScheme = "wss"
 		}
+		browserMounts := []VolumeMountSpec{
+			{Name: "workspace-vol", MountPath: "/workspace", ReadOnly: true},
+			{Name: "uploads-vol", MountPath: "/uploads", ReadOnly: true},
+			{Name: "extensions-vol", MountPath: "/extensions", ReadOnly: true},
+			{Name: "browser-profile", MountPath: "/tmp"},
+			{Name: "browser-uds", MountPath: "/run/sandbox-browser"},
+		}
+		if projectedLimit > 0 {
+			browserMounts = append(browserMounts, VolumeMountSpec{
+				Name:      "projected-vol",
+				MountPath: projectedPath,
+				ReadOnly:  true,
+			})
+		}
 		containers = append(containers, ContainerSpec{
 			Name:    "browser",
 			Image:   browserImg,
@@ -605,14 +660,8 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 			MemoryBytes:                  1 << 30,
 			EphemeralStorageRequestBytes: defaultBrowserProfileBytes,
 			EphemeralStorageLimitBytes:   defaultBrowserProfileBytes,
-			VolumeMounts: []VolumeMountSpec{
-				{Name: "workspace-vol", MountPath: "/workspace", ReadOnly: true},
-				{Name: "uploads-vol", MountPath: "/uploads", ReadOnly: true},
-				{Name: "extensions-vol", MountPath: "/extensions", ReadOnly: true},
-				{Name: "browser-profile", MountPath: "/tmp"},
-				{Name: "browser-uds", MountPath: "/run/sandbox-browser"},
-			},
-			SecurityContext: browserSC,
+			VolumeMounts:                 browserMounts,
+			SecurityContext:              browserSC,
 		})
 	}
 
@@ -639,6 +688,9 @@ func (d *Driver) BuildRuntimePodSpec(plan RuntimePodPlan) (RuntimePodSpec, error
 		}
 		if extra.MountExtensions {
 			mounts = append(mounts, VolumeMountSpec{Name: "extensions-vol", MountPath: "/extensions", ReadOnly: true})
+		}
+		if projectedLimit > 0 {
+			mounts = append(mounts, VolumeMountSpec{Name: "projected-vol", MountPath: projectedPath, ReadOnly: true})
 		}
 		containers = append(containers, ContainerSpec{
 			Name:                         name,

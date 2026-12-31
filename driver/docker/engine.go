@@ -66,18 +66,23 @@ type containerMount struct {
 }
 
 type containerInfo struct {
-	id         string
-	labels     map[string]string
-	mounts     []containerMount
-	status     string
-	running    bool
-	paused     bool
-	restarting bool
-	dead       bool
-	pid        int
-	exitCode   int
-	oomKilled  bool
-	error      string
+	id          string
+	labels      map[string]string
+	mounts      []containerMount
+	status      string
+	running     bool
+	paused      bool
+	restarting  bool
+	dead        bool
+	pid         int
+	exitCode    int
+	oomKilled   bool
+	error       string
+	startedAt   time.Time
+	networkMode string
+	tmpfs       map[string]string
+	memoryLimit int64
+	pidsLimit   int64
 }
 
 type managedContainer struct {
@@ -100,11 +105,19 @@ type mobyEngine struct {
 }
 
 func newMobyEngine(host string) (*mobyEngine, error) {
+	effectiveHost := strings.TrimSpace(host)
+	if effectiveHost == "" {
+		// In dev mode (when callers omit an explicit host), resolve active
+		// Docker context or well-known local daemon sockets before falling
+		// back to /var/run/docker.sock. Production callers pass a resolved
+		// host via Driver.New(..., WithProductionMode(true)).
+		effectiveHost, _ = ResolveEffectiveDockerHost("", false)
+	}
 	options := []client.Opt{client.FromEnv}
-	if host != "" {
+	if effectiveHost != "" {
 		// Keep Docker TLS environment settings while allowing the project
-		// configuration to override only the endpoint.
-		options = append(options, client.WithHost(host))
+		// configuration or resolved socket to override only the endpoint.
+		options = append(options, client.WithHost(effectiveHost))
 	}
 	apiClient, err := client.New(options...)
 	if err != nil {
@@ -308,19 +321,49 @@ func (e *mobyEngine) inspect(ctx context.Context, id string) (containerInfo, err
 			rw:          m.RW,
 		})
 	}
+	var startedAt time.Time
+	if response.State.StartedAt != "" {
+		if parsed, parseErr := time.Parse(time.RFC3339Nano, response.State.StartedAt); parseErr == nil {
+			startedAt = parsed.UTC()
+		}
+	}
+	var (
+		networkMode string
+		tmpfsMap    map[string]string
+		memoryLimit int64
+		pidsLimit   int64
+	)
+	if response.HostConfig != nil {
+		networkMode = string(response.HostConfig.NetworkMode)
+		memoryLimit = response.HostConfig.Memory
+		if response.HostConfig.PidsLimit != nil {
+			pidsLimit = *response.HostConfig.PidsLimit
+		}
+		if len(response.HostConfig.Tmpfs) > 0 {
+			tmpfsMap = make(map[string]string, len(response.HostConfig.Tmpfs))
+			for k, v := range response.HostConfig.Tmpfs {
+				tmpfsMap[k] = v
+			}
+		}
+	}
 	return containerInfo{
-		id:         response.ID,
-		labels:     response.Config.Labels,
-		mounts:     observedMounts,
-		status:     string(response.State.Status),
-		running:    response.State.Running,
-		paused:     response.State.Paused,
-		restarting: response.State.Restarting,
-		dead:       response.State.Dead,
-		pid:        response.State.Pid,
-		exitCode:   response.State.ExitCode,
-		oomKilled:  response.State.OOMKilled,
-		error:      response.State.Error,
+		id:          response.ID,
+		labels:      response.Config.Labels,
+		mounts:      observedMounts,
+		status:      string(response.State.Status),
+		running:     response.State.Running,
+		paused:      response.State.Paused,
+		restarting:  response.State.Restarting,
+		dead:        response.State.Dead,
+		pid:         response.State.Pid,
+		exitCode:    response.State.ExitCode,
+		oomKilled:   response.State.OOMKilled,
+		error:       response.State.Error,
+		startedAt:   startedAt,
+		networkMode: networkMode,
+		tmpfs:       tmpfsMap,
+		memoryLimit: memoryLimit,
+		pidsLimit:   pidsLimit,
 	}, nil
 }
 
@@ -370,6 +413,7 @@ type platformInfoEngine interface {
 type PlatformInfo struct {
 	OSType                  string
 	OperatingSystem         string
+	ServerVersion           string
 	SecurityOptions         []string
 	Runtimes                []string
 	StorageDriver           string
@@ -412,6 +456,7 @@ func (e *mobyEngine) info(ctx context.Context) (PlatformInfo, error) {
 	return PlatformInfo{
 		OSType:                  res.Info.OSType,
 		OperatingSystem:         res.Info.OperatingSystem,
+		ServerVersion:           res.Info.ServerVersion,
 		SecurityOptions:         append([]string(nil), res.Info.SecurityOptions...),
 		Runtimes:                runtimes,
 		StorageDriver:           res.Info.Driver,

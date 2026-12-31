@@ -55,6 +55,7 @@ type Config struct {
 	CallerPubKey     ed25519.PublicKey
 	ServerPrivKey    ed25519.PrivateKey
 	WorkspaceDir     string
+	ProjectedDir     string // optional confined directory for projected read-only auxiliary bundles
 	StoreDir         string
 	StagingDir       string
 	StateDir         string // supervisor-private volume for authoritative tombstones/receipts
@@ -74,14 +75,17 @@ type privateLedgerState struct {
 
 // Server is the embeddable in-pod control-plane supervisor.
 type Server struct {
-	cfg        Config
-	probes     *podboot.ProbeController
-	auth       *podboot.Authenticator
-	coord      *podws.Coordinator
-	transfers  *podws.TransferManager
-	store      *podws.GenerationalStore
-	fileStore  *podfiles.Store
-	extensions *podext.Manager
+	cfg         Config
+	probes      *podboot.ProbeController
+	auth        *podboot.Authenticator
+	coord       *podws.Coordinator
+	transfers   *podws.TransferManager
+	store       *podws.GenerationalStore
+	fileStore      *podfiles.Store
+	projectedStore *podfiles.Store
+	fileStager     *fileStageManager
+	execStreams *execStreamTracker
+	extensions  *podext.Manager
 
 	// Supervisor-private durable execution evidence (isolated from worker).
 	ledgerMu    sync.Mutex
@@ -145,6 +149,14 @@ func NewServer(cfg Config) (*Server, error) {
 		_ = fileSvc.Close()
 		return nil, fmt.Errorf("init confined file store: %w", err)
 	}
+	var projectedStore *podfiles.Store
+	if strings.TrimSpace(cfg.ProjectedDir) != "" {
+		projectedStore, err = podfiles.NewStore(cfg.ProjectedDir, cfg.MaxChunkBytes)
+		if err != nil {
+			_ = fileSvc.Close()
+			return nil, fmt.Errorf("init confined projected store: %w", err)
+		}
+	}
 	var store *podws.GenerationalStore
 	if strings.TrimSpace(cfg.StoreDir) != "" {
 		store, err = podws.NewGenerationalStore(cfg.StoreDir)
@@ -165,6 +177,11 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		_ = fileSvc.Close()
 		return nil, fmt.Errorf("init transfer manager: %w", err)
+	}
+	fileStager, err := newFileStageManager(filepath.Join(stagingDir, "file-transfer"))
+	if err != nil {
+		_ = fileSvc.Close()
+		return nil, fmt.Errorf("init file stage manager: %w", err)
 	}
 	var extMgr *podext.Manager
 	if strings.TrimSpace(cfg.ExtensionsDir) != "" {
@@ -189,7 +206,10 @@ func NewServer(cfg Config) (*Server, error) {
 		coord:       podws.NewCoordinator(cfg.InitialReady),
 		transfers:   transfers,
 		store:       store,
-		fileStore:   fStore,
+		fileStore:      fStore,
+		projectedStore: projectedStore,
+		fileStager:     fileStager,
+		execStreams: newExecStreamTracker(),
 		extensions:  extMgr,
 		inFlightOps: make(map[string]string),
 		receipts:    make(map[string]podexec.Result),
@@ -252,6 +272,12 @@ func (s *Server) Probes() *podboot.ProbeController { return s.probes }
 
 func (s *Server) Close() error {
 	s.srvCancel()
+	if s.execStreams != nil {
+		s.execStreams.Close()
+	}
+	if s.fileStager != nil {
+		s.fileStager.Close()
+	}
 	s.workerMu.Lock()
 	w := s.worker
 	s.worker = nil
@@ -305,17 +331,25 @@ func (s *Server) Handler() http.Handler {
 	api := http.NewServeMux()
 	api.HandleFunc("POST /v1/state", s.handleSetState)
 	api.HandleFunc("POST /v1/exec", s.handleExec)
+	api.HandleFunc("POST /v1/exec/start", s.handleExecStart)
+	api.HandleFunc("GET /v1/exec/poll", s.handleExecPoll)
 	api.HandleFunc("POST /v1/exec/cancel", s.handleCancel)
 	api.HandleFunc("GET /v1/exec/lookup", s.handleLookup)
 	api.HandleFunc("GET /v1/worker/status", s.handleWorkerStatus)
 
-	// Confined workspace file endpoints.
+	// Confined workspace & projected file/archive endpoints.
 	api.HandleFunc("POST /v1/files/list", s.handleFilesList)
 	api.HandleFunc("POST /v1/files/stat", s.handleFilesStat)
 	api.HandleFunc("POST /v1/files/snapshot", s.handleFilesSnapshot)
 	api.HandleFunc("GET /v1/files/stream", s.handleFilesStream)
 	api.HandleFunc("PUT /v1/files/write", s.handleFilesWrite)
 	api.HandleFunc("DELETE /v1/files/delete", s.handleFilesDelete)
+	api.HandleFunc("PUT /v1/files/archive", s.handleFilesArchiveExtract)
+	api.HandleFunc("GET /v1/files/archive", s.handleFilesArchivePack)
+	api.HandleFunc("PUT /v1/files/stage/chunk", s.handleFilesStageChunk)
+	api.HandleFunc("POST /v1/files/stage/commit-write", s.handleFilesStageCommitWrite)
+	api.HandleFunc("POST /v1/files/stage/commit-extract", s.handleFilesStageCommitExtract)
+	api.HandleFunc("GET /v1/files/stage/pack-chunk", s.handleFilesStagePackChunk)
 	api.HandleFunc("POST /v1/files/find", s.handleFilesFind)
 	api.HandleFunc("POST /v1/files/search", s.handleFilesSearch)
 
@@ -790,7 +824,20 @@ func (s *Server) handleFilesSnapshot(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleFilesStream(w http.ResponseWriter, r *http.Request) {
+	store, _, ok := s.resolveFileStore(w, r.URL.Query().Get("root"))
+	if !ok {
+		return
+	}
 	rel := r.URL.Query().Get("path")
+	var maxBytes int64
+	if rawMax := strings.TrimSpace(r.URL.Query().Get("max_bytes")); rawMax != "" {
+		parsed, pErr := strconv.ParseInt(rawMax, 10, 64)
+		if pErr != nil || parsed <= 0 {
+			writeAPIError(w, http.StatusBadRequest, "invalid_request", "max_bytes must be a positive integer")
+			return
+		}
+		maxBytes = parsed
+	}
 	hasRange := false
 	start := int64(0)
 	end := int64(-1)
@@ -820,9 +867,13 @@ func (s *Server) handleFilesStream(w http.ResponseWriter, r *http.Request) {
 		hasRange = true
 	}
 
-	res, err := s.fileStore.ReadRange(rel, hasRange, start, end)
+	res, err := store.ReadRange(rel, hasRange, start, end)
 	if err != nil {
 		writePodFileError(w, err)
+		return
+	}
+	if maxBytes > 0 && res.TotalSize > maxBytes {
+		writeAPIError(w, http.StatusRequestEntityTooLarge, "file_too_large", "file exceeds max_bytes limit")
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -838,7 +889,15 @@ func (s *Server) handleFilesStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleFilesWrite(w http.ResponseWriter, r *http.Request) {
-	if !s.requireReadyState(w) {
+	store, isWorkspace, ok := s.resolveFileStore(w, r.URL.Query().Get("root"))
+	if !ok {
+		return
+	}
+	if isWorkspace {
+		if !s.requireReadyState(w) {
+			return
+		}
+	} else if !s.requireProjectedWriteState(w) {
 		return
 	}
 	rel := r.URL.Query().Get("path")
@@ -855,15 +914,23 @@ func (s *Server) handleFilesWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	expectedSHA := strings.TrimSpace(r.Header.Get("X-Expected-SHA256"))
 
-	lease, err := s.coord.AcquireFileWriteLease()
-	if err != nil {
-		writeCoordError(w, err)
-		return
+	var lease *podws.WriteLease
+	if isWorkspace {
+		var err error
+		lease, err = s.coord.AcquireFileWriteLease()
+		if err != nil {
+			writeCoordError(w, err)
+			return
+		}
 	}
 	mutated := false
-	defer func() { lease.Release(mutated) }()
+	defer func() {
+		if lease != nil {
+			lease.Release(mutated)
+		}
+	}()
 
-	size, actualSHA, err := s.fileStore.WriteAtomic(r.Context(), rel, modePtr, appendMode, expectedSHA, r.Body)
+	size, actualSHA, err := store.WriteAtomic(r.Context(), rel, modePtr, appendMode, expectedSHA, r.Body)
 	if err != nil {
 		if errors.Is(err, podfiles.ErrPostMutationSync) {
 			// File was already replaced on disk; mark workspace dirty (P0-N04).
@@ -881,27 +948,53 @@ func (s *Server) handleFilesWrite(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleFilesDelete(w http.ResponseWriter, r *http.Request) {
-	if !s.requireReadyState(w) {
+	store, isWorkspace, ok := s.resolveFileStore(w, r.URL.Query().Get("root"))
+	if !ok {
+		return
+	}
+	if isWorkspace {
+		if !s.requireReadyState(w) {
+			return
+		}
+	} else if !s.requireProjectedWriteState(w) {
 		return
 	}
 	rel := r.URL.Query().Get("path")
-	lease, err := s.coord.AcquireFileWriteLease()
-	if err != nil {
-		writeCoordError(w, err)
-		return
+	regularOnly := r.URL.Query().Get("regular_only") == "true"
+	ignoreMissing := r.URL.Query().Get("ignore_missing") == "true"
+
+	var lease *podws.WriteLease
+	if isWorkspace {
+		var err error
+		lease, err = s.coord.AcquireFileWriteLease()
+		if err != nil {
+			writeCoordError(w, err)
+			return
+		}
 	}
 	mutated := false
-	defer func() { lease.Release(mutated) }()
+	defer func() {
+		if lease != nil {
+			lease.Release(mutated)
+		}
+	}()
 
-	if err := s.fileStore.Delete(rel); err != nil {
+	removed, err := store.DeleteWithOptions(rel, podfiles.DeleteOptions{
+		RegularOnly:   regularOnly,
+		IgnoreMissing: ignoreMissing,
+	})
+	if err != nil {
 		if errors.Is(err, podfiles.ErrPostMutationSync) {
 			mutated = true
 		}
 		writePodFileError(w, err)
 		return
 	}
-	mutated = true
-	writeJSON(w, http.StatusOK, map[string]string{"deleted": rel})
+	mutated = removed
+	writeJSON(w, http.StatusOK, map[string]any{
+		"deleted": rel,
+		"removed": removed,
+	})
 }
 
 func (s *Server) handleFilesFind(w http.ResponseWriter, r *http.Request) {
@@ -1586,8 +1679,16 @@ func writePodFileError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, podfiles.ErrNotFound):
 		writeAPIError(w, http.StatusNotFound, "not_found", "path not found")
+	case errors.Is(err, podfiles.ErrIsDirectory):
+		writeAPIError(w, http.StatusConflict, "is_directory", "path is a directory")
+	case errors.Is(err, podfiles.ErrSymlink):
+		writeAPIError(w, http.StatusBadRequest, "symlink_blocked", "symlink traversal rejected by security policy")
 	case errors.Is(err, podfiles.ErrUnsafePath):
 		writeAPIError(w, http.StatusBadRequest, "unsafe_path", "path rejected by security policy")
+	case errors.Is(err, podfiles.ErrInvalidArchive):
+		writeAPIError(w, http.StatusBadRequest, "invalid_archive", "invalid tar archive")
+	case errors.Is(err, podfiles.ErrTooLarge):
+		writeAPIError(w, http.StatusRequestEntityTooLarge, "file_too_large", "file or archive exceeds size limit")
 	case errors.Is(err, podfiles.ErrPermission):
 		writeAPIError(w, http.StatusForbidden, "permission_denied", "permission denied")
 	case errors.Is(err, podfiles.ErrInvalidRange):

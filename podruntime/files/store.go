@@ -35,6 +35,10 @@ const (
 var (
 	ErrNotFound             = errors.New("file not found")
 	ErrUnsafePath           = errors.New("unsafe or symlink path rejected")
+	ErrSymlink              = fmt.Errorf("%w: symlink blocked", ErrUnsafePath)
+	ErrIsDirectory          = errors.New("path is a directory")
+	ErrTooLarge             = errors.New("file or archive exceeds size limit")
+	ErrInvalidArchive       = errors.New("invalid tar archive")
 	ErrPermission           = errors.New("permission denied")
 	ErrConcurrentTruncate   = errors.New("file changed or truncated during read")
 	ErrChunkTooLarge        = errors.New("requested byte range exceeds maximum chunk size")
@@ -43,6 +47,13 @@ var (
 	ErrInvalidSearchPattern = errors.New("invalid search pattern")
 	ErrPostMutationSync     = errors.New("mutation applied on disk but parent directory fsync failed")
 )
+
+// DeleteOptions configures regular-only and missing-file semantics for
+// DeleteWithOptions.
+type DeleteOptions struct {
+	RegularOnly   bool
+	IgnoreMissing bool
+}
 
 // Store provides confined file operations rooted at a workspace directory,
 // using directory-FD openat/unlinkat/renameat traversal and per-path write
@@ -147,19 +158,23 @@ func (s *Store) openReadOnlyFile(clean string) (*os.File, os.FileInfo, error) {
 		_ = unix.Close(fd)
 		return nil, nil, mapUnixErr(err)
 	}
-	if st.Nlink != 1 {
+	if st.Mode&unix.S_IFMT == unix.S_IFDIR {
+		_ = unix.Close(fd)
+		return nil, nil, ErrIsDirectory
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
 		_ = unix.Close(fd)
 		return nil, nil, ErrUnsafePath
+	}
+	if st.Nlink != 1 {
+		_ = unix.Close(fd)
+		return nil, nil, ErrSymlink
 	}
 	f := os.NewFile(uintptr(fd), base)
 	info, err := f.Stat()
 	if err != nil {
 		_ = f.Close()
 		return nil, nil, mapUnixErr(err)
-	}
-	if !info.Mode().IsRegular() {
-		_ = f.Close()
-		return nil, nil, ErrUnsafePath
 	}
 	return f, info, nil
 }
@@ -251,10 +266,16 @@ func (s *Store) WriteAtomic(ctx context.Context, relPath string, mode *os.FileMo
 	}
 	defer unix.Close(parentFD)
 
-	// Reject overwriting an existing symlink or non-regular file.
+	// Reject overwriting an existing symlink, directory, or non-regular file.
 	var existingSt unix.Stat_t
 	if statErr := unix.Fstatat(parentFD, base, &existingSt, unix.AT_SYMLINK_NOFOLLOW); statErr == nil {
-		if existingSt.Mode&unix.S_IFMT != unix.S_IFREG {
+		switch existingSt.Mode & unix.S_IFMT {
+		case unix.S_IFREG:
+		case unix.S_IFDIR:
+			return 0, "", ErrIsDirectory
+		case unix.S_IFLNK:
+			return 0, "", ErrSymlink
+		default:
 			return 0, "", ErrUnsafePath
 		}
 	}
@@ -332,38 +353,62 @@ func (s *Store) WriteAtomic(ctx context.Context, relPath string, mode *os.FileMo
 // Delete removes one regular file or empty directory using parent-FD unlinkat
 // (preventing symlink TOCTOU escapes) and fsyncs the parent directory.
 func (s *Store) Delete(relPath string) error {
+	_, err := s.DeleteWithOptions(relPath, DeleteOptions{})
+	return err
+}
+
+// DeleteWithOptions removes one regular file (or empty directory when
+// opts.RegularOnly is false) using parent-FD unlinkat(O_NOFOLLOW) confinement.
+// When opts.RegularOnly is true, attempting to delete a directory fails with
+// ErrIsDirectory (EISDIR parity). When opts.IgnoreMissing is true, missing
+// paths return (false, nil) while symlink/traversal errors still fail closed.
+func (s *Store) DeleteWithOptions(relPath string, opts DeleteOptions) (bool, error) {
 	clean, err := podws.NormalizeRelativePath(relPath)
 	if err != nil {
-		return ErrUnsafePath
+		return false, ErrUnsafePath
 	}
 	unlock := s.lockPath(clean)
 	defer unlock()
 
 	parentFD, base, err := s.openParentDirFD(clean, false)
 	if err != nil {
-		return err
+		if opts.IgnoreMissing && errors.Is(err, ErrNotFound) {
+			return false, nil
+		}
+		return false, err
 	}
 	defer unix.Close(parentFD)
 
 	var st unix.Stat_t
 	if err := unix.Fstatat(parentFD, base, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-		return mapUnixErr(err)
+		if opts.IgnoreMissing && errors.Is(err, unix.ENOENT) {
+			return false, nil
+		}
+		return false, mapUnixErr(err)
 	}
 	typ := st.Mode & unix.S_IFMT
 	if typ == unix.S_IFLNK {
-		return ErrUnsafePath
+		return false, ErrSymlink
 	}
 	flags := 0
 	if typ == unix.S_IFDIR {
+		if opts.RegularOnly {
+			return false, ErrIsDirectory
+		}
 		flags = unix.AT_REMOVEDIR
+	} else if opts.RegularOnly && typ != unix.S_IFREG {
+		return false, ErrUnsafePath
 	}
 	if err := unix.Unlinkat(parentFD, base, flags); err != nil {
-		return mapUnixErr(err)
+		if opts.IgnoreMissing && errors.Is(err, unix.ENOENT) {
+			return false, nil
+		}
+		return false, mapUnixErr(err)
 	}
 	if err := unix.Fsync(parentFD); err != nil {
-		return fmt.Errorf("%w: %v", ErrPostMutationSync, err)
+		return true, fmt.Errorf("%w: %v", ErrPostMutationSync, err)
 	}
-	return nil
+	return true, nil
 }
 
 // MkdirConfined creates a directory tree strictly beneath root using openat +
@@ -614,10 +659,16 @@ func mapUnixErr(err error) error {
 	switch {
 	case errors.Is(err, unix.ENOENT):
 		return ErrNotFound
-	case errors.Is(err, unix.ELOOP), errors.Is(err, unix.ENOTDIR):
+	case errors.Is(err, unix.ELOOP):
+		return ErrSymlink
+	case errors.Is(err, unix.ENOTDIR):
 		return ErrUnsafePath
-	case errors.Is(err, unix.EACCES), errors.Is(err, unix.EPERM):
+	case errors.Is(err, unix.EISDIR):
+		return ErrIsDirectory
+	case errors.Is(err, unix.EACCES), errors.Is(err, unix.EPERM), errors.Is(err, unix.EROFS):
 		return ErrPermission
+	case errors.Is(err, unix.EFBIG), errors.Is(err, unix.ENOSPC):
+		return ErrTooLarge
 	default:
 		return err
 	}

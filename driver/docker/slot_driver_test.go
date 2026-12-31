@@ -1,8 +1,10 @@
 package docker
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -328,5 +330,127 @@ func TestComposableSlotSetsEntrypointDirectlyWithoutBridge(t *testing.T) {
 	}
 	if len(eng.lastCreate.command) != 0 {
 		t.Fatalf("command = %v, want empty Cmd so image ENTRYPOINT does not receive duplicate args", eng.lastCreate.command)
+	}
+}
+
+type fakeStreamEngine struct {
+	*fakeEngine
+	streamFn func(ctx context.Context, containerID, user string, req instance.ExecRequest, stdout, stderr io.Writer) (int, error)
+}
+
+func (e *fakeStreamEngine) execStream(ctx context.Context, containerID, user string, req instance.ExecRequest, stdout, stderr io.Writer) (int, error) {
+	return e.streamFn(ctx, containerID, user, req, stdout, stderr)
+}
+
+func TestExecComposableSlotStream(t *testing.T) {
+	var capturedUser string
+	eng := &fakeStreamEngine{
+		fakeEngine: newFakeEngine(),
+		streamFn: func(ctx context.Context, _, user string, req instance.ExecRequest, stdout, stderr io.Writer) (int, error) {
+			capturedUser = user
+			_, _ = io.WriteString(stdout, "out:"+req.Command)
+			_, _ = io.WriteString(stderr, "err")
+			if ctx.Err() != nil {
+				return 0, ctx.Err()
+			}
+			return 42, nil
+		},
+	}
+	drv, err := newDriver(eng, testOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := drv.CreateComposableSlot(ctx, SlotCreatePlan{
+		SlotID:           "slot-stream-1",
+		WorkspaceKeyHash: "a1b2c3d4",
+		SessionID:        "sess-1",
+		SlotGeneration:   1,
+		CapabilityID:     "coding",
+		SpecDigest:       "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+		Image:            "alpine:3.24",
+		Command:          []string{"/bin/sh", "-c", "sleep 3600"},
+		WorkingDirectory: "/mnt/user-data",
+		User:             "1000:1000",
+		MemoryBytes:      1 << 30,
+		NanoCPUs:         1_000_000_000,
+		PidsLimit:        256,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code, err := drv.ExecComposableSlotStream(ctx, "slot-stream-1", ResourceKindComposableSlot, instance.ExecRequest{Command: "echo hi"}, &stdout, &stderr)
+	if err != nil || code != 42 || stdout.String() != "out:echo hi" || stderr.String() != "err" || capturedUser != "" {
+		t.Fatalf("ExecComposableSlotStream = (code=%d, out=%q, err=%q, user=%q, err=%v)", code, stdout.String(), stderr.String(), capturedUser, err)
+	}
+
+	// Wrong resource kind must fail ownership check.
+	if _, err := drv.ExecComposableSlotStream(ctx, "slot-stream-1", ResourceKindWarmIdle, instance.ExecRequest{Command: "echo hi"}, io.Discard, io.Discard); !errors.Is(err, instance.ErrOwnershipMismatch) {
+		t.Fatalf("wrong resource kind = %v, want ErrOwnershipMismatch", err)
+	}
+
+	// Stopped slot must return ErrInvalidTransition.
+	info := eng.containers[containerName("slot-stream-1")]
+	info.running = false
+	info.status = "exited"
+	eng.containers[containerName("slot-stream-1")] = info
+	if _, err := drv.ExecComposableSlotStream(ctx, "slot-stream-1", ResourceKindComposableSlot, instance.ExecRequest{Command: "echo hi"}, io.Discard, io.Discard); !errors.Is(err, instance.ErrInvalidTransition) {
+		t.Fatalf("stopped slot = %v, want ErrInvalidTransition", err)
+	}
+}
+
+func TestComposableSlotExecBrokerMountExecutionAndCleanup(t *testing.T) {
+	elfPath := writeMinimalTestELF(t)
+	eng := &fakeBrokerEngine{fakeEngine: newFakeEngine()}
+	drv, err := newDriver(eng, testOptions(), WithExecBrokerBinary(elfPath))
+	if err != nil {
+		t.Fatalf("newDriver: %v", err)
+	}
+	defer func() { _ = drv.Close() }()
+
+	ctx := context.Background()
+	if err := drv.CreateComposableSlot(ctx, SlotCreatePlan{
+		SlotID:           "slot-broker-1",
+		WorkspaceKeyHash: "a1b2c3d4",
+		SessionID:        "sess-1",
+		SlotGeneration:   1,
+		CapabilityID:     "coding",
+		SpecDigest:       "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+		Image:            "alpine:3.24",
+		Command:          []string{"/bin/sh", "-c", "sleep 3600"},
+		WorkingDirectory: "/mnt/user-data",
+		User:             "1000:1000",
+		MemoryBytes:      1 << 30,
+		NanoCPUs:         1_000_000_000,
+		PidsLimit:        256,
+	}); err != nil {
+		t.Fatalf("CreateComposableSlot: %v", err)
+	}
+
+	// ExecComposableSlot and ExecComposableSlotStream route through single broker with empty user override.
+	res, err := drv.ExecComposableSlot(ctx, "slot-broker-1", ResourceKindComposableSlot, instance.ExecRequest{Command: "printf 'slot-ok'"})
+	if err != nil || res.ExitCode != 0 || res.Stdout != "slot-ok" {
+		t.Fatalf("ExecComposableSlot = (%+v, %v)", res, err)
+	}
+	var out bytes.Buffer
+	code, err := drv.ExecComposableSlotStream(ctx, "slot-broker-1", ResourceKindComposableSlot, instance.ExecRequest{Command: "printf 'slot-stream'"}, &out, io.Discard)
+	if err != nil || code != 0 || out.String() != "slot-stream" {
+		t.Fatalf("ExecComposableSlotStream = (%d, %q, %v)", code, out.String(), err)
+	}
+	if eng.launchCount.Load() != 1 || eng.fallbackCount.Load() != 0 || eng.streamFallbacks.Load() != 0 {
+		t.Fatalf("expected 1 broker launch and 0 fallbacks, got launches=%d fb=%d streamFb=%d",
+			eng.launchCount.Load(), eng.fallbackCount.Load(), eng.streamFallbacks.Load())
+	}
+	eng.mu.Lock()
+	gotUser := eng.lastUser
+	eng.mu.Unlock()
+	if gotUser != "" {
+		t.Fatalf("expected empty user override for composable slot broker, got %q", gotUser)
+	}
+
+	// StopAndRemoveComposableSlot evicts cached broker session cleanly.
+	if err := drv.StopAndRemoveComposableSlot(ctx, "slot-broker-1"); err != nil {
+		t.Fatalf("StopAndRemoveComposableSlot: %v", err)
 	}
 }
