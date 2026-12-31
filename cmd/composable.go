@@ -19,7 +19,9 @@ import (
 	"github.com/shell-echo/sandbox/blocks"
 	"github.com/shell-echo/sandbox/capabilities"
 	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/driver/applecontainer"
 	dockerdriver "github.com/shell-echo/sandbox/driver/docker"
+	"github.com/shell-echo/sandbox/driver/fake"
 	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/internal/composable"
 	"github.com/shell-echo/sandbox/internal/composable/egress"
@@ -29,6 +31,7 @@ import (
 	"github.com/shell-echo/sandbox/internal/composable/uds"
 	"github.com/shell-echo/sandbox/internal/egresscore"
 	"github.com/shell-echo/sandbox/internal/slottransport"
+	"github.com/shell-echo/sandbox/internal/telemetry"
 	"github.com/shell-echo/sandbox/internal/warmpool"
 	"github.com/shell-echo/sandbox/profiles"
 	"github.com/shell-echo/sandbox/server"
@@ -46,8 +49,14 @@ type composableAssembly struct {
 	live            server.Server
 	liveSrv         *live.Server
 	recordingSvc    *recording.Service
+	platformMetrics *telemetry.PlatformMetricsRecorder
 	reload          func(ctx context.Context) error
 	reloadFleetAuth func() error
+}
+
+type composableTelemetryDeps struct {
+	runtimeMetrics *telemetry.RuntimeMetricsRecorder
+	egressMetrics  *telemetry.EgressMetricsRecorder
 }
 
 func noOpComposableClose() error { return nil }
@@ -97,6 +106,36 @@ func newComposableRuntime(
 	compCfg *config.ComposableConfig,
 	runtimeDriver instance.Driver,
 	wsCoordinator instance.WorkspaceCoordinator,
+) (*composableAssembly, func() error, error) {
+	return newComposableRuntimeWithTelemetry(
+		ctx,
+		appCfg,
+		serverCfg,
+		runtimeCfg,
+		repoCfg,
+		deployCfg,
+		deployExplicit,
+		capsCfg,
+		compCfg,
+		runtimeDriver,
+		wsCoordinator,
+		composableTelemetryDeps{},
+	)
+}
+
+func newComposableRuntimeWithTelemetry(
+	ctx context.Context,
+	appCfg *config.ApplicationConfig,
+	serverCfg *config.ServerConfig,
+	runtimeCfg *config.RuntimeConfig,
+	repoCfg *config.RepositoryConfig,
+	deployCfg *config.DeploymentConfig,
+	deployExplicit map[string]bool,
+	capsCfg map[string]config.CapabilityConfig,
+	compCfg *config.ComposableConfig,
+	runtimeDriver instance.Driver,
+	wsCoordinator instance.WorkspaceCoordinator,
+	telDeps composableTelemetryDeps,
 ) (*composableAssembly, func() error, error) {
 	var localAuth *middleware.LocalAuthenticator
 	if serverCfg != nil && serverCfg.APIAuth.Mode == config.LocalAPIAuthBearerFile {
@@ -224,6 +263,9 @@ func newComposableRuntime(
 		if deployCfg != nil {
 			legacyWP = deployCfg.WarmPool
 		}
+		projectedMountPath := deriveEffectiveProjectedMountPath(runtimeCfg)
+		policy := composable.PolicyFromConfig(compCfg)
+		policy.AllowProjectedMountPath(projectedMountPath)
 		return composable.Compile(composable.CompileInput{
 			Overrides:              effectiveCaps,
 			LegacyWarmPool:         legacyWP,
@@ -231,7 +273,7 @@ func newComposableRuntime(
 			Blocks:                 blockReg,
 			Plugins:                pluginCat,
 			EnabledPlugins:         effectiveEnabledPlugins,
-			Policy:                 composable.PolicyFromConfig(compCfg),
+			Policy:                 policy,
 		})
 	}
 
@@ -250,6 +292,7 @@ func newComposableRuntime(
 	}
 
 	dockerDrv, isDocker := runtimeDriver.(*dockerdriver.Driver)
+	appleDrv, isApple := runtimeDriver.(*applecontainer.Driver)
 	var udsMgr *uds.DirManager
 	var slotShimHostPath string
 	var execMuxTransport *slottransport.ExecMuxTransport
@@ -285,8 +328,8 @@ func newComposableRuntime(
 	}
 
 	if useExecMux {
-		if !isDocker {
-			return nil, noOpComposableClose, errors.New("composable gateway docker_exec_mux transport requires runtime.driver=\"docker\"")
+		if !isDocker && !isApple {
+			return nil, noOpComposableClose, errors.New("composable gateway docker_exec_mux transport requires runtime.driver=\"docker\" or \"apple_container\"")
 		}
 		if strings.TrimSpace(compCfg.Gateway.SlotShimBinary) == "" {
 			return nil, noOpComposableClose, errors.New("composable.gateway.slot_shim_binary is required when composable.gateway.transport=\"docker_exec_mux\"")
@@ -319,6 +362,9 @@ func newComposableRuntime(
 		}
 		execMuxTransport, err = slottransport.NewExecMuxTransport(slottransport.ExecMuxConfig{
 			Opener: func(openCtx context.Context, ep slottransport.Target) (io.ReadWriteCloser, error) {
+				if isApple {
+					return appleDrv.OpenComposableSlotMuxWithLimit(openCtx, ep.SlotID, ep.ResourceKind, ep.SlotGeneration, ep.ServiceTarget, maxMuxStreams)
+				}
 				return dockerDrv.OpenComposableSlotMuxWithLimit(openCtx, ep.SlotID, ep.ResourceKind, ep.SlotGeneration, ep.ServiceTarget, maxMuxStreams)
 			},
 			MaxStreamsPerSlot: maxMuxStreams,
@@ -371,6 +417,7 @@ func newComposableRuntime(
 	}
 
 	var directDriver composable.DirectSlotDriver
+	var memDirectDriver *memoryDirectSlotDriver
 	var warmFactory composable.WarmPoolFactory
 	if isDocker {
 		directDriver = &dockerSlotDriverAdapter{drv: dockerDrv}
@@ -407,8 +454,15 @@ func newComposableRuntime(
 			}
 			return warmpool.New(warmpool.Config{Profiles: poolConfigs, DeferStart: true}, backend)
 		}
+	} else if isApple {
+		appleSlotTransport := ""
+		if useExecMux || needWeb || needUDS {
+			appleSlotTransport = gatewayTransport
+		}
+		directDriver = &appleSlotDriverAdapter{drv: appleDrv, slotTransport: appleSlotTransport}
 	} else {
-		directDriver = newMemoryDirectSlotDriver()
+		memDirectDriver = newMemoryDirectSlotDriverWithProjectedPath(deriveEffectiveProjectedMountPath(runtimeCfg))
+		directDriver = memDirectDriver
 	}
 
 	var (
@@ -417,6 +471,8 @@ func newComposableRuntime(
 		snapshotter         composable.WorkspaceSnapshotter
 		snapshotStore       *composable.SnapshotStore
 		slotExecutor        composable.SlotExecutor
+		slotStreamExec      composable.SlotStreamExecutor
+		slotFileTransfer    composable.SlotFileTransferDriver
 		slotInteractiveExec composable.SlotInteractiveExecutor
 		slotFrameCapturer   composable.SlotFrameCapturer
 		slotFrameProber     composable.FrameSurfaceReadinessProber
@@ -428,6 +484,8 @@ func newComposableRuntime(
 	if isDocker {
 		adapter := &dockerSlotExecutorAdapter{driver: dockerDrv}
 		slotExecutor = adapter
+		slotStreamExec = adapter
+		slotFileTransfer = adapter
 		slotInteractiveExec = adapter
 		slotFrameCapturer = adapter
 		if composable.FrameCapturePolicyFromConfig(compCfg).Enabled {
@@ -437,6 +495,15 @@ func newComposableRuntime(
 		slotRFBOpener = adapter
 		slotLiveMedia = adapter
 		slotRecordingSource = adapter
+	} else if isApple {
+		adapter := &appleSlotExecutorAdapter{driver: appleDrv}
+		slotExecutor = adapter
+		slotStreamExec = adapter
+		slotFileTransfer = adapter
+		slotInteractiveExec = adapter
+	} else if memDirectDriver != nil {
+		slotExecutor = memDirectDriver
+		slotFileTransfer = memDirectDriver
 	}
 	if wsMgr, ok := wsCoordinator.(*workspace.Manager); ok {
 		sessionHook = &workspaceSessionHookAdapter{mgr: wsMgr}
@@ -548,6 +615,9 @@ func newComposableRuntime(
 				return nil, noOpComposableClose, fmt.Errorf("initialize composable egress UDS manager: %w", err)
 			}
 			em.SetAuditSink(egressEvents)
+			if telDeps.egressMetrics != nil {
+				em.SetMetrics(telDeps.egressMetrics)
+			}
 			egressMgr = em
 			egressEnabled = true
 		}
@@ -631,13 +701,13 @@ func newComposableRuntime(
 		return nil, noOpComposableClose, fmt.Errorf("open composable state store: %w", err)
 	}
 	// P0-03: Never allow an in-memory/fake runtime driver to reconcile or clear
-	// persisted historical workspaces or quarantined Docker container records.
-	if !isDocker && (len(store.ListWorkspaces()) > 0 || len(store.ListQuarantined()) > 0) {
+	// persisted historical workspaces or quarantined container records.
+	if !isDocker && !isApple && (len(store.ListWorkspaces()) > 0 || len(store.ListQuarantined()) > 0) {
 		_ = store.Close()
 		_ = closeExecMux()
 		_ = egressMgr.Close()
 		_ = allocator.Close(context.Background())
-		return nil, noOpComposableClose, errors.New("persisted composable state cannot be reconciled without Docker runtime driver")
+		return nil, noOpComposableClose, errors.New("persisted composable state cannot be reconciled without a real container runtime driver")
 	}
 
 	var (
@@ -650,8 +720,14 @@ func newComposableRuntime(
 		stopRecReaper = func() {}
 		mgrOpts       []composable.ManagerOption
 	)
+	runtimeKind := "unknown"
+	if runtimeCfg != nil {
+		runtimeKind = string(runtimeCfg.Driver)
+	}
 	mgrOpts = append(mgrOpts,
 		composable.WithRegistry(reg),
+		composable.WithIsolationProfile(deriveIsolationProfile(runtimeCfg)),
+		composable.WithRuntimeKind(runtimeKind),
 		composable.WithStartupGatewayFlags(needWeb && compCfg.Gateway.Enabled, needUDS || useExecMux),
 		composable.WithStore(store),
 		composable.WithRichAllocator(allocator),
@@ -659,6 +735,9 @@ func newComposableRuntime(
 		composable.WithSessionHook(sessionHook),
 		composable.WithSnapshotSupport(snapshotter, snapshotStore),
 		composable.WithSlotExecutor(slotExecutor),
+		composable.WithSlotStreamExecutor(slotStreamExec),
+		composable.WithSlotFileTransfer(slotFileTransfer),
+		composable.WithProjectedMountPath(deriveEffectiveProjectedMountPath(runtimeCfg)),
 		composable.WithSlotInteractiveExecutor(slotInteractiveExec),
 		composable.WithSlotFrameCapturer(slotFrameCapturer),
 		composable.WithSlotPTYOpener(slotPTYOpener),
@@ -848,6 +927,10 @@ func newComposableRuntime(
 	if platformMetrics != nil {
 		mgrOpts = append(mgrOpts, composable.WithLifecycleMetrics(platformMetrics))
 	}
+	if telDeps.runtimeMetrics != nil {
+		mgrOpts = append(mgrOpts, composable.WithFileSecurityMetricsSink(telDeps.runtimeMetrics))
+		seedCapabilitiesLoadedMetrics(telDeps.runtimeMetrics, reg)
+	}
 
 	mgr, err := composable.NewManager(nil, mgrOpts...)
 	if err != nil {
@@ -926,9 +1009,18 @@ func newComposableRuntime(
 	reloadFn := func(rCtx context.Context) error {
 		nextReg, rErr := compileRegistry(rCtx, true)
 		if rErr != nil {
+			if telDeps.runtimeMetrics != nil {
+				telDeps.runtimeMetrics.RecordCapabilityReload("error")
+			}
 			return rErr
 		}
-		return mgr.ReloadRegistry(nextReg)
+		if err := mgr.ReloadRegistry(nextReg); err != nil {
+			if telDeps.runtimeMetrics != nil {
+				telDeps.runtimeMetrics.RecordCapabilityReload("error")
+			}
+			return err
+		}
+		return nil
 	}
 
 	var storagePurger WorkspaceStoragePurger
@@ -959,10 +1051,11 @@ func newComposableRuntime(
 		deps.Erasure = lifecycleRT.erasureSvc
 	}
 	asm := &composableAssembly{
-		auth:      localAuth,
-		deps:      deps,
-		allocator: allocator,
-		reload:    reloadFn,
+		auth:            localAuth,
+		deps:            deps,
+		allocator:       allocator,
+		platformMetrics: platformMetrics,
+		reload:          reloadFn,
 	}
 	if gwServer != nil {
 		deps.Grants = gwServer
@@ -995,6 +1088,7 @@ func newComposableRuntime(
 		if quotaLedger != nil {
 			quotaCloseErr = quotaLedger.Close()
 		}
+		mgr.CancelExecJobs()
 		mgr.CloseCodeContexts()
 		return errors.Join(lifeCloseErr, recCloseErr, meterCloseErr, quotaCloseErr, closeExecMux(), egressMgr.Close(), egressGWProv.Close(), allocator.Close(context.Background()), store.Close())
 	}, nil
@@ -1031,8 +1125,10 @@ func recoverDisabledComposableState(
 	var directDriver composable.DirectSlotDriver
 	if dockerDrv, ok := runtimeDriver.(*dockerdriver.Driver); ok {
 		directDriver = &dockerSlotDriverAdapter{drv: dockerDrv}
+	} else if appleDrv, ok := runtimeDriver.(*applecontainer.Driver); ok {
+		directDriver = &appleSlotDriverAdapter{drv: appleDrv}
 	} else if len(store.ListWorkspaces()) > 0 || len(store.ListQuarantined()) > 0 {
-		return errors.New("historical composable state cannot be cleaned up without Docker runtime driver")
+		return errors.New("historical composable state cannot be cleaned up without a real container runtime driver")
 	} else {
 		directDriver = newMemoryDirectSlotDriver()
 	}
@@ -1231,6 +1327,10 @@ func (a *workspaceSessionHookAdapter) OpenSession(ctx context.Context, workspace
 
 func (a *workspaceSessionHookAdapter) CloseSession(ctx context.Context, sessionID string) error {
 	return a.mgr.CloseSession(ctx, sessionID)
+}
+
+func (a *workspaceSessionHookAdapter) FlushSession(ctx context.Context, sessionID string) error {
+	return a.mgr.FlushSession(ctx, sessionID)
 }
 
 func (a *workspaceSessionHookAdapter) ListActiveSessions() []composable.WorkspaceSessionSummary {
@@ -1513,18 +1613,43 @@ func (r *managerGatewayResolver) ResolveLiveSlot(ctx context.Context, tenantID, 
 }
 
 type memoryDirectSlotDriver struct {
-	mu    sync.Mutex
-	slots map[string]composable.DirectSlotCreateRequest
+	mu                 sync.Mutex
+	slots              map[string]composable.DirectSlotCreateRequest
+	vfs                *fake.Driver
+	projectedMountPath string
 }
 
 func newMemoryDirectSlotDriver() *memoryDirectSlotDriver {
-	return &memoryDirectSlotDriver{slots: make(map[string]composable.DirectSlotCreateRequest)}
+	return newMemoryDirectSlotDriverWithProjectedPath(instance.DefaultProjectedTargetPath)
 }
 
-func (d *memoryDirectSlotDriver) CreateSlot(_ context.Context, req composable.DirectSlotCreateRequest) error {
+func newMemoryDirectSlotDriverWithProjectedPath(mountPath string) *memoryDirectSlotDriver {
+	eff := instance.EffectiveProjectedMountPath(mountPath)
+	vfs := fake.NewDriver()
+	vfs.SetProjectedMountPath(eff)
+	return &memoryDirectSlotDriver{
+		slots:              make(map[string]composable.DirectSlotCreateRequest),
+		vfs:                vfs,
+		projectedMountPath: eff,
+	}
+}
+
+func (d *memoryDirectSlotDriver) CreateSlot(ctx context.Context, req composable.DirectSlotCreateRequest) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.slots[req.SlotID] = req
+	if d.vfs != nil {
+		_ = d.vfs.Remove(ctx, req.SlotID)
+		if err := d.vfs.Create(ctx, req.SlotID, instance.Spec{Name: req.CapabilityID, Workload: instance.WorkloadShell}); err == nil {
+			projectedPath := instance.EffectiveProjectedMountPath(d.projectedMountPath)
+			_, projectedMounted := req.Tmpfs[projectedPath]
+			if !projectedMounted {
+				_, projectedMounted = req.Tmpfs[instance.DefaultProjectedTargetPath]
+			}
+			_ = d.vfs.SetInstanceProjectedWritable(req.SlotID, projectedMounted)
+			_ = d.vfs.Start(ctx, req.SlotID)
+		}
+	}
 	return nil
 }
 
@@ -1547,11 +1672,38 @@ func (d *memoryDirectSlotDriver) InspectSlot(_ context.Context, slotID string) (
 	}, nil
 }
 
-func (d *memoryDirectSlotDriver) StopAndRemoveSlot(_ context.Context, slotID string) error {
+func (d *memoryDirectSlotDriver) StopAndRemoveSlot(ctx context.Context, slotID string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.slots, slotID)
+	if d.vfs != nil {
+		_ = d.vfs.Remove(ctx, slotID)
+	}
 	return nil
+}
+
+func (d *memoryDirectSlotDriver) ExecInSlot(ctx context.Context, slotID, _ string, req instance.ExecRequest) (instance.ExecResult, error) {
+	return d.vfs.Exec(ctx, slotID, req)
+}
+
+func (d *memoryDirectSlotDriver) ReadSlotFile(ctx context.Context, slotID, resourceKind string, req instance.FileReadRequest, dst io.Writer) (instance.FileReadResult, error) {
+	return d.vfs.ReadSlotFile(ctx, slotID, resourceKind, req, dst)
+}
+
+func (d *memoryDirectSlotDriver) WriteSlotFile(ctx context.Context, slotID, resourceKind string, req instance.FileWriteRequest, src io.Reader) (instance.FileWriteResult, error) {
+	return d.vfs.WriteSlotFile(ctx, slotID, resourceKind, req, src)
+}
+
+func (d *memoryDirectSlotDriver) DeleteSlotFile(ctx context.Context, slotID, resourceKind string, req instance.FileDeleteRequest) (instance.FileDeleteResult, error) {
+	return d.vfs.DeleteSlotFile(ctx, slotID, resourceKind, req)
+}
+
+func (d *memoryDirectSlotDriver) ExtractSlotArchive(ctx context.Context, slotID, resourceKind string, req instance.ArchiveExtractRequest, tarStream io.Reader) (instance.ArchiveExtractResult, error) {
+	return d.vfs.ExtractSlotArchive(ctx, slotID, resourceKind, req, tarStream)
+}
+
+func (d *memoryDirectSlotDriver) PackSlotArchive(ctx context.Context, slotID, resourceKind string, req instance.ArchivePackRequest, dst io.Writer) (instance.ArchivePackResult, error) {
+	return d.vfs.PackSlotArchive(ctx, slotID, resourceKind, req, dst)
 }
 
 func (d *memoryDirectSlotDriver) ListSlots(_ context.Context) ([]composable.RuntimeSlotInfo, error) {
@@ -1601,6 +1753,30 @@ type dockerSlotExecutorAdapter struct {
 
 func (a *dockerSlotExecutorAdapter) ExecInSlot(ctx context.Context, slotID, resourceKind string, req instance.ExecRequest) (instance.ExecResult, error) {
 	return a.driver.ExecComposableSlot(ctx, slotID, resourceKind, req)
+}
+
+func (a *dockerSlotExecutorAdapter) ExecStreamInSlot(ctx context.Context, slotID, resourceKind string, req instance.ExecRequest, stdout, stderr io.Writer) (int, error) {
+	return a.driver.ExecComposableSlotStream(ctx, slotID, resourceKind, req, stdout, stderr)
+}
+
+func (a *dockerSlotExecutorAdapter) ReadSlotFile(ctx context.Context, slotID, resourceKind string, req instance.FileReadRequest, dst io.Writer) (instance.FileReadResult, error) {
+	return a.driver.ReadComposableSlotFile(ctx, slotID, resourceKind, req, dst)
+}
+
+func (a *dockerSlotExecutorAdapter) WriteSlotFile(ctx context.Context, slotID, resourceKind string, req instance.FileWriteRequest, src io.Reader) (instance.FileWriteResult, error) {
+	return a.driver.WriteComposableSlotFile(ctx, slotID, resourceKind, req, src)
+}
+
+func (a *dockerSlotExecutorAdapter) DeleteSlotFile(ctx context.Context, slotID, resourceKind string, req instance.FileDeleteRequest) (instance.FileDeleteResult, error) {
+	return a.driver.DeleteComposableSlotFile(ctx, slotID, resourceKind, req)
+}
+
+func (a *dockerSlotExecutorAdapter) ExtractSlotArchive(ctx context.Context, slotID, resourceKind string, req instance.ArchiveExtractRequest, tarStream io.Reader) (instance.ArchiveExtractResult, error) {
+	return a.driver.ExtractComposableSlotArchive(ctx, slotID, resourceKind, req, tarStream)
+}
+
+func (a *dockerSlotExecutorAdapter) PackSlotArchive(ctx context.Context, slotID, resourceKind string, req instance.ArchivePackRequest, dst io.Writer) (instance.ArchivePackResult, error) {
+	return a.driver.PackComposableSlotArchive(ctx, slotID, resourceKind, req, dst)
 }
 
 func (a *dockerSlotExecutorAdapter) StartInteractiveInSlot(ctx context.Context, slotID, resourceKind string, req instance.ExecRequest) (instance.InteractiveExecProcess, error) {
@@ -1958,11 +2134,151 @@ func startConfiguredIdleReaper(mgr *composable.Manager, compCfg *config.Composab
 	})
 }
 
+type appleSlotDriverAdapter struct {
+	drv           *applecontainer.Driver
+	slotTransport string
+}
+
+func (a *appleSlotDriverAdapter) CreateSlot(ctx context.Context, req composable.DirectSlotCreateRequest) error {
+	return a.drv.CreateComposableSlot(ctx, applecontainer.SlotCreatePlan{
+		SlotID:                req.SlotID,
+		WorkspaceKeyHash:      req.WorkspaceKeyHash,
+		SessionID:             req.SessionID,
+		SlotGeneration:        req.SlotGeneration,
+		CapabilityID:          req.CapabilityID,
+		SpecDigest:            req.SpecDigest,
+		Image:                 req.Image,
+		Command:               req.Command,
+		Env:                   req.Env,
+		WorkingDirectory:      req.WorkingDirectory,
+		User:                  req.User,
+		MemoryBytes:           req.MemoryBytes,
+		NanoCPUs:              req.NanoCPUs,
+		PidsLimit:             req.PidsLimit,
+		Tmpfs:                 req.Tmpfs,
+		WorkspaceMount:        req.WorkspaceMount,
+		SlotTransport:         a.slotTransport,
+		SocketHostDir:         req.SocketHostDir,
+		SlotShimHostPath:      req.SlotShimHostPath,
+		EgressSocketHostDir:   req.EgressSocketHostDir,
+		EgressBridgeHostPath:  req.EgressBridgeHostPath,
+		EgressBridgePort:      req.EgressBridgePort,
+		RestrictedNetworkName: req.RestrictedNetworkName,
+		RestrictedNetworkDNS:  req.RestrictedNetworkDNS,
+		RestrictedNetworkIP:   req.RestrictedNetworkIP,
+	})
+}
+
+func (a *appleSlotDriverAdapter) InspectSlot(ctx context.Context, slotID string) (composable.DirectSlotObservation, error) {
+	return a.InspectSlotByKind(ctx, slotID, composable.ResourceKindComposableSlot)
+}
+
+func (a *appleSlotDriverAdapter) InspectSlotByKind(ctx context.Context, slotID, resourceKind string) (composable.DirectSlotObservation, error) {
+	obs, err := a.drv.InspectSlotByKind(ctx, slotID, resourceKind)
+	if err != nil {
+		return composable.DirectSlotObservation{}, err
+	}
+	slotGen, _ := strconv.ParseUint(obs.Labels[applecontainer.LabelComposableSlotGen], 10, 64)
+	return composable.DirectSlotObservation{
+		SlotID:            obs.SlotID,
+		ResourceKind:      resourceKind,
+		Present:           obs.Present,
+		Running:           obs.Running,
+		ContainerPID:      obs.ContainerPID,
+		WorkspaceKeyHash:  obs.Labels[applecontainer.LabelComposableWorkspaceHash],
+		SessionID:         obs.Labels[applecontainer.LabelComposableSessionID],
+		SlotGeneration:    slotGen,
+		CapabilityID:      obs.Labels[applecontainer.LabelComposableCapabilityID],
+		SpecDigest:        obs.Labels[applecontainer.LabelComposableSpecDigest],
+		WorkspaceEvidence: obs.WorkspaceEvidence,
+	}, nil
+}
+
+func (a *appleSlotDriverAdapter) StopAndRemoveSlot(ctx context.Context, slotID string) error {
+	return a.StopAndRemoveSlotByKind(ctx, slotID, composable.ResourceKindComposableSlot)
+}
+
+func (a *appleSlotDriverAdapter) StopAndRemoveSlotByKind(ctx context.Context, slotID, resourceKind string) error {
+	return a.drv.StopAndRemoveSlotByKind(ctx, slotID, resourceKind)
+}
+
+func (a *appleSlotDriverAdapter) ListSlots(ctx context.Context) ([]composable.RuntimeSlotInfo, error) {
+	compList, err := a.drv.ListComposableSlots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	warmList, err := a.drv.ListWarmIdleSlots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]composable.RuntimeSlotInfo, 0, len(compList)+len(warmList))
+	for _, item := range append(compList, warmList...) {
+		out = append(out, composable.RuntimeSlotInfo{
+			SlotID:           item.SlotID,
+			ResourceKind:     item.ResourceKind,
+			Present:          true,
+			Running:          item.Running,
+			WorkspaceKeyHash: item.WorkspaceKeyHash,
+			SessionID:        item.SessionID,
+			SlotGeneration:   item.SlotGeneration,
+			CapabilityID:     item.CapabilityID,
+			SpecDigest:       item.SpecDigest,
+		})
+	}
+	return out, nil
+}
+
+type appleSlotExecutorAdapter struct {
+	driver *applecontainer.Driver
+}
+
+func (a *appleSlotExecutorAdapter) ExecInSlot(ctx context.Context, slotID, resourceKind string, req instance.ExecRequest) (instance.ExecResult, error) {
+	return a.driver.ExecComposableSlot(ctx, slotID, resourceKind, req)
+}
+
+func (a *appleSlotExecutorAdapter) ExecStreamInSlot(ctx context.Context, slotID, resourceKind string, req instance.ExecRequest, stdout, stderr io.Writer) (int, error) {
+	return a.driver.ExecComposableSlotStream(ctx, slotID, resourceKind, req, stdout, stderr)
+}
+
+func (a *appleSlotExecutorAdapter) ReadSlotFile(ctx context.Context, slotID, resourceKind string, req instance.FileReadRequest, dst io.Writer) (instance.FileReadResult, error) {
+	return a.driver.ReadComposableSlotFile(ctx, slotID, resourceKind, req, dst)
+}
+
+func (a *appleSlotExecutorAdapter) WriteSlotFile(ctx context.Context, slotID, resourceKind string, req instance.FileWriteRequest, src io.Reader) (instance.FileWriteResult, error) {
+	return a.driver.WriteComposableSlotFile(ctx, slotID, resourceKind, req, src)
+}
+
+func (a *appleSlotExecutorAdapter) DeleteSlotFile(ctx context.Context, slotID, resourceKind string, req instance.FileDeleteRequest) (instance.FileDeleteResult, error) {
+	return a.driver.DeleteComposableSlotFile(ctx, slotID, resourceKind, req)
+}
+
+func (a *appleSlotExecutorAdapter) ExtractSlotArchive(ctx context.Context, slotID, resourceKind string, req instance.ArchiveExtractRequest, tarStream io.Reader) (instance.ArchiveExtractResult, error) {
+	return a.driver.ExtractComposableSlotArchive(ctx, slotID, resourceKind, req, tarStream)
+}
+
+func (a *appleSlotExecutorAdapter) PackSlotArchive(ctx context.Context, slotID, resourceKind string, req instance.ArchivePackRequest, dst io.Writer) (instance.ArchivePackResult, error) {
+	return a.driver.PackComposableSlotArchive(ctx, slotID, resourceKind, req, dst)
+}
+
+func (a *appleSlotExecutorAdapter) StartInteractiveInSlot(ctx context.Context, slotID, resourceKind string, req instance.ExecRequest) (instance.InteractiveExecProcess, error) {
+	return a.driver.StartInteractiveComposableSlot(ctx, slotID, resourceKind, req)
+}
+
 var (
 	_ composable.TypedDirectSlotDriver         = (*dockerSlotDriverAdapter)(nil)
+	_ composable.TypedDirectSlotDriver         = (*appleSlotDriverAdapter)(nil)
 	_ composable.WorkspaceSessionReconciler    = (*workspaceSessionHookAdapter)(nil)
+	_ composable.WorkspaceSessionFlusher       = (*workspaceSessionHookAdapter)(nil)
 	_ composable.WorkspaceSnapshotter          = (*workspaceSnapshotterAdapter)(nil)
 	_ composable.SlotExecutor                  = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotStreamExecutor            = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotFileTransferDriver        = (*dockerSlotExecutorAdapter)(nil)
+	_ composable.SlotExecutor                  = (*appleSlotExecutorAdapter)(nil)
+	_ composable.SlotStreamExecutor            = (*appleSlotExecutorAdapter)(nil)
+	_ composable.SlotFileTransferDriver        = (*appleSlotExecutorAdapter)(nil)
+	_ composable.SlotInteractiveExecutor       = (*appleSlotExecutorAdapter)(nil)
+	_ composable.SlotExecutor                  = (*memoryDirectSlotDriver)(nil)
+	_ composable.SlotFileTransferDriver        = (*memoryDirectSlotDriver)(nil)
 	_ composable.SlotInteractiveExecutor       = (*dockerSlotExecutorAdapter)(nil)
 	_ composable.SlotFrameCapturer             = (*dockerSlotExecutorAdapter)(nil)
 	_ composable.FrameSurfaceReadinessProber   = (*dockerSlotExecutorAdapter)(nil)

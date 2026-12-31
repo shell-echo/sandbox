@@ -88,6 +88,7 @@ type EnterpriseFleetOptions struct {
 	FleetConfig  config.FleetConfig
 	K8sConfig    config.RuntimeKubernetesConfig
 	ExtraSources []fleet.InventorySource
+	ExtraWriters []fleetserver.MetricsWriter
 	Ops          fleet.OpsController
 	Frames       fleet.FramePreviewer
 	Live         fleet.LiveController
@@ -446,6 +447,7 @@ func NewEnterpriseFleetAssembly(ctx context.Context, opts EnterpriseFleetOptions
 		MinSyncGap:     time.Duration(cfg.MinSyncIntervalMs) * time.Millisecond,
 		StaleAfter:     time.Duration(cfg.StaleAfterSeconds) * time.Second,
 		MaxWorkspaces:  cfg.MaxWorkspaces,
+		MaxInstances:   512,
 		MaxQuarantined: cfg.MaxQuarantined,
 		MaxEventQueue:  cfg.MaxEventQueue,
 		OnError:        sanitizedErrLog,
@@ -628,6 +630,7 @@ func NewEnterpriseFleetAssembly(ctx context.Context, opts EnterpriseFleetOptions
 			TLSConfig:    metricsTLS,
 			AllowedHosts: cfg.Metrics.AllowedHosts,
 			Metrics:      metrics,
+			ExtraWriters: opts.ExtraWriters,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("initialize enterprise fleet metrics server: %w", err)

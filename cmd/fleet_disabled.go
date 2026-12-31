@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/server"
 )
 
@@ -15,6 +16,14 @@ type fleetPreparedStartup struct{}
 func (p *fleetPreparedStartup) CloseUnused() error { return nil }
 
 func noOpFleetClose() error { return nil }
+
+func newFleetContainerStatsCache(
+	_ context.Context,
+	_ *config.FleetConfig,
+	_ instance.Driver,
+) (instance.ContainerStatsDriver, func()) {
+	return nil, func() {}
+}
 
 func validateFleetServePrecheck(
 	appCfg *config.ApplicationConfig,
@@ -59,6 +68,7 @@ func newFleetServer(
 	fleetCfg *config.FleetConfig,
 	_ *composableAssembly,
 	_ *fleetPreparedStartup,
+	_ ...fleetRuntimeDeps,
 ) (server.Server, func() error, error) {
 	if err := validateFleetServePrecheck(appCfg, serverCfg, compCfg, capsCfg, fleetCfg); err != nil {
 		return nil, noOpFleetClose, err

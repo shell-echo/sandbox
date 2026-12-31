@@ -1,19 +1,25 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/driver/applecontainer"
 	"github.com/shell-echo/sandbox/driver/fake"
+	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/internal/composable"
 	"github.com/shell-echo/sandbox/internal/composable/uds"
 	"github.com/shell-echo/sandbox/server/api/middleware"
@@ -578,5 +584,308 @@ func TestConfiguredIdleReaperIntervalConsidersEnabledPerCapabilityTTL(t *testing
 	}
 	if got := configuredIdleReaperInterval(regVeryFast, 10*time.Minute, protected); got != 5*time.Second {
 		t.Fatalf("expected 5s floor interval, got %v", got)
+	}
+}
+
+func TestMemoryDirectSlotDriverFileTransferRespectsProjectedTmpfs(t *testing.T) {
+	ctx := context.Background()
+	drv := newMemoryDirectSlotDriver()
+
+	// Slot without /mnt/projected tmpfs -> /mnt/projected is read-only (403).
+	if err := drv.CreateSlot(ctx, composable.DirectSlotCreateRequest{
+		SlotID:       "slot-ro",
+		CapabilityID: "coding",
+		Tmpfs:        map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := drv.WriteSlotFile(ctx, "slot-ro", composable.ResourceKindComposableSlot, instance.FileWriteRequest{
+		Path: "/mnt/projected/public/a.md",
+	}, strings.NewReader("hi")); !errors.Is(err, instance.ErrFilePermissionDenied) {
+		t.Fatalf("write to /mnt/projected without tmpfs = %v, want ErrFilePermissionDenied", err)
+	}
+
+	// Slot with /mnt/projected tmpfs -> /mnt/projected is writable!
+	if err := drv.CreateSlot(ctx, composable.DirectSlotCreateRequest{
+		SlotID:       "slot-rw",
+		CapabilityID: "coding-dev",
+		Tmpfs: map[string]string{
+			"/tmp":           "rw,noexec,nosuid,nodev,size=64m,mode=1777",
+			"/mnt/projected": "rw,nosuid,nodev,size=64m,mode=0755",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := drv.WriteSlotFile(ctx, "slot-rw", composable.ResourceKindComposableSlot, instance.FileWriteRequest{
+		Path: "/mnt/projected/public/a.md",
+	}, strings.NewReader("hello")); err != nil {
+		t.Fatalf("write to /mnt/projected with tmpfs: %v", err)
+	}
+	var out bytes.Buffer
+	if _, err := drv.ReadSlotFile(ctx, "slot-rw", composable.ResourceKindComposableSlot, instance.FileReadRequest{
+		Path: "/mnt/projected/public/a.md",
+	}, &out); err != nil || out.String() != "hello" {
+		t.Fatalf("read /mnt/projected = (%q, %v)", out.String(), err)
+	}
+	if execRes, err := drv.ExecInSlot(ctx, "slot-rw", composable.ResourceKindComposableSlot, instance.ExecRequest{
+		Command: "echo ok",
+	}); err != nil || execRes.ExitCode != 0 || !strings.Contains(execRes.Stdout, "echo ok") {
+		t.Fatalf("ExecInSlot = (%+v, %v)", execRes, err)
+	}
+
+	// Custom projected mount path works when slot tmpfs mounts it.
+	customDrv := newMemoryDirectSlotDriverWithProjectedPath("/mnt/assets")
+	if err := customDrv.CreateSlot(ctx, composable.DirectSlotCreateRequest{
+		SlotID:       "slot-custom",
+		CapabilityID: "coding-data",
+		Tmpfs: map[string]string{
+			"/tmp":        "rw,noexec,nosuid,nodev,size=64m,mode=1777",
+			"/mnt/assets": "rw,nosuid,nodev,size=64m,mode=0755",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := customDrv.WriteSlotFile(ctx, "slot-custom", composable.ResourceKindComposableSlot, instance.FileWriteRequest{
+		Path: "/mnt/assets/public/b.md",
+	}, strings.NewReader("custom")); err != nil {
+		t.Fatalf("write to /mnt/assets with tmpfs: %v", err)
+	}
+}
+
+type stubAppleComposableContainer struct {
+	labels map[string]string
+	mounts []map[string]any
+}
+
+type stubAppleComposableRunner struct {
+	mu         sync.Mutex
+	containers map[string]stubAppleComposableContainer
+}
+
+func (r *stubAppleComposableRunner) Run(_ context.Context, _ io.Reader, stdout, stderr io.Writer, args ...string) (int, error) {
+	if len(args) == 0 {
+		return 1, errors.New("empty args")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch args[0] {
+	case "system":
+		_, _ = io.WriteString(stdout, `{"status":"running","version":"1.5.0"}`)
+		return 0, nil
+	case "image":
+		_, _ = io.WriteString(stdout, `[{"name":"alpine:3.24"}]`)
+		return 0, nil
+	case "list":
+		items := make([]map[string]any, 0, len(r.containers))
+		for name, c := range r.containers {
+			items = append(items, map[string]any{
+				"status": "running",
+				"configuration": map[string]any{
+					"id":     name,
+					"labels": c.labels,
+					"mounts": c.mounts,
+				},
+			})
+		}
+		_ = json.NewEncoder(stdout).Encode(items)
+		return 0, nil
+	case "create":
+		var name string
+		labels := make(map[string]string)
+		var mounts []map[string]any
+		for i := 1; i < len(args); i++ {
+			switch args[i] {
+			case "--name":
+				if i+1 < len(args) {
+					name = args[i+1]
+					i++
+				}
+			case "--label":
+				if i+1 < len(args) {
+					if k, v, ok := strings.Cut(args[i+1], "="); ok {
+						labels[k] = v
+					}
+					i++
+				}
+			case "--mount":
+				if i+1 < len(args) {
+					spec := args[i+1]
+					i++
+					var mType, source, target string
+					readOnly := false
+					for _, part := range strings.Split(spec, ",") {
+						if part == "readonly" || part == "ro" {
+							readOnly = true
+							continue
+						}
+						if k, v, ok := strings.Cut(part, "="); ok {
+							switch k {
+							case "type":
+								mType = v
+							case "source":
+								source = v
+							case "target", "destination":
+								target = v
+							}
+						}
+					}
+					mounts = append(mounts, map[string]any{
+						"type":        mType,
+						"source":      source,
+						"destination": target,
+						"readOnly":    readOnly,
+					})
+				}
+			}
+		}
+		if r.containers == nil {
+			r.containers = make(map[string]stubAppleComposableContainer)
+		}
+		r.containers[name] = stubAppleComposableContainer{
+			labels: labels,
+			mounts: mounts,
+		}
+		return 0, nil
+	case "start":
+		return 0, nil
+	case "inspect":
+		name := args[len(args)-1]
+		c, ok := r.containers[name]
+		if !ok {
+			_, _ = io.WriteString(stderr, "container not found")
+			return 1, nil
+		}
+		_ = json.NewEncoder(stdout).Encode([]map[string]any{{
+			"status": "running",
+			"configuration": map[string]any{
+				"id":     name,
+				"labels": c.labels,
+				"mounts": c.mounts,
+			},
+		}})
+		return 0, nil
+	case "stop", "delete":
+		name := args[len(args)-1]
+		delete(r.containers, name)
+		return 0, nil
+	default:
+		return 0, nil
+	}
+}
+
+func TestAppleContainerComposableNonWebDefaultGatewayAndExplicitLinuxUDSFailClosed(t *testing.T) {
+	ctx := context.Background()
+	credPath := writeTestAuthFile(t)
+	runner := &stubAppleComposableRunner{containers: make(map[string]stubAppleComposableContainer)}
+	appleDrv, err := applecontainer.NewWithRunner(ctx, applecontainer.Config{
+		Image:        "alpine:3.24",
+		PullPolicy:   applecontainer.PullNever,
+		CPUs:         1,
+		MemoryBytes:  256 << 20,
+		PIDsLimit:    128,
+		User:         "1000:1000",
+		Command:      []string{"/bin/sh", "-c", "sleep 60"},
+		Namespace:    "apple-test",
+		ControllerID: "ctrl-apple-test",
+	}, runner)
+	if err != nil {
+		t.Fatalf("applecontainer.NewWithRunner: %v", err)
+	}
+	defer func() { _ = appleDrv.Close() }()
+
+	baseServer := &config.ServerConfig{
+		APIAuth: config.LocalAPIAuthConfig{
+			Mode:            config.LocalAPIAuthBearerFile,
+			CredentialsFile: credPath,
+		},
+	}
+	// Default GatewayConfig (Enabled: false, Transport: "") MUST allow non-web
+	// Apple Container composable slots (coding) without failing on linux_uds!
+	nonWebComp := &config.ComposableConfig{
+		Enabled:                 true,
+		DefaultWorkloadUser:     "1000:1000",
+		MaxTotalSlots:           8,
+		MaxTotalMemoryBytes:     4 << 30,
+		MaxWorkspaceSlots:       4,
+		MaxWorkspaceMemoryBytes: 2 << 30,
+	}
+	rtCfg := &config.RuntimeConfig{
+		Driver: config.RuntimeAppleContainerDriver,
+		AppleContainer: config.RuntimeAppleContainerConfig{
+			Namespace:    "apple-test",
+			ControllerID: "ctrl-apple-test",
+		},
+	}
+	wsCoord, closeWS, err := newWorkspaceCoordinator(
+		&config.ApplicationConfig{Mode: config.ApplicationDevelopmentMode},
+		rtCfg,
+		&config.RepositoryConfig{Driver: config.RepositoryMemoryDriver},
+	)
+	if err != nil || wsCoord == nil {
+		t.Fatalf("newWorkspaceCoordinator(apple_container) = (%v, %v)", wsCoord, err)
+	}
+	defer func() { _ = closeWS() }()
+
+	asm, closeFn, err := newComposableRuntime(
+		ctx,
+		&config.ApplicationConfig{Mode: config.ApplicationDevelopmentMode},
+		baseServer,
+		rtCfg,
+		&config.RepositoryConfig{Driver: config.RepositoryMemoryDriver},
+		nil, nil, nil, nonWebComp, appleDrv, wsCoord,
+	)
+	if err != nil {
+		t.Fatalf("newComposableRuntime(apple_container, non-web default gateway): %v", err)
+	}
+	defer func() { _ = closeFn() }()
+
+	ws, err := asm.deps.Manager.CreateWorkspace(ctx, composable.WorkspaceSpec{
+		ID:           "apple-ws-1",
+		TenantID:     "tenant-1",
+		OwnerSubject: "dev-user",
+		Capabilities: []composable.Capability{composable.CapabilityCoding},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace on apple_container with default gateway config failed: %v", err)
+	}
+	if ws.State != composable.WorkspaceReady || len(ws.Slots) != 1 {
+		t.Fatalf("unexpected workspace state: %+v", ws)
+	}
+	if err := asm.deps.Manager.DestroyWorkspaceForTenant(ctx, "tenant-1", ws.ID, ws.Generation); err != nil {
+		t.Fatalf("DestroyWorkspaceForTenant: %v", err)
+	}
+
+	// Explicit linux_uds transport on Apple Container MUST still fail closed!
+	linuxUDSComp := *nonWebComp
+	linuxUDSComp.Gateway.Enabled = true
+	linuxUDSComp.Gateway.Port = 18185
+	linuxUDSComp.Gateway.Transport = config.GatewayTransportLinuxUDS
+	linuxUDSComp.UDS.SocketRoot = filepath.Join(t.TempDir(), "uds")
+	if _, _, err := newComposableRuntime(
+		ctx,
+		&config.ApplicationConfig{Mode: config.ApplicationDevelopmentMode},
+		baseServer,
+		&config.RuntimeConfig{Driver: config.RuntimeAppleContainerDriver},
+		&config.RepositoryConfig{Driver: config.RepositoryMemoryDriver},
+		nil, nil, nil, &linuxUDSComp, appleDrv, nil,
+	); err == nil {
+		t.Fatal("expected explicit linux_uds gateway on apple_container to fail closed")
+	}
+
+	// Direct adapter with explicit linux_uds transport also fails closed in driver/applecontainer.
+	badAdapter := &appleSlotDriverAdapter{drv: appleDrv, slotTransport: config.GatewayTransportLinuxUDS}
+	if err := badAdapter.CreateSlot(ctx, composable.DirectSlotCreateRequest{
+		SlotID:         "slot-uds-bad",
+		CapabilityID:   "vscode",
+		SpecDigest:     "sha256:0123456789abcdef",
+		SlotGeneration: 1,
+		Image:          "alpine:3.24",
+		Command:        []string{"/bin/sh", "-c", "sleep 60"},
+		User:           "1000:1000",
+		MemoryBytes:    128 << 20,
+		NanoCPUs:       1_000_000_000,
+		PidsLimit:      64,
+	}); !errors.Is(err, applecontainer.ErrUnsupportedFeature) {
+		t.Fatalf("expected ErrUnsupportedFeature for explicit linux_uds on appleSlotDriverAdapter, got %v", err)
 	}
 }

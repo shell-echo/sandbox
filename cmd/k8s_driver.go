@@ -17,6 +17,14 @@ import (
 // startup (ADR 0063). Compiled into both default and `-tags nofleet` Core
 // builds so Core Kubernetes execution never depends on optional Fleet packages (H-01).
 func NewKubernetesDriverFromConfig(ctx context.Context, cfg config.RuntimeKubernetesConfig) (*k8sdriver.Driver, k8sdriver.ClusterHealth, error) {
+	drv, _, health, err := NewKubernetesDriverAndClientFromConfig(ctx, cfg)
+	return drv, health, err
+}
+
+// NewKubernetesDriverAndClientFromConfig constructs both the fail-closed
+// Kubernetes Driver and its authenticated RESTClient (which also satisfies
+// driver/kubernetes.SecretClient for HA K8sSecretManager provisioning).
+func NewKubernetesDriverAndClientFromConfig(ctx context.Context, cfg config.RuntimeKubernetesConfig) (*k8sdriver.Driver, *k8sdriver.RESTClient, k8sdriver.ClusterHealth, error) {
 	var (
 		restCfg k8sdriver.RESTClientConfig
 		err     error
@@ -24,7 +32,7 @@ func NewKubernetesDriverFromConfig(ctx context.Context, cfg config.RuntimeKubern
 	if cfg.InCluster {
 		restCfg, err = k8sdriver.InClusterRESTClientConfig()
 		if err != nil {
-			return nil, k8sdriver.ClusterHealth{}, err
+			return nil, nil, k8sdriver.ClusterHealth{}, err
 		}
 	} else {
 		restCfg = k8sdriver.RESTClientConfig{
@@ -35,7 +43,7 @@ func NewKubernetesDriverFromConfig(ctx context.Context, cfg config.RuntimeKubern
 	}
 	restClient, err := k8sdriver.NewRESTClient(restCfg)
 	if err != nil {
-		return nil, k8sdriver.ClusterHealth{}, err
+		return nil, nil, k8sdriver.ClusterHealth{}, err
 	}
 
 	caps := multitenant.RuntimeCapabilities{
@@ -65,7 +73,7 @@ func NewKubernetesDriverFromConfig(ctx context.Context, cfg config.RuntimeKubern
 		RuntimeCapabilities: caps,
 	})
 	if err != nil {
-		return nil, k8sdriver.ClusterHealth{}, err
+		return nil, nil, k8sdriver.ClusterHealth{}, err
 	}
 	var health k8sdriver.ClusterHealth
 	if cfg.VerifyRuntimeClasses {
@@ -77,15 +85,15 @@ func NewKubernetesDriverFromConfig(ctx context.Context, cfg config.RuntimeKubern
 		defer cancel()
 		health, err = drv.DiscoverAndVerifyCluster(probeCtx)
 		if err != nil {
-			return nil, health, fmt.Errorf("verify kubernetes cluster capabilities: %w", err)
+			return nil, nil, health, fmt.Errorf("verify kubernetes cluster capabilities: %w", err)
 		}
 		defaultIso, pErr := multitenant.ParseIsolationProfile(cfg.DefaultIsolationProfile)
 		if pErr != nil {
-			return nil, health, fmt.Errorf("invalid default_isolation_profile: %w", pErr)
+			return nil, nil, health, fmt.Errorf("invalid default_isolation_profile: %w", pErr)
 		}
 		if err := drv.SupportsIsolationProfile(defaultIso); err != nil {
-			return nil, health, fmt.Errorf("cluster lacks configured default_isolation_profile %q: %w", defaultIso, err)
+			return nil, nil, health, fmt.Errorf("cluster lacks configured default_isolation_profile %q: %w", defaultIso, err)
 		}
 	}
-	return drv, health, nil
+	return drv, restClient, health, nil
 }

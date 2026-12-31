@@ -12,7 +12,7 @@ import (
 
 func TestCapabilityValidateBuiltinsAndFlutterExample(t *testing.T) {
 	// Validate every built-in profile capability.yaml via the CLI validator.
-	for _, id := range []string{"coding", "coding-dev", "browser", "desktop", "full", "vscode", "jupyter"} {
+	for _, id := range []string{"coding", "coding-dev", "coding-data", "browser", "desktop", "full", "vscode", "jupyter"} {
 		t.Run("builtin-"+id, func(t *testing.T) {
 			var out bytes.Buffer
 			target := filepath.Join("..", "profiles", id, "capability.yaml")
@@ -58,7 +58,7 @@ func TestCapabilityInitAndValidateRoundTrip(t *testing.T) {
 		t.Fatal("expected error when scaffolding into an existing directory")
 	}
 
-	// Listing built-ins + scaffolded plugins_dir as JSON includes all 7 built-ins + 2 plugins.
+	// Listing built-ins + scaffolded plugins_dir as JSON includes all 8 built-ins + 2 plugins.
 	var listOut bytes.Buffer
 	if err := runCapabilityList(context.Background(), dir, true, &listOut); err != nil {
 		t.Fatalf("runCapabilityList failed: %v", err)
@@ -67,8 +67,8 @@ func TestCapabilityInitAndValidateRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(listOut.Bytes(), &entries); err != nil {
 		t.Fatalf("unmarshal capability list JSON: %v", err)
 	}
-	if len(entries) != 9 {
-		t.Fatalf("expected 9 entries (7 builtins + 2 plugins), got %d", len(entries))
+	if len(entries) != 10 {
+		t.Fatalf("expected 10 entries (8 builtins + 2 plugins), got %d", len(entries))
 	}
 
 	// P2-3: Init must reject built-in ID shadowing and clean up partial dirs on invalid image.

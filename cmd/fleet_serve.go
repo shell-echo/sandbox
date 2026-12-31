@@ -10,8 +10,10 @@ import (
 	"syscall"
 
 	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/internal/telemetry"
 	"github.com/shell-echo/sandbox/logger"
 	"github.com/shell-echo/sandbox/server"
+	fleetserver "github.com/shell-echo/sandbox/server/fleet"
 	"github.com/spf13/cobra"
 )
 
@@ -43,9 +45,21 @@ func runFleetServe(cmd *cobra.Command, _ []string) (result error) {
 	if config.Runtime != nil {
 		k8sCfg = config.Runtime.Kubernetes
 	}
+	var extraWriters []fleetserver.MetricsWriter
+	if config.Fleet.Metrics.Enabled {
+		// Standalone Enterprise Fleet Hub already reports real per-cluster
+		// runtime health via sandbox_fleet_runtimes_healthy; do not seed an
+		// unprobed local runtime_healthy gauge here.
+		extraWriters = append(extraWriters,
+			telemetry.NewRuntimeMetricsRecorder(),
+			telemetry.NewPlatformMetricsRecorder(),
+			telemetry.NewEgressMetricsRecorder(),
+		)
+	}
 	assembly, err := NewEnterpriseFleetAssembly(cmd.Context(), EnterpriseFleetOptions{
-		FleetConfig: *config.Fleet,
-		K8sConfig:   k8sCfg,
+		FleetConfig:  *config.Fleet,
+		K8sConfig:    k8sCfg,
+		ExtraWriters: extraWriters,
 	})
 	if err != nil {
 		return err

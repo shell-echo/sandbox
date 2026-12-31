@@ -13,6 +13,9 @@ import (
 	"testing"
 
 	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/driver/fake"
+	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/instance/memory"
 	"github.com/shell-echo/sandbox/internal/composable"
 	"github.com/shell-echo/sandbox/option"
 	"github.com/shell-echo/sandbox/server/api/middleware"
@@ -105,15 +108,16 @@ func TestFleetPrecheckFailClosedCases(t *testing.T) {
 		t.Fatalf("expected production rejection, got %v", err)
 	}
 
-	// Requires composable.enabled in Solo mode.
+	// Solo Fleet supports standalone /instances even when composable.enabled=false
+	// as long as server.api_auth.mode="bearer_file" with valid distinct creds.
 	if err := validateFleetServePrecheck(
 		&config.ApplicationConfig{Mode: config.ApplicationDevelopmentMode},
 		&config.ServerConfig{API: option.HTTP{Port: 8080}, APIAuth: config.LocalAPIAuthConfig{Mode: config.LocalAPIAuthBearerFile, CredentialsFile: localCreds}},
 		&config.ComposableConfig{Enabled: false},
 		nil,
 		validFleet(),
-	); err == nil || !strings.Contains(err.Error(), "composable.enabled=true") {
-		t.Fatalf("expected composable.enabled requirement, got %v", err)
+	); err != nil {
+		t.Fatalf("expected Solo Fleet standalone /instances precheck to pass, got %v", err)
 	}
 
 	// H3: Requires server.api_auth.mode="bearer_file" BEFORE runtime/store mutation.
@@ -253,4 +257,30 @@ func TestFleetPrecheckFailClosedCases(t *testing.T) {
 	if _, ok := localAuth.Authenticate("Bearer local-tok-rotated-99999"); !ok {
 		t.Fatal("expected rotated non-colliding Local token to authenticate")
 	}
+
+	// Standalone /instances-only Solo Fleet (composable.enabled=false) succeeds when instances service is wired.
+	instSvc, err := instance.NewService(memory.NewRepository(), fake.NewDriver())
+	if err != nil {
+		t.Fatal(err)
+	}
+	localAuthSolo, err := middleware.LoadLocalAuthenticator(localCreds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	soloInstSrv, closeSoloInst, err := newFleetServer(
+		context.Background(),
+		&config.ApplicationConfig{Mode: config.ApplicationDevelopmentMode},
+		&config.ServerConfig{API: option.HTTP{Port: 8080}, APIAuth: config.LocalAPIAuthConfig{Mode: config.LocalAPIAuthBearerFile, CredentialsFile: localCreds}},
+		&config.RuntimeConfig{Driver: config.RuntimeFakeDriver},
+		&config.ComposableConfig{Enabled: false},
+		nil,
+		validFleet(),
+		&composableAssembly{auth: localAuthSolo},
+		nil,
+		fleetRuntimeDeps{instances: instSvc},
+	)
+	if err != nil || soloInstSrv == nil {
+		t.Fatalf("newFleetServer standalone /instances Solo = (%v, %v)", soloInstSrv, err)
+	}
+	_ = closeSoloInst()
 }

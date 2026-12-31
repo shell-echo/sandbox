@@ -15,6 +15,7 @@ import (
 
 	"github.com/shell-echo/sandbox/config"
 	"github.com/shell-echo/sandbox/internal/composable/uds"
+	"github.com/shell-echo/sandbox/storage/workspace"
 	"github.com/spf13/cobra"
 )
 
@@ -251,6 +252,7 @@ func runLegacyServeDoctorChecks(target string, usedDefaults bool) []doctorCheck 
 		}
 	}
 	checks = append(checks, cfgCheck)
+	checks = append(checks, checkWorkspaceStoragePOSIXIdentity(config.Runtime, config.Composable)...)
 
 	if (config.Application == nil || config.Application.Mode != config.ApplicationProductionMode) &&
 		config.Composable != nil && config.Composable.Enabled &&
@@ -470,6 +472,48 @@ func evaluateEgressUDSPlatform(goos, configuredDockerHost string, info *uds.Dock
 		Status: "ok",
 		Detail: "native Linux local Docker supports host-to-container egress_socket_root UDS",
 	}
+}
+
+func checkWorkspaceStoragePOSIXIdentity(runtimeCfg *config.RuntimeConfig, compCfg *config.ComposableConfig) []doctorCheck {
+	if runtimeCfg == nil || runtimeCfg.Driver != config.RuntimeDockerDriver {
+		return nil
+	}
+	wsMode := runtimeCfg.Docker.WorkspaceStorage.EffectiveMode()
+	if wsMode != config.WorkspaceStoragePOSIX && wsMode != config.WorkspaceStorageS3 {
+		return nil
+	}
+	var checks []doctorCheck
+	if _, err := workspace.VerifyWorkloadDirectoryAccess(runtimeCfg.Docker.User); err != nil {
+		checks = append(checks, doctorCheck{
+			Name:   "workspace_storage_posix_identity",
+			Status: "fail",
+			Detail: err.Error(),
+			Hint:   `Align runtime.docker.user with the sandbox controller process UID:GID (for example "$(id -u):$(id -g)") or run sandbox serve under the matching numeric UID`,
+		})
+	} else {
+		checks = append(checks, doctorCheck{
+			Name:   "workspace_storage_posix_identity",
+			Status: "ok",
+			Detail: fmt.Sprintf("runtime.docker.user %q matches controller process UID for %s workspace storage", runtimeCfg.Docker.User, wsMode),
+		})
+	}
+	if compCfg != nil && compCfg.Enabled && wsMode == config.WorkspaceStoragePOSIX {
+		if compCfg.DefaultWorkloadUser != runtimeCfg.Docker.User {
+			checks = append(checks, doctorCheck{
+				Name:   "composable_posix_workload_user",
+				Status: "fail",
+				Detail: fmt.Sprintf("composable.default_workload_user %q does not match runtime.docker.user %q when workspace_storage.mode=%q", compCfg.DefaultWorkloadUser, runtimeCfg.Docker.User, wsMode),
+				Hint:   fmt.Sprintf("Set composable.default_workload_user = %q in config.toml so composable slots match runtime.docker.user", runtimeCfg.Docker.User),
+			})
+		} else {
+			checks = append(checks, doctorCheck{
+				Name:   "composable_posix_workload_user",
+				Status: "ok",
+				Detail: fmt.Sprintf("composable.default_workload_user %q matches runtime.docker.user for posix workspace storage", compCfg.DefaultWorkloadUser),
+			})
+		}
+	}
+	return checks
 }
 
 func checkTCPPort(addr string) doctorCheck {

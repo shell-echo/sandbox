@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -1541,5 +1542,97 @@ func TestCheckProviderCodingImageDaemonHostAndArch(t *testing.T) {
 	if chk.Status != "warn" || !strings.Contains(chk.Detail, "failed to inspect") ||
 		strings.Contains(chk.Detail, "secret-daemon.sock") || strings.Contains(chk.Detail, privateHost) {
 		t.Fatalf("inspect failure want sanitized warn, got %+v", chk)
+	}
+}
+
+func TestDoctorWorkspaceStoragePOSIXIdentityChecks(t *testing.T) {
+	euid := os.Geteuid()
+	egid := os.Getegid()
+	matchUser := fmt.Sprintf("%d:%d", euid, egid)
+	mismatchUser := fmt.Sprintf("%d:%d", euid+1, egid)
+
+	// 1. Fake driver or docker_volume emits no POSIX identity check.
+	if chks := checkWorkspaceStoragePOSIXIdentity(&config.RuntimeConfig{Driver: config.RuntimeFakeDriver}, nil); len(chks) != 0 {
+		t.Fatalf("fake driver should emit no POSIX checks, got %+v", chks)
+	}
+	if chks := checkWorkspaceStoragePOSIXIdentity(&config.RuntimeConfig{
+		Driver: config.RuntimeDockerDriver,
+		Docker: config.RuntimeDockerConfig{
+			User:             mismatchUser,
+			WorkspaceStorage: config.WorkspaceStorageConfig{Mode: config.WorkspaceStorageDockerVolume},
+		},
+	}, nil); len(chks) != 0 {
+		t.Fatalf("docker_volume should emit no POSIX checks, got %+v", chks)
+	}
+
+	// 2. Docker + POSIX with matching UID -> ok.
+	okChecks := checkWorkspaceStoragePOSIXIdentity(&config.RuntimeConfig{
+		Driver: config.RuntimeDockerDriver,
+		Docker: config.RuntimeDockerConfig{
+			User:             matchUser,
+			WorkspaceStorage: config.WorkspaceStorageConfig{Mode: config.WorkspaceStoragePOSIX},
+		},
+	}, nil)
+	if len(okChecks) != 1 || okChecks[0].Name != "workspace_storage_posix_identity" || okChecks[0].Status != "ok" {
+		t.Fatalf("matching POSIX UID checks = %+v", okChecks)
+	}
+
+	// 3. Docker + POSIX with mismatched UID -> fail with actionable hint.
+	failChecks := checkWorkspaceStoragePOSIXIdentity(&config.RuntimeConfig{
+		Driver: config.RuntimeDockerDriver,
+		Docker: config.RuntimeDockerConfig{
+			User:             mismatchUser,
+			WorkspaceStorage: config.WorkspaceStorageConfig{Mode: config.WorkspaceStoragePOSIX},
+		},
+	}, nil)
+	if len(failChecks) != 1 || failChecks[0].Status != "fail" || failChecks[0].Hint == "" {
+		t.Fatalf("mismatched POSIX UID checks = %+v", failChecks)
+	}
+
+	// 4. Docker + S3 with mismatched UID -> fail.
+	s3Checks := checkWorkspaceStoragePOSIXIdentity(&config.RuntimeConfig{
+		Driver: config.RuntimeDockerDriver,
+		Docker: config.RuntimeDockerConfig{
+			User:             mismatchUser,
+			WorkspaceStorage: config.WorkspaceStorageConfig{Mode: config.WorkspaceStorageS3},
+		},
+	}, nil)
+	if len(s3Checks) != 1 || s3Checks[0].Status != "fail" {
+		t.Fatalf("mismatched S3 UID checks = %+v", s3Checks)
+	}
+
+	// 5. Docker + POSIX + composable.enabled=true checks composable.default_workload_user alignment.
+	compMismatch := checkWorkspaceStoragePOSIXIdentity(
+		&config.RuntimeConfig{
+			Driver: config.RuntimeDockerDriver,
+			Docker: config.RuntimeDockerConfig{
+				User:             matchUser,
+				WorkspaceStorage: config.WorkspaceStorageConfig{Mode: config.WorkspaceStoragePOSIX},
+			},
+		},
+		&config.ComposableConfig{
+			Enabled:             true,
+			DefaultWorkloadUser: mismatchUser,
+		},
+	)
+	if len(compMismatch) != 2 || compMismatch[0].Status != "ok" || compMismatch[1].Name != "composable_posix_workload_user" || compMismatch[1].Status != "fail" {
+		t.Fatalf("composable mismatch checks = %+v", compMismatch)
+	}
+
+	compMatch := checkWorkspaceStoragePOSIXIdentity(
+		&config.RuntimeConfig{
+			Driver: config.RuntimeDockerDriver,
+			Docker: config.RuntimeDockerConfig{
+				User:             matchUser,
+				WorkspaceStorage: config.WorkspaceStorageConfig{Mode: config.WorkspaceStoragePOSIX},
+			},
+		},
+		&config.ComposableConfig{
+			Enabled:             true,
+			DefaultWorkloadUser: matchUser,
+		},
+	)
+	if len(compMatch) != 2 || compMatch[0].Status != "ok" || compMatch[1].Status != "ok" {
+		t.Fatalf("composable match checks = %+v", compMatch)
 	}
 }

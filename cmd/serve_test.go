@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/option"
 	"github.com/shell-echo/sandbox/provider"
 	"github.com/shell-echo/sandbox/provider/admission"
@@ -95,8 +97,51 @@ func TestNewRuntimeDriverFake(t *testing.T) {
 	if err != nil || driver == nil || closeDriver == nil {
 		t.Fatalf("newRuntimeDriver = %T, %v", driver, err)
 	}
-	if err := closeDriver(); err != nil {
-		t.Fatalf("close fake driver: %v", err)
+	defer func() {
+		if err := closeDriver(); err != nil {
+			t.Fatalf("close fake driver: %v", err)
+		}
+	}()
+	// ProjectedTmpfsBytes == 0 -> /mnt/projected is read-only (mirrors Docker ReadonlyRootfs).
+	ctx := context.Background()
+	if err := driver.Create(ctx, "inst-ro", instance.Spec{Name: "ro", Workload: instance.WorkloadShell}); err != nil {
+		t.Fatalf("Create(inst-ro): %v", err)
+	}
+	if err := driver.Start(ctx, "inst-ro"); err != nil {
+		t.Fatalf("Start(inst-ro): %v", err)
+	}
+	ft, ok := driver.(instance.FileTransferDriver)
+	if !ok {
+		t.Fatalf("fake driver %T does not implement FileTransferDriver", driver)
+	}
+	if _, err := ft.WriteFile(ctx, "inst-ro", instance.FileWriteRequest{Path: "/mnt/projected/public/a.md"}, strings.NewReader("x")); !errors.Is(err, instance.ErrFilePermissionDenied) {
+		t.Fatalf("WriteFile(/mnt/projected) with projected_tmpfs_bytes=0 = %v, want ErrFilePermissionDenied", err)
+	}
+
+	// ProjectedTmpfsBytes > 0 -> /mnt/projected (or custom ProjectedMountPath) is writable.
+	rwDriver, closeRW, err := newRuntimeDriver(context.Background(), &config.RuntimeConfig{
+		Driver: config.RuntimeFakeDriver,
+		Docker: config.RuntimeDockerConfig{
+			ProjectedTmpfsBytes: 64 << 20,
+			ProjectedMountPath:  "/mnt/assets",
+		},
+	})
+	if err != nil || rwDriver == nil || closeRW == nil {
+		t.Fatalf("newRuntimeDriver(rw) = %T, %v", rwDriver, err)
+	}
+	defer func() {
+		if err := closeRW(); err != nil {
+			t.Fatalf("close rw fake driver: %v", err)
+		}
+	}()
+	if err := rwDriver.Create(ctx, "inst-rw", instance.Spec{Name: "rw", Workload: instance.WorkloadShell}); err != nil {
+		t.Fatalf("Create(inst-rw): %v", err)
+	}
+	if err := rwDriver.Start(ctx, "inst-rw"); err != nil {
+		t.Fatalf("Start(inst-rw): %v", err)
+	}
+	if _, err := rwDriver.(instance.FileTransferDriver).WriteFile(ctx, "inst-rw", instance.FileWriteRequest{Path: "/mnt/assets/public/a.md"}, strings.NewReader("ok")); err != nil {
+		t.Fatalf("WriteFile(/mnt/assets) with projected_tmpfs_bytes=64MiB: %v", err)
 	}
 }
 
@@ -116,6 +161,13 @@ func TestValidateServeConfigurationRejectsFakeProduction(t *testing.T) {
 	repositoryConfig := &config.RepositoryConfig{Driver: config.RepositoryMemoryDriver}
 	if err := validateServeConfiguration(application, serverConfig, runtimeConfig, repositoryConfig); err == nil {
 		t.Fatal("expected fake production configuration error")
+	}
+	appleProd := &config.RuntimeConfig{Driver: config.RuntimeAppleContainerDriver}
+	if err := validateServeConfiguration(application, serverConfig, appleProd, &config.RepositoryConfig{Driver: config.RepositoryFileDriver, File: config.RepositoryFileConfig{Path: "state.json"}}); err == nil || !strings.Contains(err.Error(), "apple_container") {
+		t.Fatalf("expected apple_container production fail-closed error, got %v", err)
+	}
+	if _, _, err := newRuntimeDriverForMode(context.Background(), appleProd, true); err == nil || !strings.Contains(err.Error(), "apple_container") {
+		t.Fatalf("expected newRuntimeDriverForMode production fail-closed error for apple_container, got %v", err)
 	}
 	application.Mode = config.ApplicationDevelopmentMode
 	if err := validateServeConfiguration(application, serverConfig, runtimeConfig, repositoryConfig); err != nil {

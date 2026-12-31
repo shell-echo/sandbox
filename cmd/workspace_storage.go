@@ -8,12 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/shell-echo/sandbox/config"
+	dockerdriver "github.com/shell-echo/sandbox/driver/docker"
 	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/internal/s3client"
 	"github.com/shell-echo/sandbox/internal/secretfile"
@@ -53,11 +53,13 @@ func validateWorkspaceStorageTopology(application *config.ApplicationConfig, run
 		return errors.New("production mode requires runtime.docker.workspace_storage.posix.require_mount=true")
 	}
 
-	effectiveDockerHost := strings.TrimSpace(runtimeConfig.Docker.Host)
-	if effectiveDockerHost == "" {
-		effectiveDockerHost = strings.TrimSpace(os.Getenv("DOCKER_HOST"))
-	}
+	isProd := application != nil && application.Mode == config.ApplicationProductionMode
+	disableAuto := isProd || !runtimeConfig.Docker.EffectiveAutoDetectSocket()
+	effectiveDockerHost, hostSource := dockerdriver.ResolveEffectiveDockerHost(runtimeConfig.Docker.Host, disableAuto)
 	if effectiveDockerHost != "" && !strings.HasPrefix(effectiveDockerHost, "unix://") {
+		if hostSource == dockerdriver.DockerHostSourceDockerContext || hostSource == dockerdriver.DockerHostSourceAutoSocket {
+			return fmt.Errorf("workspace_storage mode %q requires a local Docker daemon (unix socket), rejecting non-unix host from source=%s", mode, hostSource)
+		}
 		return fmt.Errorf("workspace_storage mode %q requires a local Docker daemon (unix socket or default local host), rejecting remote host %q", mode, effectiveDockerHost)
 	}
 
@@ -81,7 +83,30 @@ func validateWorkspaceStorageTopology(application *config.ApplicationConfig, run
 }
 
 func newWorkspaceCoordinator(application *config.ApplicationConfig, runtimeConfig *config.RuntimeConfig, repositoryConfig *config.RepositoryConfig) (instance.WorkspaceCoordinator, func() error, error) {
-	if runtimeConfig == nil || runtimeConfig.Driver != config.RuntimeDockerDriver {
+	if runtimeConfig == nil {
+		return nil, noOpWorkspaceClose, nil
+	}
+	if runtimeConfig.Driver == config.RuntimeAppleContainerDriver {
+		ns := strings.TrimSpace(runtimeConfig.AppleContainer.Namespace)
+		if ns == "" {
+			ns = "default"
+		}
+		registryPath := ""
+		if repositoryConfig != nil && repositoryConfig.Driver == config.RepositoryFileDriver && repositoryConfig.File.Path != "" {
+			registryPath = filepath.Clean(repositoryConfig.File.Path) + ".workspace-bindings.json"
+		}
+		registry, err := workspace.OpenRegistry(registryPath)
+		if err != nil {
+			return nil, noOpWorkspaceClose, fmt.Errorf("open workspace binding registry: %w", err)
+		}
+		manager, err := workspace.NewManager(ns, dockervolume.New(), registry)
+		if err != nil {
+			_ = registry.Close()
+			return nil, noOpWorkspaceClose, err
+		}
+		return manager, registry.Close, nil
+	}
+	if runtimeConfig.Driver != config.RuntimeDockerDriver {
 		return nil, noOpWorkspaceClose, nil
 	}
 	if err := validateWorkspaceStorageTopology(application, runtimeConfig, repositoryConfig); err != nil {
@@ -128,6 +153,12 @@ func newWorkspaceCoordinator(application *config.ApplicationConfig, runtimeConfi
 				MaxPathBytes:     wsCfg.S3.EffectiveMaxPathBytes(),
 			},
 			MaxConcurrentTransfers: wsCfg.S3.EffectiveMaxConcurrentTransfers(),
+			ChunkSize:              wsCfg.S3.ChunkSize,
+			ChunkCacheMaxBytes:     wsCfg.S3.ChunkCacheMaxBytes,
+			ChunkCacheWatermarkPct: wsCfg.S3.ChunkCacheWatermarkPct,
+			ChunkCacheTTL:          wsCfg.S3.EffectiveChunkCacheTTL(),
+			ChunkSubPrefix:         wsCfg.S3.EffectiveChunkSubPrefix(),
+			DisableMultiSlot:       wsCfg.S3.DisableMultiSlot,
 		})
 		if err != nil {
 			return nil, noOpWorkspaceClose, fmt.Errorf("initialize s3 workspace backend: %w", err)

@@ -213,6 +213,7 @@ func NewEnterpriseFleetPeerAssembly(ctx context.Context, opts EnterpriseFleetPee
 	proj, err := fleet.NewProjection(fleet.ProjectionConfig{
 		SyncInterval: syncInterval,
 		StaleAfter:   staleAfter,
+		MaxInstances: 512,
 		OnError: func(category string) {
 			logger.Errorf("enterprise fleet peer fault category=%s", category)
 		},

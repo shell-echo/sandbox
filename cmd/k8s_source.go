@@ -10,6 +10,7 @@ import (
 
 	"github.com/shell-echo/sandbox/config"
 	k8sdriver "github.com/shell-echo/sandbox/driver/kubernetes"
+	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/internal/fleet"
 	"github.com/shell-echo/sandbox/internal/fleet/k8ssource"
 )
@@ -26,23 +27,59 @@ func (o *k8sDriverPodObserver) ObserveManagedPods(ctx context.Context) (k8ssourc
 	if err != nil {
 		return k8ssource.ObservedCluster{}, err
 	}
+
+	var (
+		rtVersion  string
+		rtHealthy  *bool
+		rtCaps     []string
+		statsByKey map[string]instance.ContainerResourceStats
+	)
+	if rt, rtErr := o.driver.ObserveRuntimeTelemetry(ctx); rtErr == nil {
+		rtVersion = rt.Version
+		h := rt.Healthy
+		rtHealthy = &h
+		rtCaps = append([]string(nil), rt.Capabilities...)
+	}
+
+	slotIDs := make([]string, 0, len(inv.Pods))
+	for _, p := range inv.Pods {
+		if sid := strings.TrimSpace(p.Labels[k8sdriver.LabelSlotID]); sid != "" {
+			slotIDs = append(slotIDs, sid)
+		}
+	}
+	if len(slotIDs) > 0 {
+		if sampled, sErr := o.driver.ObserveContainerStats(ctx, slotIDs); sErr == nil {
+			statsByKey = sampled
+		}
+	}
+
 	pods := make([]k8ssource.ObservedPod, 0, len(inv.Pods))
 	for _, p := range inv.Pods {
 		rawGen := strings.TrimSpace(p.Labels[k8sdriver.LabelSlotGeneration])
 		slotGen, gErr := strconv.ParseUint(rawGen, 10, 64)
 		invalidGen := rawGen == "" || gErr != nil || slotGen == 0
+		slotID := p.Labels[k8sdriver.LabelSlotID]
+		stat := statsByKey[slotID]
+		projectedMode := stat.ProjectedMountMode
+		if projectedMode == "" {
+			projectedMode = "ro"
+		}
 		// Intentionally strip PodIP, PodUID, NodeName, Namespace, and raw event text.
 		pods = append(pods, k8ssource.ObservedPod{
 			ControllerID:          p.Labels[k8sdriver.LabelControllerID],
 			TenantHash:            p.Labels[k8sdriver.LabelTenantHash],
 			WorkspaceHash:         p.Labels[k8sdriver.LabelWorkspaceHash],
-			SlotID:                p.Labels[k8sdriver.LabelSlotID],
+			SlotID:                slotID,
 			SlotGeneration:        slotGen,
 			InvalidSlotGeneration: invalidGen,
 			CapabilityID:          p.Labels[k8sdriver.LabelCapabilityID],
+			CapabilitySource:      "builtin",
 			IsolationProfile:      p.Labels[k8sdriver.LabelIsolationProfile],
 			RuntimeClassName:      p.RuntimeClassName,
 			NetworkPolicyRef:      p.Labels[k8sdriver.LabelNetworkPolicyRef],
+			StorageBackend:        "pvc",
+			StorageSyncState:      "local_only",
+			ProjectedMountMode:    projectedMode,
 			Phase:                 p.Phase,
 			NotReady:              p.NotReady,
 			Terminating:           strings.TrimSpace(p.DeletionTimestamp) != "",
@@ -50,15 +87,25 @@ func (o *k8sDriverPodObserver) ObserveManagedPods(ctx context.Context) (k8ssourc
 			WaitingReason:         p.WaitingReason,
 			TerminatedReason:      p.TerminatedReason,
 			MemoryLimitBytes:      p.MemoryLimitBytes,
+			PidsLimit:             stat.PIDsLimit,
+			StatsAvailable:        stat.Available,
+			CPUPercent:            stat.CPUPercent,
+			MemoryUsedBytes:       stat.MemoryUsedBytes,
+			PIDsUsed:              stat.PIDsUsed,
+			StatsSampledAt:        stat.SampledAt,
 			CreatedAt:             p.CreatedAt,
 			StartedAt:             p.StartedAt,
 			ReadyTransitionAt:     p.ReadyTransitionAt,
 		})
 	}
 	return k8ssource.ObservedCluster{
-		ObservedAt: inv.ObservedAt,
-		Degraded:   inv.Degraded,
-		Pods:       pods,
+		ObservedAt:            inv.ObservedAt,
+		Degraded:              inv.Degraded,
+		RuntimeVersion:        rtVersion,
+		Healthy:               rtHealthy,
+		Capabilities:          rtCaps,
+		DefaultStorageBackend: "pvc",
+		Pods:                  pods,
 	}, nil
 }
 

@@ -15,11 +15,13 @@ import (
 	"github.com/distribution/reference"
 	"github.com/opencontainers/go-digest"
 	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/driver/applecontainer"
 	dockerdriver "github.com/shell-echo/sandbox/driver/docker"
 	"github.com/shell-echo/sandbox/driver/fake"
 	"github.com/shell-echo/sandbox/instance"
 	instancefile "github.com/shell-echo/sandbox/instance/file"
 	"github.com/shell-echo/sandbox/instance/memory"
+	"github.com/shell-echo/sandbox/internal/telemetry"
 	"github.com/shell-echo/sandbox/provider"
 	"github.com/shell-echo/sandbox/provider/admission"
 	admissionfile "github.com/shell-echo/sandbox/provider/admission/file"
@@ -76,12 +78,105 @@ var serveCmd = &cobra.Command{
 	RunE:         runServe,
 }
 
+// fleetRuntimeDeps carries optional read-only runtime handles and metrics
+// recorders from the composition root into Fleet wiring without importing
+// Fleet packages into core serve.go (keeping -tags nofleet clean).
+type fleetRuntimeDeps struct {
+	instances            instance.Service
+	runtimeDriver        instance.Driver
+	workspaceCoordinator instance.WorkspaceCoordinator
+	statsCache           instance.ContainerStatsDriver
+	runtimeMetrics       *telemetry.RuntimeMetricsRecorder
+}
+
+func deriveIsolationProfile(runtimeCfg *config.RuntimeConfig) string {
+	if runtimeCfg == nil {
+		return "unknown"
+	}
+	switch runtimeCfg.Driver {
+	case config.RuntimeAppleContainerDriver:
+		return "microvm"
+	case config.RuntimeDockerDriver:
+		oci := strings.ToLower(strings.TrimSpace(runtimeCfg.Docker.OCIRuntime))
+		switch {
+		case oci == "" || oci == "runc" || oci == "sysbox-runc":
+			return "standard"
+		case oci == "runsc":
+			return "hardened"
+		case strings.HasPrefix(oci, "kata"):
+			return "microvm"
+		default:
+			return "unknown"
+		}
+	case config.RuntimeKubernetesDriver:
+		if p := strings.ToLower(strings.TrimSpace(runtimeCfg.Kubernetes.DefaultIsolationProfile)); p != "" {
+			return p
+		}
+		return "hardened"
+	case config.RuntimeFakeDriver:
+		return "standard"
+	default:
+		return "unknown"
+	}
+}
+
+func deriveEffectiveProjectedMountPath(runtimeCfg *config.RuntimeConfig) string {
+	if runtimeCfg == nil {
+		return config.DefaultRuntimeProjectedMountPath
+	}
+	switch runtimeCfg.Driver {
+	case config.RuntimeAppleContainerDriver:
+		return runtimeCfg.AppleContainer.EffectiveProjectedMountPath()
+	default:
+		return runtimeCfg.Docker.EffectiveProjectedMountPath()
+	}
+}
+
+func deriveInstanceObserveMetadata(runtimeCfg *config.RuntimeConfig) (storageBackend, projectedMode string, projectedBytes int64) {
+	if runtimeCfg == nil {
+		return "ephemeral", "disabled", 0
+	}
+	switch runtimeCfg.Driver {
+	case config.RuntimeDockerDriver:
+		storageBackend = string(runtimeCfg.Docker.WorkspaceStorage.EffectiveMode())
+		projectedBytes = runtimeCfg.Docker.ProjectedTmpfsBytes
+		if projectedBytes > 0 {
+			projectedMode = "rw"
+		} else {
+			projectedMode = "disabled"
+		}
+	case config.RuntimeAppleContainerDriver:
+		storageBackend = "ephemeral"
+		projectedBytes = runtimeCfg.AppleContainer.ProjectedTmpfsBytes
+		if projectedBytes > 0 {
+			projectedMode = "rw"
+		} else {
+			projectedMode = "disabled"
+		}
+	case config.RuntimeKubernetesDriver:
+		storageBackend = "pvc"
+		projectedMode = "ro"
+	default:
+		storageBackend = "ephemeral"
+		projectedBytes = runtimeCfg.Docker.ProjectedTmpfsBytes
+		if projectedBytes > 0 {
+			projectedMode = "rw"
+		} else {
+			projectedMode = "disabled"
+		}
+	}
+	return storageBackend, projectedMode, projectedBytes
+}
+
 func runServe(cmd *cobra.Command, _ []string) (result error) {
 	if config.ProductProcess != nil && config.ProductProcess.Enabled {
 		return errors.New("product_process.enabled requires the independent `product serve` command")
 	}
 	if config.ProviderProcess != nil && config.ProviderProcess.Enabled {
 		return errors.New("provider_process.enabled requires the independent `provider serve` command")
+	}
+	if config.ComposableHA != nil && config.ComposableHA.Enabled {
+		return errors.New("composable_ha.enabled requires the independent `composable serve` command")
 	}
 	if err := validateServeConfiguration(config.Application, config.Server, config.Runtime, config.Repository); err != nil {
 		return err
@@ -100,11 +195,23 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, closeProvider()) }()
-	runtimeDriver, closeRuntime, err := newRuntimeDriver(cmd.Context(), config.Runtime)
+	isProd := config.Application != nil && config.Application.Mode == config.ApplicationProductionMode
+	runtimeDriver, closeRuntime, err := newRuntimeDriverForMode(cmd.Context(), config.Runtime, isProd)
 	if err != nil {
 		return err
 	}
 	defer func() { result = errors.Join(result, closeRuntime()) }()
+
+	statsCache, closeStatsCache := newFleetContainerStatsCache(cmd.Context(), config.Fleet, runtimeDriver)
+	defer closeStatsCache()
+
+	runtimeMetrics := telemetry.NewRuntimeMetricsRecorder()
+	egressMetrics := telemetry.NewEgressMetricsRecorder()
+	if config.Runtime != nil {
+		rk := string(config.Runtime.Driver)
+		runtimeMetrics.SetRuntimeInfo(rk, deriveIsolationProfile(config.Runtime))
+		runtimeMetrics.SetRuntimeHealthy(rk, true)
+	}
 
 	repository, err := newInstanceRepository(config.Repository)
 	if err != nil {
@@ -119,9 +226,17 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 	}
 	defer func() { result = errors.Join(result, closeWorkspace()) }()
 
-	var serviceOptions []instance.ServiceOption
+	storageBackend, projectedMode, projectedBytes := deriveInstanceObserveMetadata(config.Runtime)
+	projectedMountPath := deriveEffectiveProjectedMountPath(config.Runtime)
+	serviceOptions := []instance.ServiceOption{
+		instance.WithObserveMetadata(storageBackend, projectedMode, projectedBytes),
+		instance.WithProjectedMountPath(projectedMountPath),
+	}
 	if workspaceCoordinator != nil {
 		serviceOptions = append(serviceOptions, instance.WithWorkspaceCoordinator(workspaceCoordinator))
+	}
+	if statsCache != nil {
+		serviceOptions = append(serviceOptions, instance.WithContainerStatsObserver(statsCache))
 	}
 	instances, err := instance.NewService(repository, runtimeDriver, serviceOptions...)
 	if err != nil {
@@ -130,7 +245,7 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 	if err := instances.Recover(cmd.Context()); err != nil {
 		return fmt.Errorf("recover instances: %w", err)
 	}
-	composableRT, closeComposable, err := newComposableRuntime(
+	composableRT, closeComposable, err := newComposableRuntimeWithTelemetry(
 		cmd.Context(),
 		config.Application,
 		config.Server,
@@ -142,13 +257,23 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 		config.Composable,
 		runtimeDriver,
 		workspaceCoordinator,
+		composableTelemetryDeps{
+			runtimeMetrics: runtimeMetrics,
+			egressMetrics:  egressMetrics,
+		},
 	)
 	if err != nil {
 		return err
 	}
 	defer func() { result = errors.Join(result, closeComposable()) }()
 
-	var apiOpts []api.ServerOption
+	extraMetrics := []telemetry.PrometheusWriter{runtimeMetrics, egressMetrics}
+	if composableRT.platformMetrics != nil {
+		extraMetrics = append(extraMetrics, composableRT.platformMetrics)
+	}
+	apiOpts := []api.ServerOption{
+		api.WithExtraMetrics(extraMetrics...),
+	}
 	if composableRT.auth != nil {
 		apiOpts = append(apiOpts, api.WithLocalAuthenticator(composableRT.auth))
 	}
@@ -172,6 +297,13 @@ func runServe(cmd *cobra.Command, _ []string) (result error) {
 		config.Fleet,
 		composableRT,
 		fleetPrepared,
+		fleetRuntimeDeps{
+			instances:            instances,
+			runtimeDriver:        runtimeDriver,
+			workspaceCoordinator: workspaceCoordinator,
+			statsCache:           statsCache,
+			runtimeMetrics:       runtimeMetrics,
+		},
 	)
 	if err != nil {
 		return err
@@ -1303,6 +1435,9 @@ func validateServeConfiguration(application *config.ApplicationConfig, serverCon
 	if application.Mode == config.ApplicationProductionMode && runtimeConfig.Driver == config.RuntimeFakeDriver {
 		return errors.New("production mode requires a real runtime driver")
 	}
+	if application.Mode == config.ApplicationProductionMode && runtimeConfig.Driver == config.RuntimeAppleContainerDriver {
+		return errors.New("production mode rejects development-only runtime.driver=\"apple_container\" (ADR 0047)")
+	}
 	if application.Mode == config.ApplicationProductionMode && repositoryConfig.Driver == config.RepositoryMemoryDriver {
 		return errors.New("production mode requires a persistent repository")
 	}
@@ -1323,7 +1458,8 @@ func validateServeConfiguration(application *config.ApplicationConfig, serverCon
 			if !isSHA256PinnedImage(runtimeConfig.Docker.Image) {
 				return errors.New("production mode requires runtime.docker.image pinned by sha256 digest")
 			}
-			if err := validateProductionDockerHost(runtimeConfig.Docker.Host); err != nil {
+			effectiveHost, _ := dockerdriver.ResolveEffectiveDockerHost(runtimeConfig.Docker.Host, true)
+			if err := validateProductionDockerHost(effectiveHost); err != nil {
 				return err
 			}
 		}
@@ -1366,12 +1502,19 @@ func validateProductionDockerHost(configuredHost string) error {
 }
 
 func newRuntimeDriver(ctx context.Context, runtimeConfig *config.RuntimeConfig) (instance.Driver, func() error, error) {
+	return newRuntimeDriverForMode(ctx, runtimeConfig, false)
+}
+
+func newRuntimeDriverForMode(ctx context.Context, runtimeConfig *config.RuntimeConfig, productionMode bool) (instance.Driver, func() error, error) {
 	if runtimeConfig == nil {
 		return nil, nil, errors.New("runtime config is required")
 	}
 	switch runtimeConfig.Driver {
 	case config.RuntimeFakeDriver:
-		return fake.NewDriver(), func() error { return nil }, nil
+		drv := fake.NewDriver()
+		drv.SetProjectedMountPath(runtimeConfig.Docker.EffectiveProjectedMountPath())
+		drv.SetProjectedWritable(runtimeConfig.Docker.ProjectedTmpfsBytes > 0)
+		return drv, func() error { return nil }, nil
 	case config.RuntimeDockerDriver:
 		cfg := runtimeConfig.Docker
 		driver, err := dockerdriver.New(ctx, dockerdriver.Options{
@@ -1389,6 +1532,44 @@ func newRuntimeDriver(ctx context.Context, runtimeConfig *config.RuntimeConfig) 
 			Command:                 append([]string(nil), cfg.Command...),
 			Namespace:               cfg.Namespace,
 			ControllerID:            cfg.ControllerID,
+			ProjectedTmpfsBytes:     cfg.ProjectedTmpfsBytes,
+			ProjectedMountPath:      cfg.EffectiveProjectedMountPath(),
+		},
+			dockerdriver.WithExecBrokerBinary(cfg.ExecBrokerBinary),
+			dockerdriver.WithProductionMode(productionMode),
+			dockerdriver.WithAutoDetectSocket(cfg.EffectiveAutoDetectSocket()),
+		)
+		if err != nil {
+			return nil, nil, err
+		}
+		return driver, driver.Close, nil
+	case config.RuntimeAppleContainerDriver:
+		if productionMode {
+			return nil, nil, errors.New("production mode rejects development-only runtime.driver=\"apple_container\" (ADR 0047)")
+		}
+		cfg := runtimeConfig.AppleContainer
+		driver, err := applecontainer.New(ctx, applecontainer.Config{
+			BinaryPath:              cfg.BinaryPath,
+			Image:                   cfg.Image,
+			PullPolicy:              applecontainer.PullPolicy(cfg.PullPolicy),
+			CPUs:                    cfg.CPUs,
+			MemoryBytes:             cfg.MemoryBytes,
+			PIDsLimit:               cfg.PidsLimit,
+			User:                    cfg.User,
+			Command:                 append([]string(nil), cfg.Command...),
+			Arch:                    cfg.Arch,
+			Rosetta:                 cfg.Rosetta,
+			Namespace:               cfg.Namespace,
+			ControllerID:            cfg.ControllerID,
+			ProjectedTmpfsBytes:     cfg.ProjectedTmpfsBytes,
+			ProjectedMountPath:      cfg.EffectiveProjectedMountPath(),
+			ProjectedBackingRoot:    cfg.ProjectedBackingRoot,
+			SlotShimBinary:          cfg.SlotShimBinary,
+			ExecBrokerBinary:        cfg.ExecBrokerBinary,
+			NetworkMode:             cfg.NetworkMode,
+			OperationTimeoutSeconds: cfg.OperationTimeoutSeconds,
+			PullTimeoutSeconds:      cfg.PullTimeoutSeconds,
+			StopTimeoutSeconds:      cfg.StopTimeoutSeconds,
 		})
 		if err != nil {
 			return nil, nil, err

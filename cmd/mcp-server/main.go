@@ -1,5 +1,5 @@
 // Command mcp-server exposes sandbox lifecycle controls as a standard
-// Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio.
+// Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio or Streamable HTTP.
 package main
 
 import (
@@ -8,25 +8,29 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
 const (
-	mcpProtocolVersion     = "2024-11-05"
-	maxMCPRequestBytes     = 1 << 20
-	maxHTTPBodyBytes       = 4 << 20
-	defaultBackendTimeout  = 30 * time.Second
-	defaultExecHTTPTimeout = 45 * time.Second
-	maxExecTimeoutSeconds  = 300
+	mcpProtocolVersion       = "2025-03-26"
+	mcpLegacyProtocolVersion = "2024-11-05"
+	maxMCPRequestBytes       = 1 << 20
+	maxHTTPBodyBytes         = 4 << 20
+	defaultBackendTimeout    = 30 * time.Second
+	defaultExecHTTPTimeout   = 45 * time.Second
+	maxExecTimeoutSeconds    = 300
 )
 
 var errBackendResponseTooLarge = errors.New("backend response exceeded 4 MiB limit")
@@ -82,13 +86,20 @@ type inflightCancel struct {
 }
 
 type server struct {
-	baseURL        string
-	token          string
-	client         *http.Client
-	maxOutputBytes int
+	baseURL            string
+	token              string
+	client             *http.Client
+	maxOutputBytes     int
+	projectedMountPath string
 
 	inflightMu sync.Mutex
 	inflight   map[string]*inflightCancel
+
+	capMu        sync.RWMutex
+	capSnap      capabilitySnapshot
+	pollInterval time.Duration
+
+	hub *notificationHub
 }
 
 func isLoopbackHost(host string) bool {
@@ -128,12 +139,18 @@ func newServer(baseURL, token string, client *http.Client) (*server, error) {
 			maxOut = min(parsedMax, hardMaxMCPOutputBytes)
 		}
 	}
+	projectedPath, err := validateProjectedMountPath(os.Getenv("SANDBOX_PROJECTED_MOUNT_PATH"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid SANDBOX_PROJECTED_MOUNT_PATH: %w", err)
+	}
 	return &server{
-		baseURL:        baseURL,
-		token:          trimmedToken,
-		client:         client,
-		maxOutputBytes: maxOut,
-		inflight:       make(map[string]*inflightCancel),
+		baseURL:            baseURL,
+		token:              trimmedToken,
+		client:             client,
+		maxOutputBytes:     maxOut,
+		projectedMountPath: projectedPath,
+		inflight:           make(map[string]*inflightCancel),
+		hub:                newNotificationHub(),
 	}, nil
 }
 
@@ -349,6 +366,18 @@ func (s *server) tools() []toolDefinition {
 	}
 }
 
+func (s *server) allInstanceTools() []toolDefinition {
+	tools := s.tools()
+	tools = append(tools, s.harnessInstanceTools()...)
+	return tools
+}
+
+type backendResponse struct {
+	Status  int
+	Headers http.Header
+	Body    []byte
+}
+
 func (s *server) callBackend(ctx context.Context, method, path string, body []byte) (int, string, error) {
 	return s.callBackendWithTimeout(ctx, defaultBackendTimeout, method, path, body)
 }
@@ -362,6 +391,15 @@ func (s *server) callBackendWithTimeout(ctx context.Context, timeout time.Durati
 }
 
 func (s *server) callBackendWithTimeoutAndHeaders(ctx context.Context, timeout time.Duration, method, path string, body []byte, extraHeaders map[string]string) (int, string, error) {
+	contentType := ""
+	if len(body) > 0 {
+		contentType = "application/json"
+	}
+	resp, err := s.callBackendRaw(ctx, timeout, method, path, contentType, body, extraHeaders)
+	return resp.Status, string(resp.Body), err
+}
+
+func (s *server) callBackendRaw(ctx context.Context, timeout time.Duration, method, path, contentType string, body []byte, extraHeaders map[string]string) (backendResponse, error) {
 	if timeout <= 0 {
 		timeout = defaultBackendTimeout
 	}
@@ -373,56 +411,38 @@ func (s *server) callBackendWithTimeoutAndHeaders(ctx context.Context, timeout t
 	}
 	req, err := http.NewRequestWithContext(reqCtx, method, s.baseURL+path, r)
 	if err != nil {
-		return 0, "", err
+		return backendResponse{}, err
 	}
 	for k, v := range extraHeaders {
 		req.Header.Set(k, v)
 	}
-	if len(body) > 0 {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" && req.Header.Get("Content-Type") == "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	if s.token != "" {
 		req.Header.Set("Authorization", "Bearer "+s.token)
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return 0, "", err
+		return backendResponse{}, err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxHTTPBodyBytes+1))
 	if err != nil {
-		return resp.StatusCode, "", err
+		return backendResponse{Status: resp.StatusCode, Headers: resp.Header.Clone()}, err
 	}
 	if int64(len(raw)) > maxHTTPBodyBytes {
-		return resp.StatusCode, "", errBackendResponseTooLarge
+		return backendResponse{Status: resp.StatusCode, Headers: resp.Header.Clone()}, errBackendResponseTooLarge
 	}
-	return resp.StatusCode, string(raw), nil
+	return backendResponse{Status: resp.StatusCode, Headers: resp.Header.Clone(), Body: raw}, nil
 }
 
 func (s *server) discoverComposableCapabilities(ctx context.Context) ([]string, bool) {
-	status, body, err := s.callBackend(ctx, http.MethodGet, "/composable/capabilities", nil)
-	if err != nil || status != http.StatusOK {
+	_, enabled, avail, _, err := s.refreshCapabilities(ctx)
+	if err != nil || !avail {
 		return nil, false
 	}
-	var envelope struct {
-		Success bool `json:"success"`
-		Data    []struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal([]byte(body), &envelope); err != nil || !envelope.Success {
-		return nil, false
-	}
-	caps := make([]string, 0, len(envelope.Data))
-	for _, item := range envelope.Data {
-		if id := strings.TrimSpace(item.ID); id != "" {
-			caps = append(caps, id)
-		}
-	}
-	if len(caps) == 0 {
-		return nil, false
-	}
-	return caps, true
+	return enabled, true
 }
 
 func containsString(list []string, target string) bool {
@@ -435,15 +455,21 @@ func containsString(list []string, target string) bool {
 }
 
 func (s *server) composableTools(enabledCaps []string) []toolDefinition {
+	snap := s.currentCapabilitySnapshot()
 	capItemSchema := map[string]any{
 		"type":        "string",
 		"enum":        enabledCaps,
-		"description": "Enabled capability identifier from server discovery",
+		"description": capabilitySchemaDescription(snap.capabilities),
 	}
 	return []toolDefinition{
 		{
 			Name:        "sandbox_capabilities_list",
 			Description: "List composable capabilities enabled and authorized for the current caller.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+		},
+		{
+			Name:        "sandbox_capabilities_reload",
+			Description: "Hot-reload composable capability plugins on the sandbox server and immediately refresh discovered MCP tools.",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 		},
 		{
@@ -662,13 +688,34 @@ func (s *server) composableTools(enabledCaps []string) []toolDefinition {
 }
 
 func (s *server) listTools(ctx context.Context) []toolDefinition {
-	tools := s.tools()
+	tools := s.allInstanceTools()
 	if caps, ok := s.discoverComposableCapabilities(ctx); ok {
-		capItemSchema := map[string]any{"type": "string", "enum": caps}
+		snap := s.currentCapabilitySnapshot()
+		capItemSchema := map[string]any{
+			"type":        "string",
+			"enum":        caps,
+			"description": capabilitySchemaDescription(snap.capabilities),
+		}
 		tools = append(tools, s.composableTools(caps)...)
 		tools = append(tools, s.harnessComposableTools(capItemSchema)...)
 	}
 	return applyToolAnnotations(tools)
+}
+
+func negotiateMCPProtocolVersion(params json.RawMessage) string {
+	trimmed := bytes.TrimSpace(params)
+	if len(trimmed) == 0 {
+		return mcpProtocolVersion
+	}
+	var p struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	if err := json.Unmarshal(trimmed, &p); err == nil {
+		if strings.TrimSpace(p.ProtocolVersion) == mcpLegacyProtocolVersion {
+			return mcpLegacyProtocolVersion
+		}
+	}
+	return mcpProtocolVersion
 }
 
 func (s *server) handleRequest(ctx context.Context, req rpcRequest) *rpcResponse {
@@ -681,10 +728,20 @@ func (s *server) handleRequest(ctx context.Context, req rpcRequest) *rpcResponse
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Result: map[string]any{
-				"protocolVersion": mcpProtocolVersion,
-				"capabilities":    map[string]any{"tools": map[string]any{}},
-				"serverInfo":      map[string]any{"name": "sandbox-mcp", "version": "1.0.0"},
+				"protocolVersion": negotiateMCPProtocolVersion(req.Params),
+				"capabilities": map[string]any{
+					"tools": map[string]any{
+						"listChanged": true,
+					},
+				},
+				"serverInfo": map[string]any{"name": "sandbox-mcp", "version": "1.0.0"},
 			},
+		}
+	case "ping":
+		return &rpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result:  map[string]any{},
 		}
 	case "tools/list":
 		return &rpcResponse{
@@ -740,9 +797,12 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 	}
 
 	var (
-		status int
-		body   string
-		err    error
+		status              int
+		body                string
+		formattedText       string
+		useFormatted        bool
+		mutatesCapabilities bool
+		err                 error
 	)
 	switch name {
 	case "sandbox_health":
@@ -1027,6 +1087,15 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		}
 		payload, _ := json.Marshal(map[string]any{"capabilities": caps})
 		return string(payload), false
+	case "sandbox_capabilities_reload":
+		if argErr := rejectExtraArgs(); argErr != nil {
+			return argErr.Error(), true
+		}
+		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
+			return "composable capabilities are unavailable or unauthorized", true
+		}
+		mutatesCapabilities = true
+		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/capabilities/reload", nil)
 	case "sandbox_network_policies_list":
 		if argErr := rejectExtraArgs(); argErr != nil {
 			return argErr.Error(), true
@@ -1098,6 +1167,7 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			reqMap["network_policy_ref"] = safeRef
 		}
 		payload, _ := json.Marshal(reqMap)
+		mutatesCapabilities = true
 		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces", payload)
 	case "sandbox_workspace_inspect":
 		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
@@ -1152,6 +1222,7 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			reqBody["expected_generation"] = gen
 		}
 		payload, _ := json.Marshal(reqBody)
+		mutatesCapabilities = true
 		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/slots", payload)
 		if err == nil && status >= 200 && status < 300 && mode != "" {
 			var env struct {
@@ -1198,6 +1269,7 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 			}
 			hdrs = map[string]string{"If-Match": fmt.Sprintf("\"%d\"", gen)}
 		}
+		mutatesCapabilities = true
 		status, body, err = s.callBackendWithHeaders(ctx, http.MethodDelete, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/slots/"+url.PathEscape(capID), nil, hdrs)
 	case "sandbox_snapshot_create":
 		if _, ok := s.discoverComposableCapabilities(ctx); !ok {
@@ -1361,6 +1433,7 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		if len(reqMap) > 0 {
 			payload, _ = json.Marshal(reqMap)
 		}
+		mutatesCapabilities = true
 		status, body, err = s.callBackend(ctx, http.MethodPost, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/capabilities/"+url.PathEscape(capID)+"/ensure", payload)
 	case "sandbox_workspace_exec":
 		var a struct {
@@ -1544,11 +1617,11 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 		}
 		status, body, err = s.callBackend(ctx, http.MethodDelete, "/composable/workspaces/"+url.PathEscape(safeWSID)+"/code/contexts/"+url.PathEscape(safeCtxID), nil)
 	default:
-		if handled, hStatus, hBody, hMsg, hIsErr, hErr := s.callHarnessTool(ctx, name, rawArgs); handled {
+		if handled, hStatus, hBody, hFormatted, hUseFormatted, hMsg, hIsErr, hErr := s.callHarnessTool(ctx, name, rawArgs); handled {
 			if hIsErr {
 				return hMsg, true
 			}
-			status, body, err = hStatus, hBody, hErr
+			status, body, formattedText, useFormatted, err = hStatus, hBody, hFormatted, hUseFormatted, hErr
 		} else {
 			return fmt.Sprintf("unknown tool %q", name), true
 		}
@@ -1564,6 +1637,12 @@ func (s *server) dispatchTool(ctx context.Context, name string, rawArgs json.Raw
 	}
 	if status >= 300 {
 		return sanitizeBackendError(status, body), true
+	}
+	if mutatesCapabilities {
+		s.triggerPostMutationRefresh(ctx)
+	}
+	if useFormatted {
+		return formatBoundedMCPText(formattedText, s.maxOutputBytes), false
 	}
 	return formatBoundedMCPText(fmt.Sprintf("HTTP %d\n%s", status, body), s.maxOutputBytes), false
 }
@@ -1619,10 +1698,30 @@ func allowedMCPErrorCodeMessage(code string) (string, bool) {
 		return "web gateway unavailable", true
 	case "capability_disabled":
 		return "capability is disabled", true
-	case "not_found":
+	case "not_found", "instance.not_found":
 		return "resource not found", true
 	case "conflict":
 		return "resource conflict", true
+	case "instance.file_not_found":
+		return "file not found", true
+	case "instance.file_is_directory":
+		return "path is a directory", true
+	case "instance.file_permission_denied":
+		return "file permission denied", true
+	case "instance.file_symlink_blocked":
+		return "symlink traversal blocked", true
+	case "instance.invalid_spec":
+		return "invalid request specification", true
+	case "instance.already_exists":
+		return "resource already exists", true
+	case "instance.workspace_busy":
+		return "workspace conflict or stale generation", true
+	case "instance.unsupported":
+		return "operation not supported by backend runtime", true
+	case "system.payload_too_large":
+		return "payload too large", true
+	case "system.unsupported_media_type":
+		return "unsupported media type", true
 	default:
 		return "", false
 	}
@@ -1663,6 +1762,33 @@ func (s *server) cancelInflight(rawID json.RawMessage) {
 func (s *server) serveStdio(ctx context.Context, in io.Reader, out io.Writer) error {
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 0, 64<<10), maxMCPRequestBytes)
+
+	var outMu sync.Mutex
+	enc := json.NewEncoder(out)
+	writeJSON := func(v any) error {
+		outMu.Lock()
+		defer outMu.Unlock()
+		return enc.Encode(v)
+	}
+
+	sub := s.subscribeNotifications()
+	var notifyWG sync.WaitGroup
+	notifyWG.Add(1)
+	go func() {
+		defer notifyWG.Done()
+		for notif := range sub.C() {
+			if err := writeJSON(notif); err != nil {
+				return
+			}
+		}
+	}()
+
+	stopPoller := s.startCapabilityPoller(ctx)
+	defer func() {
+		stopPoller()
+		sub.Unsubscribe()
+		notifyWG.Wait()
+	}()
 
 	type workItem struct {
 		req      rpcRequest
@@ -1711,10 +1837,9 @@ func (s *server) serveStdio(ctx context.Context, in io.Reader, out io.Writer) er
 		scanErrCh <- scanner.Err()
 	}()
 
-	enc := json.NewEncoder(out)
 	for item := range workCh {
 		if item.parseErr {
-			_ = enc.Encode(rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: -32700, Message: "parse error"}})
+			_ = writeJSON(rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: -32700, Message: "parse error"}})
 			continue
 		}
 		var resp *rpcResponse
@@ -1730,7 +1855,7 @@ func (s *server) serveStdio(ctx context.Context, in io.Reader, out io.Writer) er
 		}
 		item.cancel()
 		if resp != nil {
-			if err := enc.Encode(resp); err != nil {
+			if err := writeJSON(resp); err != nil {
 				return err
 			}
 		}
@@ -1738,18 +1863,135 @@ func (s *server) serveStdio(ctx context.Context, in io.Reader, out io.Writer) er
 	return <-scanErrCh
 }
 
-func main() {
-	baseURL := os.Getenv("SANDBOX_URL")
+type cliConfig struct {
+	Transport          string
+	BaseURL            string
+	Token              string
+	PollInterval       time.Duration
+	ProjectedMountPath string
+	HTTP               streamableHTTPConfig
+}
+
+func parseCLIConfig(args []string, getenv func(string) string) (cliConfig, error) {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	fs := flag.NewFlagSet("mcp-server", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+
+	var (
+		transport          string
+		listenAddr         string
+		authTokenFile      string
+		allowedOriginsRaw  string
+		tlsCertFile        string
+		tlsKeyFile         string
+		allowInsecureHTTP  bool
+		pollInterval       time.Duration
+		projectedMountPath string
+	)
+	fs.StringVar(&transport, "transport", "stdio", "MCP transport: stdio or streamable-http")
+	fs.StringVar(&listenAddr, "listen", defaultHTTPListenAddr, "Listen address for streamable-http transport")
+	fs.StringVar(&authTokenFile, "auth-token-file", "", "Path to mode-0600 Bearer auth token file for streamable-http")
+	fs.StringVar(&allowedOriginsRaw, "allowed-origins", "", "Comma-separated strict Origin allowlist for streamable-http CORS")
+	fs.StringVar(&tlsCertFile, "tls-cert-file", "", "Path to TLS certificate PEM file for streamable-http")
+	fs.StringVar(&tlsKeyFile, "tls-key-file", "", "Path to TLS private key PEM file for streamable-http")
+	fs.BoolVar(&allowInsecureHTTP, "allow-insecure-http", false, "Allow plaintext HTTP on non-loopback streamable-http listener (dev only)")
+	fs.DurationVar(&pollInterval, "poll-interval", defaultPollInterval, "Interval for background /composable/capabilities discovery polling (0 disables)")
+	fs.StringVar(&projectedMountPath, "projected-mount-path", "", "Container projected mount path allowed for native /files tools (default /mnt/projected; env SANDBOX_PROJECTED_MOUNT_PATH)")
+
+	if err := fs.Parse(args); err != nil {
+		return cliConfig{}, err
+	}
+	if fs.NArg() > 0 {
+		return cliConfig{}, fmt.Errorf("unexpected positional arguments: %v", fs.Args())
+	}
+
+	transport = strings.ToLower(strings.TrimSpace(transport))
+	if transport != "stdio" && transport != "streamable-http" {
+		return cliConfig{}, fmt.Errorf("invalid --transport %q: must be 'stdio' or 'streamable-http'", transport)
+	}
+	if pollInterval < 0 {
+		return cliConfig{}, errors.New("invalid --poll-interval: must be >= 0")
+	}
+
+	rawProjected := strings.TrimSpace(projectedMountPath)
+	if rawProjected == "" {
+		rawProjected = strings.TrimSpace(getenv("SANDBOX_PROJECTED_MOUNT_PATH"))
+	}
+	normProjected, err := validateProjectedMountPath(rawProjected)
+	if err != nil {
+		return cliConfig{}, fmt.Errorf("invalid --projected-mount-path: %w", err)
+	}
+
+	baseURL := strings.TrimSpace(getenv("SANDBOX_URL"))
 	if baseURL == "" {
 		baseURL = "http://127.0.0.1:8080"
 	}
-	srv, err := newServer(baseURL, os.Getenv("SANDBOX_TOKEN"), nil)
+
+	var allowedOrigins []string
+	if strings.TrimSpace(allowedOriginsRaw) != "" {
+		for _, part := range strings.Split(allowedOriginsRaw, ",") {
+			if p := strings.TrimSpace(part); p != "" {
+				allowedOrigins = append(allowedOrigins, p)
+			}
+		}
+	}
+
+	cfg := cliConfig{
+		Transport:          transport,
+		BaseURL:            baseURL,
+		Token:              getenv("SANDBOX_TOKEN"),
+		PollInterval:       pollInterval,
+		ProjectedMountPath: normProjected,
+		HTTP: streamableHTTPConfig{
+			ListenAddr:        strings.TrimSpace(listenAddr),
+			AuthTokenFile:     strings.TrimSpace(authTokenFile),
+			AllowedOrigins:    allowedOrigins,
+			TLSCertFile:       strings.TrimSpace(tlsCertFile),
+			TLSKeyFile:        strings.TrimSpace(tlsKeyFile),
+			AllowInsecureHTTP: allowInsecureHTTP,
+			PollInterval:      pollInterval,
+		},
+	}
+	if transport == "streamable-http" {
+		if err := validateStreamableHTTPConfig(&cfg.HTTP); err != nil {
+			return cliConfig{}, err
+		}
+	}
+	return cfg, nil
+}
+
+func main() {
+	cfg, err := parseCLIConfig(os.Args[1:], os.Getenv)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if err := srv.serveStdio(context.Background(), os.Stdin, os.Stdout); err != nil {
+	srv, err := newServer(cfg.BaseURL, cfg.Token, nil)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+	if err := srv.SetProjectedMountPath(cfg.ProjectedMountPath); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	srv.SetPollInterval(cfg.PollInterval)
+
+	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+
+	switch cfg.Transport {
+	case "stdio":
+		if err := srv.serveStdio(ctx, os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "streamable-http":
+		if err := srv.serveStreamableHTTP(ctx, cfg.HTTP); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 }

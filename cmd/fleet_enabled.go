@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"github.com/shell-echo/sandbox/config"
+	"github.com/shell-echo/sandbox/instance"
+	"github.com/shell-echo/sandbox/internal/composable"
+	"github.com/shell-echo/sandbox/internal/composable/live"
 	"github.com/shell-echo/sandbox/internal/fleet"
 	"github.com/shell-echo/sandbox/internal/fleet/solocontrol"
 	"github.com/shell-echo/sandbox/internal/fleet/solosource"
@@ -18,6 +21,7 @@ import (
 	"github.com/shell-echo/sandbox/server"
 	"github.com/shell-echo/sandbox/server/api/middleware"
 	fleetserver "github.com/shell-echo/sandbox/server/fleet"
+	"github.com/shell-echo/sandbox/storage/workspace"
 )
 
 func noOpFleetClose() error { return nil }
@@ -71,11 +75,9 @@ func loadAndValidateFleetAuth(
 	if err := fleetCfg.Validate(); err != nil {
 		return nil, fmt.Errorf("validate fleet configuration: %w", err)
 	}
-	if compCfg == nil || !compCfg.Enabled {
-		return nil, errors.New("fleet.enabled in Solo mode requires composable.enabled=true as its read-only inventory source")
-	}
-	// H3: Solo Fleet requires Composable, which mandates Local bearer_file auth;
-	// validate Local auth upfront BEFORE any runtime/store mutation occurs.
+	// H3: Solo Fleet supports BOTH Composable workspaces AND standalone
+	// /instances (even when composable.enabled = false), and ALWAYS mandates
+	// Local bearer_file auth upfront BEFORE any runtime/store mutation occurs.
 	if serverCfg == nil || serverCfg.APIAuth.Mode != config.LocalAPIAuthBearerFile || serverCfg.APIAuth.CredentialsFile == "" {
 		return nil, errors.New("fleet.enabled in Solo mode requires server.api_auth.mode=\"bearer_file\" with a valid credentials_file")
 	}
@@ -98,18 +100,20 @@ func loadAndValidateFleetAuth(
 			return nil, fmt.Errorf("fleet.audit_log_file must not alias server.api_auth.credentials_file: %w", err)
 		}
 	}
-	webEnabled := compCfg.Gateway.Enabled
-	for id, c := range capsCfg {
-		if c.Enabled != nil && *c.Enabled && (id == "vscode" || id == "jupyter" || c.Adapter == "web-http" || c.Adapter == "web-vscode" || c.Adapter == "web-jupyter") {
-			webEnabled = true
-			break
+	if compCfg != nil && compCfg.Enabled {
+		webEnabled := compCfg.Gateway.Enabled
+		for id, c := range capsCfg {
+			if c.Enabled != nil && *c.Enabled && (id == "vscode" || id == "jupyter" || c.Adapter == "web-http" || c.Adapter == "web-vscode" || c.Adapter == "web-jupyter") {
+				webEnabled = true
+				break
+			}
 		}
-	}
-	if webEnabled && fleetCfg.Port == compCfg.Gateway.Port {
-		return nil, errors.New("fleet.port must differ from composable.gateway.port")
-	}
-	if compCfg.Live.Enabled && fleetCfg.Port == compCfg.Live.Port {
-		return nil, errors.New("fleet.port must differ from composable.live.port")
+		if webEnabled && fleetCfg.Port == compCfg.Gateway.Port {
+			return nil, errors.New("fleet.port must differ from composable.gateway.port")
+		}
+		if compCfg.Live.Enabled && fleetCfg.Port == compCfg.Live.Port {
+			return nil, errors.New("fleet.port must differ from composable.live.port")
+		}
 	}
 	adminAuth, err := fleet.LoadAdminAuthenticator(fleetCfg.Auth.CredentialsFile)
 	if err != nil {
@@ -159,12 +163,18 @@ func newFleetServer(
 	fleetCfg *config.FleetConfig,
 	composableRT *composableAssembly,
 	prepared *fleetPreparedStartup,
+	extra ...fleetRuntimeDeps,
 ) (server.Server, func() error, error) {
 	if fleetCfg == nil || !fleetCfg.Enabled {
 		if appCfg != nil && appCfg.Mode == config.ApplicationProductionMode && fleetCfg != nil && fleetCfg.IsNonDefault() {
 			return nil, noOpFleetClose, errors.New("production mode rejects Local Solo Fleet Console configuration; deploy an independent Enterprise read-only Fleet source once qualified")
 		}
 		return nil, noOpFleetClose, nil
+	}
+
+	var deps fleetRuntimeDeps
+	if len(extra) > 0 {
+		deps = extra[0]
 	}
 
 	var adminAuth *fleet.AdminAuthenticator
@@ -196,14 +206,24 @@ func newFleetServer(
 		}
 	}()
 
-	if composableRT == nil || composableRT.deps == nil || composableRT.deps.Manager == nil {
-		return nil, noOpFleetClose, errors.New("fleet console requires an initialized Solo composable manager")
+	var mgr *composable.Manager
+	if composableRT != nil && composableRT.deps != nil {
+		mgr = composableRT.deps.Manager
+	}
+	var standaloneObs instance.InstanceInventoryObserver
+	if deps.instances != nil {
+		if obs, ok := deps.instances.(instance.InstanceInventoryObserver); ok {
+			standaloneObs = obs
+		}
+	}
+	if mgr == nil && standaloneObs == nil {
+		return nil, noOpFleetClose, errors.New("fleet console requires an initialized Solo composable manager or standalone instance service")
 	}
 
 	// H1: Re-check live Local authenticator disjointness AND install a pre-commit
 	// reload validator so SIGHUP Local Auth reloads can never introduce a token
 	// digest that collides with an active Fleet admin token!
-	if composableRT.auth != nil {
+	if composableRT != nil && composableRT.auth != nil {
 		if adminAuth.HasAnyTokenHash(composableRT.auth.TokenHashes()) {
 			return nil, noOpFleetClose, errors.New("fleet.auth.credentials_file must not share any token_sha256 with server.api_auth.credentials_file")
 		}
@@ -237,21 +257,81 @@ func newFleetServer(
 		return nil, noOpFleetClose, err
 	}
 
-	var runtimeDriver, ociRuntime string
+	var runtimeDriverName, ociRuntime string
 	if runtimeCfg != nil {
-		runtimeDriver = string(runtimeCfg.Driver)
+		runtimeDriverName = string(runtimeCfg.Driver)
 		ociRuntime = runtimeCfg.Docker.OCIRuntime
 	}
+	sourceName := solosource.DefaultSourceName
+	if mgr == nil {
+		sourceName = solosource.DefaultInstancesSourceName
+	}
+
+	// Wire read-only telemetry observers (stats cache, live/gateway/recording
+	// sessions, workspace storage) onto Composable Manager strictly outside locks.
+	var statsCache *asyncContainerStatsCache
+	if sc, ok := deps.statsCache.(*asyncContainerStatsCache); ok && sc != nil {
+		statsCache = sc
+	}
+	if mgr != nil {
+		if statsCache != nil {
+			mgr.SetSlotStatsObserver(statsCache)
+			cleanupFns = append(cleanupFns, func() { mgr.SetSlotStatsObserver(nil) })
+		}
+		var liveAuth *live.Authority
+		if composableRT != nil && composableRT.liveSrv != nil {
+			liveAuth = composableRT.liveSrv.Authority()
+		}
+		var gwSrv = composableRT.gatewaySrv
+		var recSvc = composableRT.recordingSvc
+		if liveAuth != nil || gwSrv != nil || recSvc != nil || deps.runtimeMetrics != nil {
+			mgr.SetSessionTelemetryObserver(&sessionTelemetryObserverBridge{
+				liveAuth: liveAuth,
+				gateway:  gwSrv,
+				recSvc:   recSvc,
+				metrics:  deps.runtimeMetrics,
+			})
+			cleanupFns = append(cleanupFns, func() { mgr.SetSessionTelemetryObserver(nil) })
+		}
+		if wsMgr, ok := deps.workspaceCoordinator.(*workspace.Manager); ok && wsMgr != nil {
+			mgr.SetWorkspaceStorageObserver(&workspaceStorageObserverBridge{mgr: wsMgr})
+			cleanupFns = append(cleanupFns, func() { mgr.SetWorkspaceStorageObserver(nil) })
+		}
+	}
+
 	var warmObserver solosource.WarmPoolObserver
-	if composableRT.allocator != nil {
+	if composableRT != nil && composableRT.allocator != nil {
 		warmObserver = composableRT.allocator
 	}
+	var standaloneBridge solosource.StandaloneInstanceObserver
+	if standaloneObs != nil {
+		standaloneBridge = &standaloneInstanceObserverBridge{
+			observer:    standaloneObs,
+			metrics:     deps.runtimeMetrics,
+			runtimeKind: runtimeDriverName,
+		}
+	}
+	var rtTelemetryDriver instance.RuntimeTelemetryDriver
+	if deps.runtimeDriver != nil {
+		if td, ok := deps.runtimeDriver.(instance.RuntimeTelemetryDriver); ok {
+			rtTelemetryDriver = td
+		}
+	}
+	runtimeInfoBridge := &runtimeInfoObserverBridge{
+		driver:            rtTelemetryDriver,
+		fallbackKind:      runtimeDriverName,
+		fallbackIsolation: deriveIsolationProfile(runtimeCfg),
+		metrics:           deps.runtimeMetrics,
+	}
+
 	source, err := solosource.New(solosource.Options{
-		Name:          solosource.DefaultSourceName,
-		Manager:       composableRT.deps.Manager,
-		WarmPool:      warmObserver,
-		RuntimeDriver: runtimeDriver,
-		OCIRuntime:    ociRuntime,
+		Name:                sourceName,
+		Manager:             mgr,
+		WarmPool:            warmObserver,
+		StandaloneInstances: standaloneBridge,
+		RuntimeInfo:         runtimeInfoBridge,
+		RuntimeDriver:       runtimeDriverName,
+		OCIRuntime:          ociRuntime,
 	})
 	if err != nil {
 		return nil, noOpFleetClose, err
@@ -261,24 +341,33 @@ func newFleetServer(
 		logger.Errorf("fleet console internal fault category=%s", category)
 	}
 
+	fleetMetrics := fleet.NewMetrics()
 	proj, err := fleet.NewProjection(fleet.ProjectionConfig{
 		SyncInterval:   time.Duration(fleetCfg.SyncIntervalSeconds) * time.Second,
 		MinSyncGap:     time.Duration(fleetCfg.MinSyncIntervalMs) * time.Millisecond,
 		StaleAfter:     time.Duration(fleetCfg.StaleAfterSeconds) * time.Second,
 		MaxWorkspaces:  fleetCfg.MaxWorkspaces,
+		MaxInstances:   512,
 		MaxQuarantined: fleetCfg.MaxQuarantined,
 		MaxEventQueue:  fleetCfg.MaxEventQueue,
 		OnError:        sanitizedErrLog,
-	}, []fleet.InventorySource{source}, redactor, fleet.NewMetrics())
+	}, []fleet.InventorySource{source}, redactor, fleetMetrics)
 	if err != nil {
 		return nil, noOpFleetClose, err
 	}
 
-	mgr := composableRT.deps.Manager
-	mgr.SetStateChangeObserver(func() {
-		proj.NotifyChange(solosource.DefaultSourceName)
-	})
-	cleanupFns = append(cleanupFns, func() { mgr.SetStateChangeObserver(nil) })
+	if statsCache != nil {
+		statsCache.SetOnNewSample(func() {
+			proj.NotifyChange(sourceName)
+		})
+		cleanupFns = append(cleanupFns, func() { statsCache.SetOnNewSample(nil) })
+	}
+	if mgr != nil {
+		mgr.SetStateChangeObserver(func() {
+			proj.NotifyChange(sourceName)
+		})
+		cleanupFns = append(cleanupFns, func() { mgr.SetStateChangeObserver(nil) })
+	}
 
 	proj.Start(ctx)
 	cleanupFns = append(cleanupFns, proj.Close)
@@ -303,14 +392,14 @@ func newFleetServer(
 		}
 		cleanupFns = append(cleanupFns, func() { _ = auditLog.Close() })
 	}
-	if fleetCfg.AnyOptionalCapabilityEnabled() {
+	if mgr != nil && fleetCfg.AnyOptionalCapabilityEnabled() {
 		ctrl, ctrlErr := solocontrol.New(solocontrol.Options{
 			Manager:          mgr,
 			Redactor:         redactor,
 			Gateway:          composableRT.gatewaySrv,
 			Live:             composableRT.liveSrv,
 			Recordings:       composableRT.recordingSvc,
-			OnStateMutated:   func() { proj.NotifyChange(solosource.DefaultSourceName) },
+			OnStateMutated:   func() { proj.NotifyChange(sourceName) },
 			DefaultTicketTTL: fleetCfg.Capabilities.Live.MaxTicketTTLSeconds,
 			DefaultLeaseTTL:  fleetCfg.Capabilities.Live.ControlLeaseTTLSeconds,
 		})
@@ -340,14 +429,15 @@ func newFleetServer(
 		TLSMode:        false,
 		Authenticator:  adminAuth,
 		Projection:     proj,
+		Metrics:        fleetMetrics,
 		Capabilities: fleetserver.CapabilityOptions{
-			OpsEnabled:                fleetCfg.Capabilities.Ops.Enabled,
-			FramePreviewEnabled:       fleetCfg.Capabilities.FramePreview.Enabled,
+			OpsEnabled:                opsPort != nil,
+			FramePreviewEnabled:       framePort != nil,
 			FrameRequireBreakGlass:    fleetCfg.Capabilities.FramePreview.RequireBreakGlassTicket,
-			LiveEnabled:               fleetCfg.Capabilities.Live.Enabled,
+			LiveEnabled:               livePort != nil,
 			LiveAllowTakeover:         fleetCfg.Capabilities.Live.AllowTakeover,
 			LiveRequireBreakGlass:     fleetCfg.Capabilities.Live.RequireBreakGlassTicket,
-			PlaybackEnabled:           fleetCfg.Capabilities.Playback.Enabled,
+			PlaybackEnabled:           recPort != nil,
 			PlaybackAllowControl:      fleetCfg.Capabilities.Playback.AllowControl,
 			PlaybackRequireBreakGlass: fleetCfg.Capabilities.Playback.RequireBreakGlassTicket,
 		},
@@ -367,14 +457,26 @@ func newFleetServer(
 	}
 
 	committed = true
-	composableRT.reloadFleetAuth = adminAuth.Reload
+	if composableRT != nil {
+		composableRT.reloadFleetAuth = adminAuth.Reload
+	}
 	closeFn := func() error {
-		composableRT.reloadFleetAuth = nil
-		if composableRT.auth != nil {
-			composableRT.auth.SetReloadValidator(nil)
+		if composableRT != nil {
+			composableRT.reloadFleetAuth = nil
+			if composableRT.auth != nil {
+				composableRT.auth.SetReloadValidator(nil)
+			}
 		}
 		adminAuth.SetReloadValidator(nil)
-		mgr.SetStateChangeObserver(nil)
+		if statsCache != nil {
+			statsCache.SetOnNewSample(nil)
+		}
+		if mgr != nil {
+			mgr.SetStateChangeObserver(nil)
+			mgr.SetSlotStatsObserver(nil)
+			mgr.SetSessionTelemetryObserver(nil)
+			mgr.SetWorkspaceStorageObserver(nil)
+		}
 		proj.Close()
 		if auditLog != nil {
 			_ = auditLog.Close()

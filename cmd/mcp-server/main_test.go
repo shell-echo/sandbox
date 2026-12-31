@@ -556,3 +556,85 @@ func TestMCPSlotDetachRejectsInvalidExpectedGeneration(t *testing.T) {
 		t.Fatal("expected valid expected_generation=3 to invoke backend DELETE with If-Match")
 	}
 }
+
+func TestMCPProtocolVersionNegotiationPingAndToolCatalog(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/composable/capabilities" {
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":"coding","adapter":"exec","source":"builtin"}]}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer backend.Close()
+
+	srv, err := newServer(backend.URL, "tok", backend.Client())
+	if err != nil {
+		t.Fatalf("newServer: %v", err)
+	}
+
+	// Default & 2025-03-26 initialize advertise listChanged=true.
+	resp2025 := srv.handleRequest(context.Background(), rpcRequest{
+		JSONRPC: "2.0",
+		ID:      json.RawMessage(`1`),
+		Method:  "initialize",
+		Params:  json.RawMessage(`{"protocolVersion":"2025-03-26","clientInfo":{"name":"test"}}`),
+	})
+	raw2025, _ := json.Marshal(resp2025)
+	if !strings.Contains(string(raw2025), `"protocolVersion":"2025-03-26"`) || !strings.Contains(string(raw2025), `"listChanged":true`) {
+		t.Fatalf("unexpected 2025-03-26 initialize response: %s", raw2025)
+	}
+
+	// Legacy 2024-11-05 client negotiates 2024-11-05 cleanly.
+	respLegacy := srv.handleRequest(context.Background(), rpcRequest{
+		JSONRPC: "2.0",
+		ID:      json.RawMessage(`2`),
+		Method:  "initialize",
+		Params:  json.RawMessage(`{"protocolVersion":"2024-11-05"}`),
+	})
+	rawLegacy, _ := json.Marshal(respLegacy)
+	if !strings.Contains(string(rawLegacy), `"protocolVersion":"2024-11-05"`) || !strings.Contains(string(rawLegacy), `"listChanged":true`) {
+		t.Fatalf("unexpected 2024-11-05 initialize response: %s", rawLegacy)
+	}
+
+	// Ping returns empty result object.
+	pingResp := srv.handleRequest(context.Background(), rpcRequest{
+		JSONRPC: "2.0",
+		ID:      json.RawMessage(`3`),
+		Method:  "ping",
+	})
+	if pingResp == nil || pingResp.Error != nil {
+		t.Fatalf("ping failed: %+v", pingResp)
+	}
+
+	// Verify all new tools appear in tools/list with annotations.
+	tools := srv.listTools(context.Background())
+	have := make(map[string]bool, len(tools))
+	for _, td := range tools {
+		if td.Annotations == nil {
+			t.Fatalf("tool %q missing annotations", td.Name)
+		}
+		have[td.Name] = true
+	}
+	for _, want := range []string{
+		"sandbox_file_read",
+		"sandbox_file_write",
+		"sandbox_file_delete",
+		"sandbox_workspace_file_read",
+		"sandbox_workspace_file_write",
+		"sandbox_workspace_file_delete",
+		"sandbox_workspace_exec_start",
+		"sandbox_workspace_exec_poll",
+		"sandbox_workspace_exec_cancel",
+		"sandbox_capabilities_reload",
+	} {
+		if !have[want] {
+			t.Fatalf("tools/list missing expected tool %q", want)
+		}
+	}
+
+	// File error codes sanitize cleanly without leaking backend messages.
+	if got := sanitizeBackendError(http.StatusForbidden, `{"code":"instance.file_symlink_blocked","message":"/host/secret/path"}`); !strings.Contains(got, "instance.file_symlink_blocked") || strings.Contains(got, "/host/secret/path") {
+		t.Fatalf("unexpected sanitized file error: %q", got)
+	}
+}

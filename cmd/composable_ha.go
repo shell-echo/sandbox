@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/shell-echo/sandbox/config"
+	k8sdriver "github.com/shell-echo/sandbox/driver/kubernetes"
 	"github.com/shell-echo/sandbox/internal/composable"
 	"github.com/shell-echo/sandbox/internal/composable/k8sruntime"
 	"github.com/shell-echo/sandbox/internal/composable/pgstore"
 	"github.com/shell-echo/sandbox/internal/composable/valkeynotify"
+	"github.com/shell-echo/sandbox/internal/multitenant"
 )
 
 // ProductionHAComposableConfig configures the dedicated multi-replica
@@ -17,12 +20,31 @@ import (
 // `sandbox serve` (ADR 0066 Pillar E). Local `sandbox serve` retains its
 // unchanged production fail-closed guard in cmd/composable.go.
 type ProductionHAComposableConfig struct {
-	Registry       *composable.Registry
-	PGStore        *pgstore.Store
-	K8sRuntime     *k8sruntime.Runtime
-	PreviewBroker  *composable.PreviewBroker
-	ValkeyNotifier *valkeynotify.Notifier // optional soft-state revocation fan-out only
-	OnPeerRevoke   func(ev valkeynotify.RevocationEvent)
+	Registry         *composable.Registry
+	PGStore          *pgstore.Store
+	K8sRuntime       *k8sruntime.Runtime
+	PreviewBroker    *composable.PreviewBroker
+	ValkeyNotifier   *valkeynotify.Notifier // optional soft-state revocation fan-out only
+	OnPeerRevoke     func(ev valkeynotify.RevocationEvent)
+	IsolationProfile multitenant.IsolationProfile
+	RuntimeMetrics   composable.FileSecurityMetricsSink
+}
+
+// NewK8sSecretManagerFromConfig constructs a multi-replica Kubernetes Secret
+// manager implementing both k8sruntime.SecretProvisioner and
+// driver/kubernetes.SlotKeyResolver from validated HA configuration.
+func NewK8sSecretManagerFromConfig(
+	client k8sdriver.SecretClient,
+	k8sCfg config.RuntimeKubernetesConfig,
+	supTLS config.ComposableHASupervisorTLSConf,
+) (*k8sruntime.K8sSecretManager, error) {
+	return k8sruntime.NewK8sSecretManager(k8sruntime.K8sSecretManagerConfig{
+		Client:                         client,
+		Namespace:                      k8sCfg.Namespace,
+		ControllerID:                   k8sCfg.ControllerID,
+		SupervisorTLSSecretName:        supTLS.SecretName,
+		SupervisorTLSRequireClientAuth: supTLS.EffectiveRequireClientAuth(),
+	})
 }
 
 // ProductionHAComposableRuntime holds the assembled single-authority HA
@@ -94,13 +116,25 @@ func NewProductionHAComposableRuntime(ctx context.Context, cfg ProductionHACompo
 		return nil, false, nil
 	})
 
+	isoProfile := string(cfg.IsolationProfile)
+	if isoProfile == "" {
+		isoProfile = string(multitenant.IsolationHardened)
+	}
 	opts := []composable.ManagerOption{
 		composable.WithRegistry(cfg.Registry),
 		composable.WithStateStore(cfg.PGStore),
 		composable.WithHACoordinator(cfg.PGStore.HACoordinator()),
 		composable.WithRichAllocator(cfg.K8sRuntime),
 		composable.WithRuntimeReconciler(cfg.K8sRuntime),
+		composable.WithSlotExecutor(cfg.K8sRuntime),
+		composable.WithSlotStreamExecutor(cfg.K8sRuntime),
+		composable.WithSlotFileTransfer(cfg.K8sRuntime),
+		composable.WithRuntimeKind("kubernetes"),
+		composable.WithIsolationProfile(isoProfile),
 		composable.WithRequireRecovery(true),
+	}
+	if cfg.RuntimeMetrics != nil {
+		opts = append(opts, composable.WithFileSecurityMetricsSink(cfg.RuntimeMetrics))
 	}
 	if cfg.PreviewBroker != nil {
 		opts = append(opts, composable.WithPreviewBroker(cfg.PreviewBroker))
