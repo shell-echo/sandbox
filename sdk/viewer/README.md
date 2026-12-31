@@ -1,14 +1,9 @@
 # `@shell-echo/sandbox-viewer`
 
-Official zero-CDN, framework-agnostic `<sandbox-viewer>` Web Component for live Sandbox streams:
+Official zero-CDN, framework-agnostic `<sandbox-viewer>` Web Component for live sandbox streams.
+Encapsulated in an Open Shadow DOM with zero external CDN requests and safe SSR/Node.js imports.
 
-- **`product-rfb.v1`**: Locally bundled noVNC RFB canvas (60fps `scaleViewport`, hardware-scaled single cursor, clipboard eventing, CJK/Unicode text input, 0ms `readOnly <-> viewOnly` toggle without reconnecting).
-- **`product-desktop.v1` / `product-browser-live.v1`**: WebRTC VP8 `<video>` + DataChannel fallback.
-- **`product-terminal.v1`**: Locally bundled `@xterm/xterm` + `FitAddon` interactive PTY terminal.
-
-Encapsulated in an Open Shadow DOM with zero external CDN dependencies and safe SSR/Node.js imports.
-
-## Usage
+## Quick Usage
 
 ```html
 <script type="module">
@@ -26,6 +21,12 @@ Encapsulated in an Open Shadow DOM with zero external CDN dependencies and safe 
 
 <sandbox-viewer theme="auto" style="width: 100%; height: 640px;"></sandbox-viewer>
 ```
+
+## Supported Protocols
+
+- **`product-rfb.v1`**: Bundled noVNC RFB canvas (`60fps` `scaleViewport`, hardware-scaled cursor, clipboard events, CJK/Unicode input, 0ms `readOnly <-> viewOnly` toggle without reconnecting).
+- **`product-desktop.v1` / `product-browser-live.v1`**: WebRTC VP8 `<video>` + DataChannel fallback.
+- **`product-terminal.v1`**: Bundled `@xterm/xterm` + `FitAddon` interactive PTY terminal.
 
 ## Public API
 

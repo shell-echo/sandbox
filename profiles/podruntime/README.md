@@ -2,11 +2,12 @@
 
 [简体中文](README.zh-CN.md)
 
-This directory contains the multi-stage non-root (`1000:1000`) container image recipe for [`cmd/sandbox-pod-runtime/`](../../cmd/sandbox-pod-runtime/), supporting `supervisor`, `worker`, and `browser` roles from a single image with zero downstream framework coupling.
+Multi-stage, non-root (`1000:1000`) container image recipe for [`cmd/sandbox-pod-runtime/`](../../cmd/sandbox-pod-runtime/).
+A single image supports `supervisor`, `worker`, and `browser` roles with zero downstream framework coupling.
 
-## Build
+## Quick Build
 
-From the repository root:
+Run from the repository root:
 
 ```bash
 # 1. Lean coding/execution runtime image (without Chromium)
@@ -18,9 +19,9 @@ docker build -f profiles/podruntime/Dockerfile \
   -t shell-echo/sandbox-pod-runtime:browser .
 ```
 
-## Deriving Custom Images with Your Own Software
+## Deriving Custom Images
 
-Teams and downstream developers can layer custom packages, toolchains, or preinstalled scripts directly on top of this base image (see [`examples/pod-runtime/Dockerfile.custom-example`](../../examples/pod-runtime/Dockerfile.custom-example)):
+Layer custom packages, toolchains, or preinstalled scripts directly onto this base image (full template in [`examples/pod-runtime/Dockerfile.custom-example`](../../examples/pod-runtime/Dockerfile.custom-example)):
 
 ```dockerfile
 FROM shell-echo/sandbox-pod-runtime:latest

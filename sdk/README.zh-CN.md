@@ -2,16 +2,9 @@
 
 [English](README.md)
 
-本目录存放官方维护的零依赖客户端 SDK，用于将 AI Agent、Web 前端与自动化流程接入 `sandbox`。
+官方维护的零依赖客户端 SDK，用于将 AI Agent、Web 前端与自动化流程接入 `sandbox`。
 
-## 目录结构
-
-| 路径 | 包名 | 覆盖范围 |
-| :--- | :--- | :--- |
-| [`python/`](python/) | `sandbox-sdk`（`sandbox`） | 纯 Python 3.10+ 标准库实现：`SandboxClient`（覆盖 `/instances` 与带 `ETag`/`If-Match`/`expected_generation` 及 Grant 签发/吊销的 `/composable/*`）、`SandboxSession`（有界执行与分块文件读写，覆盖写采用临时文件原子重命名）、`SandboxManager`，以及可选的 `sandbox.deerflow:DeerFlowSandboxProvider`。 |
-| [`typescript/`](typescript/) | `@shell-echo/sandbox-sdk` | 零运行时依赖 TypeScript / ES2022 SDK：`SandboxClient`（`/instances` 与严格路径/信封校验的 `/composable/*`）与 `SandboxViewer`（WebRTC 实时桌面/浏览器播放器、终端 WebSocket 客户端与零转码 `.webm` 录屏回放）。 |
-
-## 快速运行测试
+## 快速测试
 
 ```bash
 # Python SDK
@@ -20,6 +13,19 @@ PYTHONPATH=sdk/python python3 -m unittest discover -s sdk/python/tests -v
 # TypeScript SDK
 cd sdk/typescript && node --test tests/sdk.test.mjs
 ```
+
+## 目录与包清单
+
+| 路径 | 包名 | 运行环境 | 核心组件 |
+| :--- | :--- | :--- | :--- |
+| [`python/`](python/) | `sandbox-sdk`（`sandbox`） | Python 3.10+ 标准库 | `SandboxClient`、`SandboxSession`、`SandboxManager`、可选 `sandbox.deerflow:DeerFlowSandboxProvider` |
+| [`typescript/`](typescript/) | `@shell-echo/sandbox-sdk` | TypeScript / ES2022 | `SandboxClient`、`SandboxViewer` |
+| [`viewer/`](viewer/README.md) | `@shell-echo/sandbox-viewer` | Web Component（零 CDN） | `<sandbox-viewer>`（RFB、WebRTC 与 PTY 实时流） |
+
+### 能力要点
+
+- **Python（`sdk/python/`）**：覆盖 `/instances` 与 `/composable/*`（`ETag`/`If-Match`/`expected_generation`、Grant 签发/吊销）、有界命令执行、分块文件读写（覆盖写使用临时文件原子重命名）及 DeerFlow 适配器。
+- **TypeScript（`sdk/typescript/`）**：覆盖 `/instances` 与带严格路径/信封校验的 `/composable/*`、WebRTC 实时桌面/浏览器播放、终端 WebSocket 客户端与零转码 `.webm` 录屏回放。
 
 ## 相关指南
 

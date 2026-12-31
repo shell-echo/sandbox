@@ -2,28 +2,30 @@
 
 [简体中文](README.zh-CN.md)
 
-Minimal, zero-dependency examples demonstrating `sandbox`'s Python (`sdk/python/`) and TypeScript (`sdk/typescript/`) SDKs for instance lifecycle, bounded command execution, chunked file transfer, path-traversal confinement, and capability discovery.
+Minimal, zero-dependency examples for the Python (`sdk/python/`) and TypeScript (`sdk/typescript/`) SDKs covering instance lifecycle, bounded exec, chunked file transfer, path-traversal confinement, and capability discovery.
 
-Both scripts support `--mock` (self-contained in-process mock server, zero Docker required) as well as live `--endpoint` execution against `sandbox serve`.
+## Quick Run (Zero Docker)
 
-> **Live Server Prerequisite**: For live `--endpoint` runs, ensure the target container image/volume exposes writable `/mnt/user-data/workspace`, `/mnt/user-data/uploads`, and `/mnt/user-data/outputs` directories owned by the configured workload user (see [`examples/deerflow/sandbox-config.toml`](../deerflow/sandbox-config.toml) and [`docs/deerflow-integration.md`](../../docs/deerflow-integration.md)).
-
-## Python Quickstart
+Both scripts run out of the box with `--mock` (an in-process mock server):
 
 ```bash
-# Self-contained mock run
+# Python SDK
 python3 examples/sdk-quickstart/python_quickstart.py --mock
 
-# Live local sandbox serve
-python3 examples/sdk-quickstart/python_quickstart.py --endpoint http://127.0.0.1:8080
+# TypeScript / Node SDK
+node examples/sdk-quickstart/typescript_quickstart.mjs --mock
 ```
 
-## TypeScript / Node Quickstart
+## Run Against a Live `sandbox serve`
 
 ```bash
-# Self-contained mock run
-node examples/sdk-quickstart/typescript_quickstart.mjs --mock
+# Python SDK
+python3 examples/sdk-quickstart/python_quickstart.py --endpoint http://127.0.0.1:8080
 
-# Live local sandbox serve
+# TypeScript / Node SDK
 SANDBOX_URL=http://127.0.0.1:8080 node examples/sdk-quickstart/typescript_quickstart.mjs
 ```
+
+> [!NOTE]
+> **Live server prerequisite**: Ensure your container image or volume provides writable `/mnt/user-data/workspace`, `/mnt/user-data/uploads`, and `/mnt/user-data/outputs` owned by the configured workload user.
+> See [`examples/deerflow/sandbox-config.toml`](../deerflow/sandbox-config.toml) and [`docs/deerflow-integration.md`](../../docs/deerflow-integration.md).

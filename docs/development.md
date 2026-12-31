@@ -2,18 +2,22 @@
 
 [简体中文](development.zh-CN.md)
 
+Use this guide when setting up a contributor environment, running unit or integration suites, verifying locked contracts, or building browser-facing UIs in `sandbox`.
+
 ## Toolchain
 
-- **Go**: Go 1.26+ (`go.mod` specifies the minimum version; CI runs Go `1.26.8`).
-- **Docker**: Required for container driver, PostgreSQL, Valkey, and smoke integration tests.
-- **kubectl**: Required for validating Kubernetes Kustomize overlays.
-- **Python 3.14+** (optional; CI runs Python `3.15`, verified on `3.14.8` and `3.15.3`): Required for running `sdk/python/` unit tests.
-- **Node.js 24+ / 26 LTS** (optional; CI runs Node `26`, verified on `26.15.1` and `24.21.0`): Required for building and testing `sdk/typescript/`.
-- **Apple Container CLI** (macOS optional): Required only for Apple Container app-image smoke verification (`./scripts/apple-container-smoke.sh`).
+| Tool | Version | Used For |
+| :--- | :--- | :--- |
+| **Go** | `1.26+` (see `go.mod`; CI runs `1.26.8`) | Core binary, services, and Go test suites |
+| **Docker** | Current Engine / Desktop | Container driver, PostgreSQL, Valkey, and smoke integration tests |
+| **`kubectl`** | Current stable | Validating Kubernetes Kustomize overlays |
+| **Python** *(optional)* | `3.14+` (CI runs `3.15`; verified `3.14.8`, `3.15.3`) | `sdk/python/` and workbench unit tests |
+| **Node.js** *(optional)* | `24+` / `26 LTS` (CI runs `26`; verified `24.21.0`, `26.15.1`) | Building and testing `sdk/typescript/` and `sdk/viewer/` |
+| **Apple Container CLI** *(macOS optional)* | Current macOS release | Apple Container app-image smoke checks (`./scripts/apple-container-smoke.sh`) |
 
 ---
 
-## Building and Formatting
+## Building & Formatting
 
 Format all Go code before running tests or committing:
 
@@ -31,16 +35,17 @@ Run these checks before opening or merging any change:
 ```bash
 go test -race -shuffle=on -count=1 ./...
 go vet ./...
+go build -tags nofleet -o /dev/null .
 ```
 
 ### Contract Lock & Conformance Checks
 
-Whenever touching compatibility metadata, DTOs, Provider/Product APIs, or conformance suites:
+Whenever touching compatibility metadata, DTOs, Provider/Product APIs, plugin manifests, security policies, or conformance suites:
 
 ```bash
 go run ./cmd/verify-contract
 go run ./cmd/verify-product-contract
-go run ./cmd/verify-posture
+go run ./cmd/verify-posture -root .
 tmp="$(mktemp -d)" && go build -buildvcs=true -o "$tmp/run-conformance" ./cmd/run-conformance && "$tmp/run-conformance" -source-root . -race -shuffle
 ```
 
@@ -62,7 +67,7 @@ go test -tags integration -race -shuffle=on -count=1 ./driver/docker ./provider/
 go test -tags integration -race -shuffle=on -count=1 ./product/adapter/postgres ./provider/adapter/postgres ./gateway/revocation/redis ./gateway/capacity/redis
 ```
 
-### Smoke Scripts
+### Smoke & Startup Scripts
 
 ```bash
 ./scripts/docker-smoke.sh
@@ -95,9 +100,17 @@ See [`e2e/README.md`](../e2e/README.md) for E2E suite options.
 
 ## Engineering Conventions
 
-- Keep transport, domain policy, repositories, and drivers in separate packages with inward-pointing dependencies.
-- Use `json.Decoder.DisallowUnknownFields()` and strict body size limits on API inputs.
-- Never hardcode personal filesystem paths or tool-specific directories (use `t.TempDir()` or explicit environment variables in tests).
-- Never commit private keys, credentials, raw evidence bundles, or temporary build outputs.
-- Keep documentation human-readable: avoid embedding raw SHA-256 hashes, git commit SHAs, or session logs in Markdown files (pin machine-checked digests in lockfiles or manifests instead).
-- **Unified Web UI Design System (`shadcn/ui`)**: All browser-facing Web UIs in this repository (`server/fleet/assets/`, `productweb/assets/`, `examples/demo/workbench/`, `examples/streaming-viewer/`, and any future operator/developer UIs) must follow the shared **shadcn/ui** Zinc Neutral design system ([ui.shadcn.com](https://ui.shadcn.com))—Light default (`#fafafa` / `#ffffff` / `#e4e4e7` / `#18181b`) with True Neutral Dark (`#09090b` / `#0c0c0e` / `#27272a` / `#fafafa`), crisp `1px` borders, `Geist`/`Inter` + `Geist Mono`/`JetBrains Mono` typography, and restrained Card, Badge, Button, Input, Select, DataTable, Alert, and Sheet primitives—while remaining 100% self-contained (zero external CDN requests, strict CSP, and zero `innerHTML`).
+- **Layering**: Keep transport, domain policy, repositories, and drivers in separate packages with inward-pointing dependencies.
+- **Strict API Inputs**: Enforce `json.Decoder.DisallowUnknownFields()` and strict request body size limits.
+- **Portable Tests**: Never hardcode personal filesystem paths or tool-specific directories; use `t.TempDir()` or explicit environment variables.
+- **Clean Commits**: Never commit private keys, credentials, raw evidence bundles, or temporary build outputs.
+- **Human-Readable Docs**: Keep Markdown prose clean—do not paste raw SHA-256 digests, git commit SHAs, or session logs into documentation (pin machine-checked digests in lockfiles or manifests instead).
+
+### Web UI Design System (`shadcn/ui`)
+
+All browser-facing Web UIs in this repository follow the unified **[shadcn/ui](https://ui.shadcn.com)** Zinc Neutral design system:
+
+- **Scope**: Applies to `server/fleet/assets/`, `productweb/assets/`, `examples/demo/workbench/`, `examples/streaming-viewer/`, and any future operator or developer UIs.
+- **Theme Tokens**: Light default (`#fafafa` / `#ffffff` / `#e4e4e7` / `#18181b`) with True Neutral Dark (`#09090b` / `#0c0c0e` / `#27272a` / `#fafafa`) and crisp `1px` hairline borders.
+- **Typography & Primitives**: `Geist`/`Inter` + `Geist Mono`/`JetBrains Mono` typography with restrained Card, Badge, Button, Input, Select, DataTable, Alert, and Sheet primitives.
+- **Hard Security Rules**: 100% self-contained assets with zero external CDN requests, strict CSP headers, and zero `innerHTML` string interpolation.

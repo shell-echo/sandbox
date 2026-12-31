@@ -2,46 +2,57 @@
 
 [简体中文](README.zh-CN.md)
 
-This example demonstrates two ways to run `sandbox`:
+Runnable demos showing how `sandbox` stays pure Core by default (`fleet.enabled = false` or `-tags nofleet`) and how to enable the optional loopback Solo Fleet Console for read-only observation, fenced Ops, live RFB takeover, and Seekable WebM playback.
 
-1. **Pure Sandbox Core (Default)**: `fleet.enabled = false` (or compiled with `go build -tags nofleet .`) — zero console listeners, zero routes, zero projection state, zero background goroutines, and zero Fleet configuration required.
-2. **Solo Mode + Optional Read-Only Fleet Console**: Opt-in loopback-only sanitized metadata observation (`http://127.0.0.1:8088/login`) across multiple composable workspaces with dedicated `fleet_admin` credentials.
+## Quick Run
+
+```bash
+# 1. Zero-Docker Solo demo (read-only sanitized metadata)
+./examples/fleet-console/run-solo-fleet-demo.sh
+
+# 2. Zero-Docker Solo demo + fenced emergency Ops & audit ledger (fleet:ops)
+FLEET_ENABLE_OPS=1 ./examples/fleet-console/run-solo-fleet-demo.sh
+
+# 3. Real Docker demo: Live RFB 3.8 takeover, Frame Preview & Seekable WebM playback
+./examples/fleet-console/run-docker-fleet-live-demo.sh
+```
 
 ![Sandbox Fleet Console — Optional Read-Only Sanitized Solo Demo](../../docs/assets/demos/fleet-console-live.png)
 
 ---
 
-## Quick Run (Zero-Docker Fake Runtime Demo)
+## Two Ways to Run `sandbox`
 
-The helper script strips inherited `SANDBOX_*` environment variables, generates isolated mode-`0600` credentials for Local API (`local-auth.json`) and Fleet Console (`fleet-admins.json`) in a temporary directory, starts `sandbox serve`, creates two composable workspaces, and keeps Fleet Console running until `Ctrl+C` (override ports with `API_PORT` / `FLEET_PORT`, avoiding port `80`):
-
-```bash
-# Default: strictly read-only sanitized metadata
-./examples/fleet-console/run-solo-fleet-demo.sh
-
-# Optional: also enable fenced emergency ops + audit ledger (fleet:ops)
-FLEET_ENABLE_OPS=1 ./examples/fleet-console/run-solo-fleet-demo.sh
-
-# Optional: enable all opt-in capability switches in config (ops, frame_preview, live/takeover, playback)
-FLEET_ENABLE_ALL=1 ./examples/fleet-console/run-solo-fleet-demo.sh
-```
-
-> [!NOTE]
-> The quick-run script uses `runtime.driver = "fake"` (zero Docker required), which directly exercises **Read-Only Metadata** and **`FLEET_ENABLE_OPS=1` (Fenced Ops + Audit Ledger)**. Real **On-Demand Frame Preview**, **Live Terminal/RFB View & Takeover**, and **Seekable WebM Recording/Playback** require a Docker runtime with `[composable.live]` and `[composable.recording]` enabled (otherwise Fleet Console honestly reports those capabilities as unavailable).
-
-Then open `http://127.0.0.1:8088/login` and paste the dedicated `fleet_admin` token printed by the script (never pass the token in a URL). The UI supports live English/Chinese switching, System/Light/Dark themes, and collapsible `sidebar-08` navigation (`Ctrl/Cmd+B`).
+1. **Pure Sandbox Core (Default)**: `fleet.enabled = false` (or compiled with `go build -tags nofleet .`) — zero console listeners, routes, projection state, background goroutines, or Fleet config.
+2. **Solo Mode + Optional Fleet Console**: Opt-in loopback-only sanitized observation (`http://127.0.0.1:8088/login`) across composable workspaces with dedicated `fleet_admin` credentials.
 
 ---
 
-## Real Docker Demo: Live RFB 3.8 Viewing, Human Takeover & Seekable WebM Playback
+## Zero-Docker Solo Demo Details
 
-To experience **real sandbox desktop observation, live mouse/keyboard human takeover, on-demand PNG frame preview, and Seekable WebM recording playback** inside Fleet Console, run the Docker-backed launcher (auto-detects local `sandbox/full:local` / `sandbox/full:veronica` or builds `profiles/full`):
+`run-solo-fleet-demo.sh` handles setup automatically:
 
-```bash
-./examples/fleet-console/run-docker-fleet-live-demo.sh
-```
+- Strips inherited `SANDBOX_*` environment variables.
+- Generates isolated mode-`0600` credentials for Local API (`local-auth.json`) and Fleet Console (`fleet-admins.json`) in a temp directory.
+- Starts `sandbox serve`, creates two composable workspaces, and runs until `Ctrl+C` (override ports with `API_PORT` / `FLEET_PORT`, avoiding port `80`).
+- Set `FLEET_ENABLE_ALL=1` to flip all opt-in capability switches in config (`ops`, `frame_preview`, `live/takeover`, `playback`).
 
-The script boots a real Docker `full` workspace (`ws-desktop-live`) with `[composable.live]`, `[composable.frame_capture]`, `[composable.recording]`, and all `[fleet.capabilities.*]` toggles enabled, opens an interactive desktop target page inside `DISPLAY=:99`, captures an initial Seekable WebM recording, and prints the login URL (`http://127.0.0.1:18088/login`) and ephemeral `fleet_admin` token.
+Open `http://127.0.0.1:8088/login` and paste the printed `fleet_admin` token (never put tokens in URLs).
+The UI supports live EN/ZH switching, System/Light/Dark themes, and collapsible `sidebar-08` navigation (`Ctrl/Cmd+B`).
+
+> [!NOTE]
+> `run-solo-fleet-demo.sh` uses `runtime.driver = "fake"` (no Docker), which exercises **Read-Only Metadata** and **`FLEET_ENABLE_OPS=1`**.
+> Real **Frame Preview**, **Live Terminal/RFB Takeover**, and **Seekable WebM Playback** require Docker with `[composable.live]` and `[composable.recording]` enabled (otherwise the UI reports them as unavailable).
+
+---
+
+## Real Docker Demo: Live RFB 3.8, Takeover & WebM Playback
+
+`run-docker-fleet-live-demo.sh` auto-detects `sandbox/full:local` / `sandbox/full:veronica` (or builds `profiles/full`), then:
+
+- Boots a Docker `full` workspace (`ws-desktop-live`) with `[composable.live]`, `[composable.frame_capture]`, `[composable.recording]`, and all `[fleet.capabilities.*]` toggles enabled.
+- Opens an interactive target page inside `DISPLAY=:99` and records an initial Seekable WebM clip.
+- Prints the login URL (`http://127.0.0.1:18088/login`) and ephemeral `fleet_admin` token.
 
 | Live RFB 3.8 Observation & Human Takeover | On-Demand Frame Preview | Seekable WebM HTTP 206 Playback |
 | :---: | :---: | :---: |
@@ -49,14 +60,14 @@ The script boots a real Docker `full` workspace (`ws-desktop-live`) with `[compo
 
 ---
 
-### Optional: Verify Pure Core Without Fleet Console
+## Verify Pure Core Without Fleet Console
 
 ```bash
 # Default config: fleet.enabled = false (no Fleet credentials required)
 ./sandbox init --profile dev --out ./local-dev
 ./sandbox serve --config ./local-dev/config.toml
 
-# Compile-time stripped pure Core binary (zero Fleet code or static UI assets)
+# Compile-time stripped pure Core binary (zero Fleet code or UI assets)
 go build -tags nofleet -o sandbox-core .
 ```
 
@@ -64,9 +75,17 @@ go build -tags nofleet -o sandbox-core .
 
 ## Files
 
-- [`config.example.toml`](config.example.toml) — Minimal Solo development configuration showing separate `[server.api_auth]` and `[fleet.auth]` credential domains.
-- [`enterprise.example.toml`](enterprise.example.toml) — Enterprise production configuration for `sandbox fleet serve` (HTTPS + OIDC JWKS + Kubernetes `k8ssource` + commented templates for ADR 0065 multi-cluster `kubernetes_clusters`, Hub-Spoke mTLS `peers` with `sandbox fleet peer`, Ed25519 delegation, and HA Redis/Valkey `session_store`).
-- [`run-solo-fleet-demo.sh`](run-solo-fleet-demo.sh) — Zero-Docker Solo launcher (`runtime.driver = "fake"`) for read-only metadata and fenced Ops.
-- [`run-docker-fleet-live-demo.sh`](run-docker-fleet-live-demo.sh) — Real Docker launcher demonstrating On-Demand Frame Preview, Live RFB 3.8 `<canvas>` viewing, fenced Human Takeover, and Seekable WebM Range playback.
+| File | Purpose |
+| :--- | :--- |
+| [`config.example.toml`](config.example.toml) | Minimal Solo dev config with separate `[server.api_auth]` and `[fleet.auth]` domains. |
+| [`enterprise.example.toml`](enterprise.example.toml) | Enterprise `sandbox fleet serve` config (HTTPS, OIDC JWKS, `k8ssource`, plus ADR 0065 templates for multi-cluster `kubernetes_clusters`, `sandbox fleet peer` mTLS `peers`, Ed25519 delegation, and Redis/Valkey `session_store`). |
+| [`run-solo-fleet-demo.sh`](run-solo-fleet-demo.sh) | Zero-Docker Solo launcher (`runtime.driver = "fake"`) for read-only metadata and fenced Ops. |
+| [`run-docker-fleet-live-demo.sh`](run-docker-fleet-live-demo.sh) | Real Docker launcher for Frame Preview, Live RFB 3.8 `<canvas>` takeover, and Seekable WebM Range playback. |
 
-See [Fleet Console Guide](../../docs/fleet-console.md), [ADR 0059](../../docs/adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md), [ADR 0060](../../docs/adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md), [ADR 0064](../../docs/adr/0064-enterprise-production-fleet-console.md), and [ADR 0065](../../docs/adr/0065-distributed-fleet-federation-and-ha-sessions.md) for the complete Solo, Enterprise, and Multi-Cluster Federation security boundaries.
+## Related Documentation
+
+- [Fleet Console Guide](../../docs/fleet-console.md)
+- [ADR 0059](../../docs/adr/0059-sandbox-fleet-console-and-layered-core-boundaries.md) (Layered Core Boundaries)
+- [ADR 0060](../../docs/adr/0060-fleet-console-optional-capabilities-ops-and-breakglass.md) (Optional Capabilities, Ops & Breakglass)
+- [ADR 0064](../../docs/adr/0064-enterprise-production-fleet-console.md) (Enterprise Production Fleet Console)
+- [ADR 0065](../../docs/adr/0065-distributed-fleet-federation-and-ha-sessions.md) (Distributed Federation & HA Sessions)

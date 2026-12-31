@@ -2,14 +2,15 @@
 
 [English](README.md)
 
-本目录提供 [`cmd/sandbox-pod-runtime/`](../../cmd/sandbox-pod-runtime/) 的多阶段非 root（`1000:1000`）最小容器镜像构建配方，可在单个镜像内以 `supervisor`、`worker`、`browser` 三种角色启动，零业务框架耦合。
+[`cmd/sandbox-pod-runtime/`](../../cmd/sandbox-pod-runtime/) 的多阶段非 root（`1000:1000`）最小容器镜像构建配方。
+单个镜像即可按 `supervisor`、`worker`、`browser` 三种角色启动，零业务框架耦合。
 
-## 构建命令
+## 快速构建
 
-从仓库根目录执行：
+在仓库根目录执行：
 
 ```bash
-# 1. 精简通用编码/执行运行时镜像（默认不安装 Chromium）
+# 1. 精简通用编码/执行运行时镜像（默认不含 Chromium）
 docker build -f profiles/podruntime/Dockerfile -t shell-echo/sandbox-pod-runtime:latest .
 
 # 2. 含无头 Chromium 的完整运行时镜像
@@ -18,9 +19,9 @@ docker build -f profiles/podruntime/Dockerfile \
   -t shell-echo/sandbox-pod-runtime:browser .
 ```
 
-## 派生自定义软件镜像
+## 派生自定义镜像
 
-业务团队或下游开发者可以基于本镜像叠加自己的工具链、脚本或系统依赖（完整模板见 [`examples/pod-runtime/Dockerfile.custom-example`](../../examples/pod-runtime/Dockerfile.custom-example)）：
+在基础镜像上按需叠加工具链、系统依赖或预装脚本（完整模板见 [`examples/pod-runtime/Dockerfile.custom-example`](../../examples/pod-runtime/Dockerfile.custom-example)）：
 
 ```dockerfile
 FROM shell-echo/sandbox-pod-runtime:latest

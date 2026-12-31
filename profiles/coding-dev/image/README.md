@@ -1,11 +1,9 @@
 # `coding-dev` Lightweight CLI Base Image
 
-A lean Alpine 3.24 developer CLI base image (`bash`, `git`, `curl`, `jq`, `ripgrep`, `python3`, `nodejs`/`npm`, non-root `1000:1000`, ~226 MiB) designed for Local Composable Workspaces where an AI agent starts with one lightweight container and plugs in heavy capabilities (`browser`, `desktop`, `vscode`, `jupyter`) on demand over the shared `/mnt/user-data` workspace. It pre-creates `/mnt/projected` for bounded `ReadonlyRootfs`-compatible projected mounts.
+A lean Alpine 3.24 non-root (`1000:1000`, ~226 MiB) developer CLI image for Local Composable Workspaces.
+Start an agent with this lightweight base, then attach heavier capabilities (`browser`, `desktop`, `vscode`, `jupyter`) on demand over the shared `/mnt/user-data` workspace.
 
-> The contract-locked Provider baseline image remains `profiles/coding-shell/image/` (13 MiB) and is untouched.
-> For glibc / manylinux Python wheels and preinstalled data/document libraries (`pandas`, `matplotlib`, `openpyxl`, `python-docx`, `python-pptx`, `duckdb`, `pdfplumber`, `uv`), see [`profiles/coding-data/image/`](../../coding-data/image/README.md).
-
-## Build
+## Quick Build
 
 ```bash
 # Local development build:
@@ -19,6 +17,15 @@ docker build \
   profiles/coding-dev/image
 ```
 
+## What's Included
+
+- **Tools**: `bash`, `git`, `curl`, `jq`, `ripgrep`, `python3`, `nodejs`/`npm`
+- **Hardened layout**: Non-root `1000:1000`, `ReadonlyRootfs`-compatible, with `/mnt/projected` pre-created for bounded projected tmpfs mounts.
+
+> [!NOTE]
+> - The contract-locked Provider baseline image (`profiles/coding-shell/image/`, ~13 MiB) remains untouched.
+> - Need Debian `glibc` / `manylinux` Python wheels and preinstalled data/document libraries (`pandas`, `matplotlib`, `openpyxl`, `python-docx`, `python-pptx`, `duckdb`, `pdfplumber`, `uv`)? Use [`profiles/coding-data/image/`](../../coding-data/image/README.md).
+
 ## Example Composable Configuration
 
 ```toml
@@ -30,7 +37,7 @@ default_workload_user = "1000:1000"
 enabled = true
 image = "sandbox/coding-dev:local"
 
-# Heavy plug-in capabilities remain 0/0 zero-resident until ensured/used:
+# Heavy plug-in capabilities stay 0/0 zero-resident until attached:
 [capabilities.browser]
 enabled = true
 warm_min_ready = 0

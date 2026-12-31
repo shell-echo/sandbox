@@ -2,58 +2,63 @@
 
 [简体中文](docker.zh-CN.md)
 
-This guide builds and runs the `sandbox` application itself with
-Docker. It does not make Docker the sandbox execution backend. The commands
-below deliberately use the in-memory fake runtime and expose only the local
-management API.
+This guide builds and runs the `sandbox` application itself inside Docker using the in-memory fake runtime and local `/instances` management API. It does **not** configure Docker as the sandbox execution backend.
 
-See [Application Deployment](deployment.md) for the cross-platform boundary
-and support matrix.
+See [Application Deployment](deployment.md) for the cross-platform boundary and support matrix.
 
-## Verified scope
+---
 
-The repository smoke test verifies:
+## Verified Scope
 
-1. the root `Dockerfile` builds a Linux application image;
-2. the image declares numeric user and group `1000:1000`;
-3. the container runs with a read-only root filesystem, all Linux capabilities
-   dropped, and privilege escalation disabled;
-4. port `8080` is published only on host loopback;
-5. `/health` succeeds; and
-6. one local fake instance can be created and listed.
+The repository smoke test verifies that:
 
-It does not verify the protected Provider API, Docker-backed sandbox execution,
-multi-controller operation, hostile multi-tenant isolation, or production
-readiness.
+1. The root `Dockerfile` builds a Linux application image.
+2. The image declares numeric user and group `1000:1000`.
+3. The container runs with a read-only root filesystem, all Linux capabilities dropped, and privilege escalation disabled.
+4. Port `8080` is published only on host loopback.
+5. `/health` responds successfully.
+6. One local fake instance can be created and listed.
+
+> [!NOTE]
+> This smoke test does **not** verify the protected Provider API, Docker-backed sandbox execution, multi-controller operation, hostile multi-tenant isolation, or production readiness.
+
+---
 
 ## Prerequisites
 
-- Docker CLI and a reachable Linux Docker Engine;
-- `curl`; and
-- an unused loopback TCP port, `18081` by default.
+- Docker CLI and a reachable Linux Docker Engine
+- `curl`
+- An unused loopback TCP port (`18081` by default)
 
-## Run the smoke test
+---
+
+## Run the Smoke Test
+
+Run the automated smoke test (uses a unique image tag and container name, removing both on success or failure):
 
 ```bash
 ./scripts/docker-smoke.sh
 ```
 
-The script uses a unique image tag and container name. It removes both on
-success and failure. To retain the image for inspection:
+Retain the built image for inspection:
 
 ```bash
 SANDBOX_DOCKER_SMOKE_KEEP_IMAGE=1 \
   ./scripts/docker-smoke.sh
 ```
 
-To choose another loopback port:
+Use a custom host loopback port:
 
 ```bash
 SANDBOX_DOCKER_SMOKE_PORT=28081 \
   ./scripts/docker-smoke.sh
 ```
 
-## Manual development run
+---
+
+## Manual Development Run
+
+Build the image and run the hardened development container bound to host loopback:
 
 ```bash
 docker build --tag sandbox:local .
@@ -71,20 +76,17 @@ docker run --rm \
   sandbox:local
 ```
 
-In another shell:
+Verify health in another shell:
 
 ```bash
 curl --fail http://127.0.0.1:8080/health
 ```
 
-The local `/instances` API has no end-user authentication. Do not publish this
-port on an untrusted network. A protected Provider deployment requires its own
-configuration, credentials, durable state, caller identity, and Gateway
-composition.
+> [!WARNING]
+> The local `/instances` API has no end-user authentication. Never publish this port on an untrusted network. A protected Provider deployment requires its own configuration, credentials, durable state, caller identity, and Gateway composition.
 
-## Docker-backed sandboxes are separate
+---
 
-The container above has no Docker socket. Mounting a host Docker socket would
-grant the application substantial control over the host daemon and is not part
-of this application-deployment smoke test. Docker-backed Provider capabilities
-must use their separately reviewed configuration and integration tests.
+## Docker-Backed Sandboxes Are Separate
+
+The container above has no Docker socket mounted. Mounting a host Docker socket grants the application substantial control over the host daemon and is intentionally excluded from this application-deployment smoke test. Docker-backed Provider capabilities require their separately reviewed configuration and integration tests.

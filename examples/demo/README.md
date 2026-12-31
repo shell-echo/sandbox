@@ -2,27 +2,46 @@
 
 English | [简体中文](README.zh-CN.md)
 
-## 1. Interactive Live Workbench (Recommended · 30fps Cloud Desktop + Full Chrome + Real PTY)
+Runnable demos covering the 30fps Interactive Live Workbench, all 4 hardened Docker profiles, a 5-second zero-Docker smoke test, Go composable slots, and the optional Fleet Console.
 
-Launch a real Docker sandbox paired with a clean shadcn/ui Interactive Workbench (`http://127.0.0.1:18888`, supporting Light/Dark themes and one-click `EN / 中文` switching via the header toggle or `?lang=en` / `?lang=zh`). Experience:
-
-- **30–60fps Native Cloud Desktop & Full GUI Chromium (`TigerVNC` + `noVNC` RFB)**: Real XFCE4 desktop (top panel, dock, Mousepad editor, Thunar file manager, XFCE terminal) running **full GUI Chromium 156** with simultaneous CDP — AI Agents and humans share the **exact same live browser window** with native mouse hover/drag/right-click/scroll and direct keyboard input.
-- **Real Interactive Linux PTY Terminal (`xterm.js 5.5` + WebSocket PTY)**: Genuine `/bin/bash -i` TTY with ANSI colors, Tab completion, `vim`, `python3` REPL, `Ctrl+C`, and dynamic window fit (assets bundled locally, zero external CDN).
-- **Docked 10-Panel Official Chrome DevTools + Tier 1 Redacted Security Audit**:
-  - **Official Full DevTools (`devtools_app.html`)**: Docked right or bottom alongside the live 30fps browser viewport (`Elements`, `Console`, `Sources`, `Network`, `Performance`, `Memory`, `Application`, `Security`, `Lighthouse`, `Recorder`), with instant `403 SESSION_REVOKED` fencing on revoke and graceful on-demand Chrome relaunch if the user closes Chrome.
-  - **Tier 1 (`browser.inspect.readonly`)**: Switchable Gateway-redacted audit panel capturing Console logs/exceptions, Network waterfall with automatic redaction (`Authorization`, `Cookie`, `X-API-Key` → `[REDACTED]`), read-only DOM/CSS inspection, and `Debugger.getScriptSource` viewing (backed by the core Go policy & redactor in `gateway/cdpfence/inspect_policy.go`).
-- **Zero-Copy Shared `/mnt/user-data` File Explorer**: Browse and preview HTML dashboards, PNG screenshots, JSON reports, and source code shared across Coding and Full/Desktop slots.
-- **Unified Capability Slots Panel (with Opt-in Live `/composable/*` Bridge)**: Inspect the shared workspace slots uniformly (`coding` base + `browser` + `desktop` active, `vscode`/`jupyter` `0/0` disabled by default so macOS & Linux stay zero-config out of the box). Because `run-workbench.sh` boots a standalone non-composable `runtime.toml` by default, enabling the live bridge requires starting a separate `[composable]`-enabled `sandbox serve` on native Linux (see `examples/composable/config.example.toml`) and passing **both** `SANDBOX_COMPOSABLE_ENDPOINT` and `SANDBOX_COMPOSABLE_TOKEN` (plus optional `SANDBOX_COMPOSABLE_WORKSPACE_ID`) to attach/detach slots with `ETag`/`If-Match`, issue one-time Web Gateway Grants, and revoke active streams live. Note that the live Composable Workspace manages its own `WorkspaceSession` storage (`sbx-ws-*` / `posix`) independently from the local demo volume created by `run-workbench.sh`.
-- **Human Takeover & 403 Live Revocation Fencing**: Pause any running Agent step to take over the live Chrome/desktop directly, seamlessly switch/cancel tasks at any moment, or click **Revoke** to block Agent calls with `403 SESSION_REVOKED`, lock the live desktop to view-only mode, and immediately revoke any active Composable Web Gateway Grants.
+## Quick Run
 
 ```bash
+# Recommended: 30fps Interactive Live Workbench (requires Docker)
 ./examples/demo/run-workbench.sh
-# Open http://127.0.0.1:18888 in your browser
-# Optional: customize virtual display resolution (default 1920x1080, bounds 800..3840 x 600..2160):
+# Open http://127.0.0.1:18888
+
+# Optional custom virtual display resolution (default 1920x1080, bounds 800..3840 x 600..2160):
 # SANDBOX_WB_GEOMETRY=1280x720 ./examples/demo/run-workbench.sh
+
+# Fastest zero-Docker API/SDK smoke demo (5 seconds):
+./examples/demo/run-demo.sh
 ```
 
-### Live Preview (6-Scene Interactive Workbench Walkthrough, Capability Slots, Real VS Code & Task Outputs)
+---
+
+## 1. Interactive Live Workbench (30fps Cloud Desktop + Full Chrome + Real PTY)
+
+Launches a real Docker sandbox paired with a zero-CDN `shadcn/ui` workbench at `http://127.0.0.1:18888` (Light/Dark themes and `EN / 中文` switching via the header toggle or `?lang=en` / `?lang=zh`).
+
+### Key Features
+
+- **30–60fps Native Cloud Desktop & Full GUI Chromium (`TigerVNC` + `noVNC` RFB)**: Real XFCE4 desktop (Mousepad, Thunar, XFCE terminal) running **full GUI Chromium 156** with simultaneous CDP—agents and humans share the same live browser window with native mouse and keyboard input.
+- **Real Interactive Linux PTY (`xterm.js 5.5` + WebSocket PTY)**: Live `/bin/bash -i` TTY supporting ANSI colors, Tab completion, `vim`, `python3` REPL, `Ctrl+C`, and dynamic resize (local assets, zero CDN).
+- **Docked Chrome DevTools + Tier 1 Security Audit**:
+  - **Official Full DevTools (`devtools_app.html`)**: Dock right or bottom alongside the 30fps viewport (`Elements`, `Console`, `Sources`, `Network`, `Performance`, `Memory`, `Application`, `Security`, `Lighthouse`, `Recorder`). Triggers `403 SESSION_REVOKED` immediately on revoke and supports on-demand Chrome relaunch if closed.
+  - **Tier 1 (`browser.inspect.readonly`)**: Switchable Gateway-redacted audit panel for Console logs/exceptions, Network waterfall (`Authorization`, `Cookie`, `X-API-Key` → `[REDACTED]`), read-only DOM/CSS inspection, and `Debugger.getScriptSource` (backed by `gateway/cdpfence/inspect_policy.go`).
+- **Zero-Copy `/mnt/user-data` File Explorer**: Browse and preview HTML dashboards, PNG screenshots, JSON reports, and source files shared across Coding and Full/Desktop slots.
+- **Unified Capability Slots Panel**:
+  - Shows active `coding` + `browser` + `desktop` slots alongside default `0/0` disabled `vscode`/`jupyter` (keeping macOS & Linux zero-config out of the box).
+  - **Opt-in live `/composable/*` bridge**: `run-workbench.sh` starts a standalone non-composable `runtime.toml` by default. To enable the live bridge:
+    1. Run a separate `[composable]`-enabled `sandbox serve` on native Linux (see [`examples/composable/config.example.toml`](../composable/config.example.toml)).
+    2. Pass **both** `SANDBOX_COMPOSABLE_ENDPOINT` and `SANDBOX_COMPOSABLE_TOKEN` (plus optional `SANDBOX_COMPOSABLE_WORKSPACE_ID`).
+    3. Use the panel to attach/detach slots with `ETag`/`If-Match`, issue one-time Web Gateway Grants, and revoke streams live.
+  - Note: The live Composable Workspace manages its own `WorkspaceSession` storage (`sbx-ws-*` / `posix`) independently from the demo volume created by `run-workbench.sh`.
+- **Human Takeover & `403` Live Revocation**: Pause any agent step to take over Chrome/desktop directly, switch or cancel tasks at any time, or click **Revoke** to block agent calls with `403 SESSION_REVOKED`, lock the desktop view-only, and revoke active Composable Web Gateway Grants.
+
+### Live Preview
 
 ![Live 6-Scene Interactive Workbench & On-Demand VS Code Walkthrough](../../docs/assets/demos/workbench-demo.gif)
 
@@ -42,43 +61,51 @@ Launch a real Docker sandbox paired with a clean shadcn/ui Interactive Workbench
 | :---: | :---: |
 | ![Full-Stack SQLite E2E](../../docs/assets/demos/fullstack-e2e.png) | ![Q4 Analytics Chrome](../../docs/assets/demos/analytics-chrome.png) |
 
-Built-in one-click end-to-end tasks (clicking any new task automatically cancels the previous one):
+### Built-In One-Click E2E Tasks
 
-1. **Real Public-Web Research: YouTube Video Collection · GitHub Trending · Auto Briefing** (`browser` + `coding` + `full`, supports custom topic input): Live GUI Chrome 156 navigates to real `youtube.com`, scrolls and extracts top 12 videos (titles, channels, views, durations, thumbnails, URLs) → joins with live GitHub top repositories via API and verifies zero-copy CSV read in the read-only Coding container → generates an interactive HTML + Markdown + CSV research briefing (`youtube_research_briefing.html`) and opens it live in Chrome (if a region consent/verification wall appears, pauses cleanly in **Human Takeover** without bypassing checks).
-2. **Complex Task: Full-Stack SQLite Microservice · Live E2E · Parallel Multi-Sandbox Stress** (`coding` + `full` + `browser` + `concurrency`): Read-only Coding slot scaffolds a real SQLite REST API + web frontend → runs unit tests and boots the live microservice → real GUI Chromium 156 creates tasks, toggles state, hard-reloads to verify SQLite persistence → spawns **3 concurrent isolated Docker sandboxes** in parallel, verifies 3 isolated namespaces + non-root `1000:1000` + RO rootfs, and tears down cleanly with **0 leaked containers**.
-3. **Full-Stack Data Analytics · Unit Tests · Live Chrome QA** (`coding` + `full` + `browser`): Read-only Coding slot generates Q4 sales CSV → Python analysis script & `unittest` pass via zero-copy shared volume → generates an interactive analytics dashboard → real GUI Chromium 156 clicks regional filter buttons live at 30fps and asserts dynamic KPI updates.
-4. **Production Change Portal · Same-Screen Human Takeover** (`browser` + `governance`): Real GUI Chrome opens the CloudOps Change Portal, filters `Production` tickets, extracts structured JSON, fills review notes, and pauses at the high-risk `CHG-2026-409` approval gate so you can click the green **Approve & Release Change** button directly inside Chrome (or hand control back to the Agent).
-5. **Modern Linux Desktop Workspace** (`desktop` + `full`): Launches **Mousepad** code editor, **Thunar** file manager, and **XFCE Terminal** on the 30fps XFCE4 desktop so you can drag windows, edit code, and browse `/mnt/user-data` directly.
+Clicking any new task automatically cancels the previous one:
+
+1. **Public-Web Research (`browser` + `coding` + `full`)** *(supports custom topic input)*:
+   - Live Chrome 156 visits `youtube.com` and extracts the top 12 videos (titles, channels, views, durations, thumbnails, URLs).
+   - Joins live GitHub top repos via API, verifies zero-copy CSV read in the read-only Coding container, and opens `youtube_research_briefing.html` (+ Markdown/CSV) in Chrome.
+   - Pauses cleanly in **Human Takeover** if a region consent or verification page appears.
+2. **Full-Stack SQLite Microservice & Concurrency Stress (`coding` + `full` + `browser` + `concurrency`)**:
+   - Scaffolds a SQLite REST API + web frontend in the read-only Coding slot, runs unit tests, and boots the service.
+   - Live Chromium 156 runs create/toggle/hard-reload persistence E2E, then spawns **3 concurrent isolated Docker sandboxes** (3 namespaces, non-root `1000:1000`, RO rootfs, **0 leaked containers**).
+3. **Full-Stack Data Analytics & Live Chrome QA (`coding` + `full` + `browser`)**:
+   - Generates Q4 sales CSV, passes Python analysis + `unittest` over the zero-copy shared volume, builds an interactive dashboard, and drives 30fps regional filter clicks in Chromium 156 to assert KPI updates.
+4. **Production Change Portal & Human Takeover (`browser` + `governance`)**:
+   - Opens CloudOps Change Portal in Chrome, filters `Production` tickets, extracts JSON, fills review notes, and pauses at high-risk `CHG-2026-409` so you can click **Approve & Release Change** directly (or hand control back).
+5. **Modern Linux Desktop Workspace (`desktop` + `full`)**:
+   - Launches **Mousepad**, **Thunar**, and **XFCE Terminal** on the 30fps XFCE4 desktop for direct window interaction and `/mnt/user-data` browsing.
 
 ---
 
 ## 2. Real Docker 4-Profile CLI Demo (`coding` · `browser` · `desktop` · `full`)
 
-Runs all 4 runtime profiles sequentially in real hardened Docker containers, exports genuine screenshots and artifacts to `demo-artifacts/`, proves cross-slot zero-copy sharing on `/mnt/user-data`, and cleans up temporary containers and volumes automatically on exit:
+Runs all 4 hardened runtime profiles sequentially, exports screenshots/artifacts to `demo-artifacts/`, proves cross-slot zero-copy `/mnt/user-data` sharing, and cleans up all temporary containers and volumes on exit:
 
 ```bash
 # Run all 4 profiles + cross-slot shared volume proof
 ./examples/demo/run-real-demo.sh all
 
-# Or run a single profile
+# Or run one profile at a time
 ./examples/demo/run-real-demo.sh coding
 ./examples/demo/run-real-demo.sh browser
 ./examples/demo/run-real-demo.sh desktop
 ./examples/demo/run-real-demo.sh full
 ```
 
-What each profile demonstrates:
-
-- **`coding`**: Builds and runs real `sandbox serve` (`runtime.driver = "docker"`), creates and starts a non-root (`1000:1000`) read-only-rootfs container via the Python SDK, verifies read-only rootfs enforcement, and reads/writes `/mnt/user-data/workspace`.
-- **`browser`**: Runs hardened `chromedp/headless-shell` as non-root `1000:1000` with `--cap-drop ALL` and custom `profiles/browser/image/chromium-seccomp.json`, drives real CDP (`Page.navigate`, `Runtime.evaluate`, `Page.captureScreenshot`) via the zero-dependency [cdp_capture.py](cdp_capture.py) client, and outputs `demo-artifacts/browser-demo.png`.
-- **`desktop`**: Starts `Xvfb :99` + `Openbox` inside a non-root read-only container and captures a live 1280×720 X11 framebuffer frame via `FFmpeg x11grab` to `demo-artifacts/desktop-demo.png`.
-- **`full`**: Builds and runs [profiles/full/Dockerfile](../../profiles/full/Dockerfile) in a single hardened container (`--network none`, `1000:1000`, custom seccomp) executing Python 3 + Node.js, local Chromium CDP rendering (`full-browser.png`), and Xvfb/Openbox capture (`full-desktop.png`).
+- **`coding`**: Runs `sandbox serve` (`runtime.driver = "docker"`), starts a non-root (`1000:1000`) read-only container via the Python SDK, verifies rootfs protection, and exercises `/mnt/user-data/workspace`.
+- **`browser`**: Runs `chromedp/headless-shell` (`1000:1000`, `--cap-drop ALL`, `profiles/browser/image/chromium-seccomp.json`), drives CDP (`Page.navigate`, `Runtime.evaluate`, `Page.captureScreenshot`) via [cdp_capture.py](cdp_capture.py), and writes `demo-artifacts/browser-demo.png`.
+- **`desktop`**: Starts `Xvfb :99` + `Openbox` in a non-root read-only container and captures a `1280×720` frame via `FFmpeg x11grab` to `demo-artifacts/desktop-demo.png`.
+- **`full`**: Builds and runs [profiles/full/Dockerfile](../../profiles/full/Dockerfile) (`--network none`, `1000:1000`, custom seccomp), executing Python 3 + Node.js, local Chromium CDP (`full-browser.png`), and Xvfb/Openbox capture (`full-desktop.png`).
 
 ---
 
 ## 3. 5-Second Zero-Docker Quick Demo
 
-Try the control-plane API, Python SDK, path-traversal blocking, W3C `traceparent` propagation, and `/metrics` without a Docker daemon:
+Exercises the control-plane API, Python SDK, path-traversal blocking, W3C `traceparent` propagation, and `/metrics` with no Docker daemon:
 
 ```bash
 ./examples/demo/run-demo.sh
@@ -88,7 +115,7 @@ Try the control-plane API, Python SDK, path-traversal blocking, W3C `traceparent
 
 ## 4. Composable Workspace Slots & Warm Pool Demo (Go)
 
-Demonstrates the declarative `internal/composable` Capability Registry (`0/0` on-demand `vscode` attach/detach, default-disabled `jupyter` fail-closed zero-resident check) alongside `internal/warmpool` pre-warmed `coding` / `browser` checkout:
+Demonstrates `internal/composable` (`0/0` on-demand `vscode` attach/detach, default-disabled `jupyter` fail-closed check) paired with `internal/warmpool` pre-warmed `coding` / `browser` checkouts:
 
 ```bash
 go run ./examples/demo/go_composable_demo.go
@@ -98,7 +125,7 @@ go run ./examples/demo/go_composable_demo.go
 
 ## 5. Composable Capability Layer Walkthrough (Native Linux Docker)
 
-For a ready-to-use `config.toml`, `curl` end-to-end walkthrough, and Python/TypeScript SDK examples covering `bearer_file` auth, on-demand `vscode` (`code-server`) and `jupyter` (`JupyterLab`) attach/detach, `If-Match` generation checks, and one-time Web Gateway Grants with instant revocation, see:
+See these files for a ready-to-adapt `config.toml`, `curl` script, and Python/TypeScript SDK walkthroughs (`bearer_file` auth, on-demand `vscode`/`jupyter`, `If-Match` fencing, Grants & revocation):
 
 - [`examples/composable/config.example.toml`](../composable/config.example.toml)
 - [`examples/composable/walkthrough.sh`](../composable/walkthrough.sh)
@@ -108,7 +135,7 @@ For a ready-to-use `config.toml`, `curl` end-to-end walkthrough, and Python/Type
 
 ## 6. Optional Sandbox Fleet Console Demo (Solo & Enterprise)
 
-Explore the strictly optional, zero-CDN `shadcn/ui` Zinc Neutral Fleet Console (read-only sanitized inventory by default, plus opt-in fenced Ops, on-demand Frame Preview, Live Terminal & native RFB 3.8 `<canvas>` takeover, and Seekable WebM playback; or run Enterprise HTTPS `sandbox fleet serve`):
+Explore the opt-in, zero-CDN `shadcn/ui` Zinc Neutral Fleet Console (read-only sanitized inventory by default; opt-in fenced Ops, Frame Preview, Live Terminal & RFB 3.8 takeover, WebM playback; or Enterprise HTTPS `sandbox fleet serve`):
 
 ![Sandbox Fleet Console Live Preview](../../docs/assets/demos/fleet-console-live.png)
 

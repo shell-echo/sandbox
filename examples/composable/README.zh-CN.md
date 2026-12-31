@@ -1,12 +1,37 @@
-# 统一可组合能力层示例（`coding` + `vscode` / `jupyter` / 自定义能力）
+# 统一可组合能力层示例
 
 [English](README.md)
 
-- [`config.example.toml`](config.example.toml) — 面向本地 Docker（原生 Linux 或开发模式 macOS Docker Desktop）的 `sandbox serve` 配置模板，在 `coding` 底座（支持可选 `profiles/coding-dev/image` 轻量底座）之外按需启用 `0/0` 零常驻的 `vscode`（`code-server`）与 `jupyter`（`JupyterLab`）独立 Origin UDS Web Gateway，并附带 `1920x1080` `profiles/full` 实时 RFB/WebRTC 接管槽位、按需开启的 `[composable.recording]` Seekable VP8 WebM 旁路录屏模板、跨平台 `[composable.egress_gateway]` / `network_policies` 模板与空闲插件槽位自动回收（`slot_idle_ttl_seconds` / `slot_idle_protected_capabilities`）。
-- [`walkthrough.sh`](walkthrough.sh) — 端到端 `curl` 演练脚本：能力发现 → 创建 Workspace → 携带 `expected_generation` 热挂载 `vscode`/`jupyter` → 签发一次性浏览器 Grant → 立即吊销 Grant（断开活跃 WebSocket/HTTP 流）→ 携带 `If-Match` 卸载槽位 → 销毁 Workspace。
-- [`python_composable_walkthrough.py`](python_composable_walkthrough.py) — 零依赖 Python SDK 即插即用全链路演练脚本，完整演示能力发现、轻量 `coding` Workspace 创建、自动路由命令执行（`exec_in_workspace`）、Workspace 级状态化 Python 代码解释器、幂等按需插件装载（`ensure_capability`）、一键 `auto_attach` Grant 签发与即时吊销、Workspace 检查点快照，以及 `409 Conflict` 旧代际乐观锁保护（支持 `--mock` 自包含演练或直连 `--endpoint` + `--token`）。
-- [`ts_composable_walkthrough.mjs`](ts_composable_walkthrough.mjs) — 零依赖 TypeScript/Node SDK 即插即用全链路演练脚本，覆盖同等 8 步完整链路（支持 `--mock` 或直连真实服务）。
+面向 Local Composable 框架的配置模板与多语言演练示例，展示以 `coding` / `coding-dev` / `full` 为底座、按需热插拔 `vscode`、`jupyter` 与自定义能力的完整流程。
 
-完整文档：
-- 简体中文：[docs/composable-capabilities.zh-CN.md](../../docs/composable-capabilities.zh-CN.md)
-- English：[docs/composable-capabilities.md](../../docs/composable-capabilities.md)
+## 快速体验（零 Docker）
+
+```bash
+# 零依赖 Python SDK 8 步全链路演练（Mock 模式）
+python3 examples/composable/python_composable_walkthrough.py --mock
+
+# 零依赖 TypeScript/Node SDK 8 步全链路演练（Mock 模式）
+node examples/composable/ts_composable_walkthrough.mjs --mock
+```
+
+传入 `--endpoint http://127.0.0.1:8080 --token "$SANDBOX_TOKEN"` 即可直连本地运行的 `sandbox serve`。
+
+## 目录文件
+
+| 文件 | 概要 |
+| :--- | :--- |
+| [`config.example.toml`](config.example.toml) | 本地 Docker `sandbox serve` 配置模板（原生 Linux 或开发态 macOS Docker Desktop）：`0/0` `vscode`/`jupyter`、`coding-dev`/`1920x1080` `full`、录屏、受控出口与空闲回收。 |
+| [`walkthrough.sh`](walkthrough.sh) | 端到端 `curl` 演练：能力发现 → 创建 → 挂载（`expected_generation`）→ Grant 签发与吊销 → 卸载（`If-Match`）→ 销毁。 |
+| [`python_composable_walkthrough.py`](python_composable_walkthrough.py) | 零依赖 Python SDK 8 步演练（`--mock` 或直连 `--endpoint` + `--token`）。 |
+| [`ts_composable_walkthrough.mjs`](ts_composable_walkthrough.mjs) | 零依赖 TypeScript/Node SDK 8 步演练（`--mock` 或直连 `--endpoint` + `--token`）。 |
+
+### 覆盖要点
+
+- **配置模板（`config.example.toml`）**：`0/0` 零常驻 `vscode`（`code-server`）与 `jupyter`（`JupyterLab`）UDS Web Gateway，以及可选 `profiles/coding-dev/image` 与 `profiles/full` RFB/WebRTC 槽位。
+  - 另含 `[composable.recording]` VP8 WebM 旁路录屏、`[composable.egress_gateway]` / `network_policies` 与空闲自动回收（`slot_idle_ttl_seconds` / `slot_idle_protected_capabilities`）。
+- **SDK 全链路（Python & TypeScript）**：能力发现、`coding` Workspace 创建、`exec_in_workspace`、有状态 Python 代码解释器、幂等 `ensure_capability`、一键 `auto_attach` Grant 与即时吊销（断开活跃 WebSocket/HTTP 流）、检查点快照与 `409 Conflict` 旧代际乐观锁保护。
+
+## 完整文档
+
+- [可组合能力层指南（简体中文）](../../docs/composable-capabilities.zh-CN.md)
+- [Composable Capability Layer Guide (English)](../../docs/composable-capabilities.md)
