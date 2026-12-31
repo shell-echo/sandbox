@@ -39,9 +39,15 @@ type ObservedPod struct {
 	SlotGeneration        uint64
 	InvalidSlotGeneration bool
 	CapabilityID          string
+	CapabilitySource      string
+	CapabilityVersion     string
 	IsolationProfile      string
 	RuntimeClassName      string
 	NetworkPolicyRef      string
+	StorageBackend        string // "pvc" | "ephemeral" | "s3" | ""
+	StorageSyncState      string
+	ProjectedMountMode    string // "disabled" | "ro" | "rw" | ""
+	ProjectedTmpfsBytes   int64
 	Phase                 string // Pending | Running | Succeeded | Failed
 	NotReady              bool
 	Terminating           bool
@@ -49,6 +55,15 @@ type ObservedPod struct {
 	WaitingReason         string
 	TerminatedReason      string
 	MemoryLimitBytes      int64
+	NanoCPUs              int64
+	PidsLimit             int64
+	StatsAvailable        bool
+	CPUPercent            float64
+	MemoryUsedBytes       int64
+	PIDsUsed              int64
+	StatsSampledAt        time.Time
+	ActiveExecJobs        int
+	FileSecurity          fleet.FileSecuritySummary
 	CreatedAt             time.Time
 	StartedAt             time.Time
 	ReadyTransitionAt     time.Time
@@ -56,9 +71,13 @@ type ObservedPod struct {
 
 // ObservedCluster is returned by PodObserver.ObserveManagedPods.
 type ObservedCluster struct {
-	ObservedAt time.Time
-	Degraded   bool
-	Pods       []ObservedPod
+	ObservedAt            time.Time
+	Degraded              bool
+	RuntimeVersion        string
+	Healthy               *bool
+	Capabilities          []string
+	DefaultStorageBackend string
+	Pods                  []ObservedPod
 }
 
 // PodObserver is the read-only dependency-inverted port implemented by the
@@ -174,6 +193,14 @@ func (s *Source) Fetch(ctx context.Context) (fleet.SourceSnapshot, error) {
 	seenSlots := make(map[slotKey]struct{})
 	var keys []wsKey
 	degraded := obs.Degraded
+	var clusterFileSec fleet.FileSecuritySummary
+	hasClusterFileSec := false
+	totalActiveExecJobs := 0
+	isoCounts := make(map[fleet.IsolationProfile]int)
+	defaultBackend := sanitizeK8sStorageBackend(obs.DefaultStorageBackend)
+	if defaultBackend == "" {
+		defaultBackend = string(fleet.StorageBackendPVC)
+	}
 
 	for _, pod := range obs.Pods {
 		if ctx != nil && ctx.Err() != nil {
@@ -205,6 +232,17 @@ func (s *Source) Fetch(ctx context.Context) (fleet.SourceSnapshot, error) {
 		k := wsKey{tenantHash: th, workspaceHash: wh}
 		sanitizedEgress := sanitizeK8sEgressAlias(pod.NetworkPolicyRef)
 		sanitizedCap := sanitizeK8sCapabilityID(pod.CapabilityID)
+		podIso := s.normalizePodIsolation(pod)
+		isoCounts[podIso]++
+
+		podStorageBackend := sanitizeK8sStorageBackend(pod.StorageBackend)
+		if podStorageBackend == "" {
+			podStorageBackend = defaultBackend
+		}
+		podSyncState := string(fleet.StorageSyncLocalOnly)
+		if strings.TrimSpace(pod.StorageSyncState) != "" {
+			podSyncState = string(fleet.NormalizeStorageSyncState(pod.StorageSyncState))
+		}
 
 		ws, exists := grouped[k]
 		if !exists {
@@ -212,18 +250,38 @@ func (s *Source) Fetch(ctx context.Context) (fleet.SourceSnapshot, error) {
 				WorkspaceID:      wh,
 				TenantID:         th,
 				Generation:       pod.SlotGeneration,
-				IsolationProfile: s.normalizePodIsolation(pod),
+				RuntimeKind:      string(fleet.RuntimeKindKubernetes),
+				IsolationProfile: podIso,
 				NetworkPolicyRef: sanitizedEgress,
 				WorkspaceKeyHash: wh,
 				CreatedAt:        pod.CreatedAt,
 				UpdatedAt:        pod.CreatedAt,
+				Storage: &fleet.RawStorageSummary{
+					Backend:    podStorageBackend,
+					SyncState:  podSyncState,
+					Tier2Local: podStorageBackend == string(fleet.StorageBackendPVC),
+					Tier3Cloud: podStorageBackend == string(fleet.StorageBackendS3),
+				},
+				Network: &fleet.RawNetworkSummary{
+					Mode:      deriveK8sNetworkMode(sanitizedEgress),
+					PolicyRef: sanitizedEgress,
+				},
 			}
 			grouped[k] = ws
 			keys = append(keys, k)
-		} else if ws.NetworkPolicyRef != sanitizedEgress {
-			// Multiple slots disagree on egress policy: surface controlled "restricted"
-			// rather than arbitrarily keeping the first Pod's policy (M-10).
-			ws.NetworkPolicyRef = "restricted"
+		} else {
+			if ws.NetworkPolicyRef != sanitizedEgress {
+				// Multiple slots disagree on egress policy: surface controlled "restricted"
+				// rather than arbitrarily keeping the first Pod's policy (M-10).
+				ws.NetworkPolicyRef = "restricted"
+				if ws.Network != nil {
+					ws.Network.PolicyRef = "restricted"
+					ws.Network.Mode = string(fleet.NetworkModeAllowlist)
+				}
+			}
+			if ws.Storage != nil && ws.Storage.Backend != podStorageBackend {
+				ws.Storage.Backend = string(fleet.StorageBackendUnknown)
+			}
 		}
 
 		slotState, errCode := s.classifyPodSlotState(pod, s.runtimeClassMatches(pod), obsAt)
@@ -231,18 +289,69 @@ func (s *Source) Fetch(ctx context.Context) (fleet.SourceSnapshot, error) {
 		if slotUpdated.IsZero() {
 			slotUpdated = pod.CreatedAt
 		}
+		var slotProjected *fleet.RawProjectedMountSummary
+		if strings.TrimSpace(pod.ProjectedMountMode) != "" || pod.ProjectedTmpfsBytes > 0 {
+			mode := fleet.NormalizeProjectedMountMode(pod.ProjectedMountMode)
+			slotProjected = &fleet.RawProjectedMountSummary{
+				MountMode:  string(mode),
+				TmpfsBytes: max(int64(0), pod.ProjectedTmpfsBytes),
+				ReadOnly:   mode == fleet.ProjectedMountRO,
+			}
+		}
+		var slotRes *fleet.RawResourceStats
+		if pod.StatsAvailable || pod.MemoryLimitBytes > 0 || pod.NanoCPUs > 0 || pod.PidsLimit > 0 {
+			slotRes = &fleet.RawResourceStats{
+				Available:        pod.StatsAvailable,
+				CPUPercent:       pod.CPUPercent,
+				NanoCPUsLimit:    max(int64(0), pod.NanoCPUs),
+				MemoryUsedBytes:  max(int64(0), pod.MemoryUsedBytes),
+				MemoryLimitBytes: max(int64(0), pod.MemoryLimitBytes),
+				PIDsUsed:         max(int64(0), pod.PIDsUsed),
+				PIDsLimit:        max(int64(0), pod.PidsLimit),
+				SampledAt:        pod.StatsSampledAt,
+			}
+		}
+		capSource := string(fleet.CapSourceBuiltin)
+		if strings.TrimSpace(pod.CapabilitySource) != "" {
+			capSource = string(fleet.NormalizeCapabilitySource(pod.CapabilitySource))
+		}
+		var capVersion string
+		if strings.TrimSpace(pod.CapabilityVersion) != "" {
+			capVersion = fleet.SanitizeVersion(pod.CapabilityVersion)
+		}
+		activeJobs := max(0, pod.ActiveExecJobs)
+		totalActiveExecJobs += activeJobs
+		ws.ActiveExecJobs += activeJobs
+
+		if !pod.FileSecurity.IsZero() {
+			if ws.FileSecurity == nil {
+				ws.FileSecurity = &fleet.FileSecuritySummary{}
+			}
+			ws.FileSecurity.Add(pod.FileSecurity)
+			clusterFileSec.Add(pod.FileSecurity)
+			hasClusterFileSec = true
+		}
+
 		ws.Slots = append(ws.Slots, fleet.RawSlot{
 			SlotID:              slotID,
 			CapabilityID:        sanitizedCap,
+			CapabilitySource:    capSource,
+			CapabilityVersion:   capVersion,
 			SlotGeneration:      pod.SlotGeneration,
 			AccessMode:          "control",
 			State:               slotState,
 			MemoryLimitBytes:    max(0, pod.MemoryLimitBytes),
+			NanoCPUs:            max(int64(0), pod.NanoCPUs),
+			PidsLimit:           max(int64(0), pod.PidsLimit),
+			ReadyAt:             pod.ReadyTransitionAt,
 			EgressPolicyRef:     sanitizedEgress,
 			LastErrorCode:       errCode,
 			CreatedAt:           pod.CreatedAt,
 			UpdatedAt:           slotUpdated,
 			LastActivityUnknown: true, // Pod status does not track user activity (M-10)
+			ProjectedMount:      slotProjected,
+			Resources:           slotRes,
+			ActiveExecJobs:      activeJobs,
 		})
 		slotStates[k] = append(slotStates[k], slotState)
 		if pod.SlotGeneration > ws.Generation {
@@ -255,7 +364,6 @@ func (s *Source) Fetch(ctx context.Context) (fleet.SourceSnapshot, error) {
 			ws.UpdatedAt = slotUpdated
 		}
 		// Downgrade isolation to unknown if constituent Pods disagree on isolation tier.
-		podIso := s.normalizePodIsolation(pod)
 		if ws.IsolationProfile != podIso {
 			ws.IsolationProfile = fleet.IsolationUnknown
 		}
@@ -274,10 +382,51 @@ func (s *Source) Fetch(ctx context.Context) (fleet.SourceSnapshot, error) {
 		rawWS = append(rawWS, *ws)
 	}
 
+	runtimeHealthy := !degraded
+	if obs.Healthy != nil {
+		runtimeHealthy = *obs.Healthy
+	}
+	dominantIso := fleet.IsolationStandard
+	switch {
+	case isoCounts[fleet.IsolationMicroVM] > 0:
+		dominantIso = fleet.IsolationMicroVM
+	case isoCounts[fleet.IsolationHardened] > 0:
+		dominantIso = fleet.IsolationHardened
+	case isoCounts[fleet.IsolationStandard] > 0:
+		dominantIso = fleet.IsolationStandard
+	case len(isoCounts) > 0:
+		dominantIso = fleet.IsolationUnknown
+	}
+	sanitizedCaps := make([]string, 0, len(obs.Capabilities))
+	for _, c := range obs.Capabilities {
+		if clean := fleet.SanitizeFeatureFlag(c); clean != "" {
+			sanitizedCaps = append(sanitizedCaps, clean)
+		}
+	}
+	var execOverview *fleet.ExecJobsOverview
+	if totalActiveExecJobs > 0 {
+		execOverview = &fleet.ExecJobsOverview{Active: totalActiveExecJobs}
+	}
+	var fsPtr *fleet.FileSecuritySummary
+	if hasClusterFileSec {
+		cp := clusterFileSec
+		fsPtr = &cp
+	}
+
 	return fleet.SourceSnapshot{
 		ObservedAt: obsAt,
 		Degraded:   degraded,
-		Workspaces: rawWS,
+		Runtime: &fleet.RawRuntimeSummary{
+			RuntimeKind:      string(fleet.RuntimeKindKubernetes),
+			IsolationProfile: dominantIso,
+			Healthy:          runtimeHealthy,
+			Version:          fleet.SanitizeVersion(obs.RuntimeVersion),
+			Capabilities:     sanitizedCaps,
+			ObservedAt:       obsAt,
+		},
+		Workspaces:   rawWS,
+		ExecJobs:     execOverview,
+		FileSecurity: fsPtr,
 	}, nil
 }
 
@@ -286,12 +435,42 @@ func (s *Source) Fetch(ctx context.Context) (fleet.SourceSnapshot, error) {
 // identifiers into Fleet DTOs or Prometheus metrics (M-08).
 func sanitizeK8sCapabilityID(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "coding", "coding-dev", "browser", "desktop", "vscode", "jupyter", "full":
+	case "coding", "coding-dev", "coding-data", "browser", "desktop", "vscode", "jupyter", "full":
 		return strings.ToLower(strings.TrimSpace(raw))
 	case "":
 		return "unknown"
 	default:
 		return "custom"
+	}
+}
+
+func sanitizeK8sStorageBackend(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "":
+		return ""
+	case "pvc", "kubernetes_pvc", "persistent_volume_claim":
+		return string(fleet.StorageBackendPVC)
+	case "ephemeral", "emptydir", "tmpfs":
+		return string(fleet.StorageBackendEphemeral)
+	case "s3", "cloud_s3":
+		return string(fleet.StorageBackendS3)
+	case "posix":
+		return string(fleet.StorageBackendPOSIX)
+	default:
+		return string(fleet.StorageBackendUnknown)
+	}
+}
+
+func deriveK8sNetworkMode(egressAlias string) string {
+	switch egressAlias {
+	case "air-gapped":
+		return string(fleet.NetworkModeAirGapped)
+	case "strict-egress", "restricted":
+		return string(fleet.NetworkModeAllowlist)
+	case "standard":
+		return string(fleet.NetworkModeHostDefault)
+	default:
+		return string(fleet.NetworkModeUnknown)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"image"
@@ -1500,4 +1501,102 @@ func (w *writeBlockedConn) Write(p []byte) (int, error) {
 		return 0, net.ErrClosed
 	}
 	return w.Conn.Write(p)
+}
+
+type extendedInventorySource struct {
+	snap fleet.SourceSnapshot
+}
+
+func (s extendedInventorySource) Descriptor() fleet.SourceDescriptor {
+	return fleet.SourceDescriptor{Name: "peer_extended_local"}
+}
+
+func (s extendedInventorySource) Fetch(_ context.Context) (fleet.SourceSnapshot, error) {
+	return s.snap, nil
+}
+
+func TestPeerServerAtomicInventoryRoundTripIncludesInstancesRuntimesAndCatalog(t *testing.T) {
+	now := time.Date(2026, 12, 31, 18, 0, 0, 0, time.UTC)
+	peerProj, err := fleet.NewProjection(fleet.ProjectionConfig{
+		StaleAfter: time.Minute,
+		Clock:      func() time.Time { return now },
+	}, []fleet.InventorySource{
+		extendedInventorySource{
+			snap: fleet.SourceSnapshot{
+				ObservedAt: now,
+				Runtime: &fleet.RawRuntimeSummary{
+					RuntimeKind:      "docker",
+					IsolationProfile: fleet.IsolationHardened,
+					Healthy:          true,
+					Version:          "29.10.0",
+					Capabilities:     []string{"file_transfer", "exec_stream"},
+					ObservedAt:       now,
+				},
+				Catalog: &fleet.RawCatalogSummary{
+					Available:    true,
+					Revision:     4,
+					BuiltinTotal: 1,
+					EnabledTotal: 1,
+					Capabilities: []fleet.RawCatalogCapability{
+						{ID: "coding", Source: "builtin", Version: "1.0.0", Category: "coding", AdapterKind: "exec", Enabled: true, WorkspaceMountMode: "rw"},
+					},
+				},
+				Workspaces: []fleet.RawWorkspace{
+					{
+						WorkspaceID:      "ws-spoke-1",
+						TenantID:         "ten-spoke",
+						Generation:       1,
+						State:            "ready",
+						RuntimeKind:      "docker",
+						IsolationProfile: fleet.IsolationHardened,
+						Storage:          &fleet.RawStorageSummary{Backend: "docker_volume", SyncState: "local_only", Tier2Local: true},
+						Slots: []fleet.RawSlot{
+							{SlotID: "slot-spoke-1", CapabilityID: "coding", CapabilitySource: "builtin", SlotGeneration: 1, AccessMode: "control", State: "ready"},
+						},
+					},
+				},
+				Instances: []fleet.RawInstance{
+					{InstanceID: "inst-spoke-1", RuntimeKind: "docker", IsolationProfile: fleet.IsolationHardened, WorkloadType: "shell", State: "running", StorageBackend: "ephemeral"},
+				},
+			},
+		},
+	}, nil, fleet.NewMetrics())
+	if err != nil {
+		t.Fatal(err)
+	}
+	peerProj.SyncOnce(context.Background())
+
+	ps, err := NewPeerServer(PeerServerOptions{
+		PeerID:      "spoke-1",
+		SourceEpoch: "ep-spoke-1",
+		Projection:  peerProj,
+		BearerToken: "test-peer-token-123456",
+		Clock:       func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ps.Close()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/federation/v1/inventory", nil)
+	req.TLS = &tls.ConnectionState{Version: tls.VersionTLS13}
+	req.Header.Set("Authorization", "Bearer test-peer-token-123456")
+	ps.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /federation/v1/inventory status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var payload federation.InventoryPayload
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode InventoryPayload: %v", err)
+	}
+	if len(payload.Runtimes) != 1 || payload.Runtimes[0].Version != "29.10.0" {
+		t.Fatalf("missing peer runtimes in atomic inventory export: %+v", payload.Runtimes)
+	}
+	if len(payload.Instances) != 1 || !fleet.IsValidInstanceRef(payload.Instances[0].InstanceHandle) {
+		t.Fatalf("missing peer instances in atomic inventory export: %+v", payload.Instances)
+	}
+	if payload.Catalog == nil || payload.Catalog.Revision != 4 || len(payload.Catalog.Capabilities) != 1 {
+		t.Fatalf("missing peer catalog in atomic inventory export: %+v", payload.Catalog)
+	}
 }

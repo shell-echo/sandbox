@@ -6,8 +6,10 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +18,12 @@ import (
 	fleetcore "github.com/shell-echo/sandbox/internal/fleet"
 	"github.com/shell-echo/sandbox/server"
 )
+
+// MetricsWriter matches any low-cardinality Prometheus text exposition writer
+// without coupling server/fleet to internal/telemetry.
+type MetricsWriter = interface {
+	WritePrometheus(w io.Writer) error
+}
 
 // MetricsServerOptions configures a dedicated low-cardinality Prometheus
 // /metrics HTTP(S) listener for Fleet Console observability (ADR 0064).
@@ -26,17 +34,20 @@ type MetricsServerOptions struct {
 	TLSConfig             *tls.Config // REQUIRED when Host is non-loopback (H-06)
 	AllowedHosts          []string    // optional extra canonical host:port entries for Prometheus scraping
 	Metrics               *fleetcore.Metrics
+	ExtraWriters          []MetricsWriter
 	MaxConcurrentRequests int
 }
 
-// MetricsServer serves ONLY GET/HEAD /metrics via fleetcore.Metrics.WritePrometheus.
-// It never exposes tenant, workspace, slot, or runtime identifiers, and enforces
-// strict Host allowlist and loopback-HTTP or TLS transport boundaries (H-06).
+// MetricsServer serves ONLY GET/HEAD /metrics via fleetcore.Metrics.WritePrometheus
+// plus any optional low-cardinality ExtraWriters. It never exposes tenant,
+// workspace, slot, or runtime identifiers, and enforces strict Host allowlist
+// and loopback-HTTP or TLS transport boundaries (H-06).
 type MetricsServer struct {
 	addr           string
 	tlsConfig      *tls.Config
 	allowedHosts   map[string]struct{}
 	metrics        *fleetcore.Metrics
+	extraWriters   []MetricsWriter
 	concurrencySem chan struct{}
 
 	mu         sync.Mutex
@@ -91,14 +102,34 @@ func NewMetricsServer(opts MetricsServerOptions) (*MetricsServer, error) {
 			allowedHosts[h] = struct{}{}
 		}
 	}
+	extraWriters := make([]MetricsWriter, 0, len(opts.ExtraWriters))
+	for _, w := range opts.ExtraWriters {
+		if !isNilMetricsWriter(w) {
+			extraWriters = append(extraWriters, w)
+		}
+	}
 	return &MetricsServer{
 		addr:           addr,
 		tlsConfig:      tlsCfg,
 		allowedHosts:   allowedHosts,
 		metrics:        opts.Metrics,
+		extraWriters:   extraWriters,
 		concurrencySem: make(chan struct{}, maxConc),
 		listener:       opts.Listener,
 	}, nil
+}
+
+func isNilMetricsWriter(w MetricsWriter) bool {
+	if w == nil {
+		return true
+	}
+	v := reflect.ValueOf(w)
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func:
+		return v.IsNil()
+	default:
+		return false
+	}
 }
 
 // Address returns the bound address.
@@ -235,6 +266,15 @@ func (s *MetricsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := s.metrics.WritePrometheus(&buf); err != nil {
 		http.Error(w, "failed to encode metrics", http.StatusInternalServerError)
 		return
+	}
+	for _, extra := range s.extraWriters {
+		if buf.Len() > 0 && buf.Bytes()[buf.Len()-1] != '\n' {
+			_ = buf.WriteByte('\n')
+		}
+		if err := extra.WritePrometheus(&buf); err != nil {
+			http.Error(w, "failed to encode metrics", http.StatusInternalServerError)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	w.WriteHeader(http.StatusOK)

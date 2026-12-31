@@ -448,13 +448,40 @@ func (s *PeerServer) verifyDelegation(w http.ResponseWriter, r *http.Request, ac
 }
 
 func (s *PeerServer) handleInventory(w http.ResponseWriter, _ *http.Request) {
-	// M04 + M06: Export overview, all workspaces, and quarantined slots from ONE
-	// single read-locked Projection snapshot to prevent cross-revision tearing.
-	overview, details, qItems := s.projection.ExportAtomicSnapshot()
+	// M04 + M06: Export overview, workspaces, standalone instances, runtimes,
+	// catalog, and quarantined slots from ONE single read-locked Projection
+	// snapshot to prevent cross-revision tearing.
+	full := s.projection.ExportFullAtomicSnapshot()
+	overview := full.Overview
+	details := full.Workspaces
+	instDetails := full.Instances
+	qItems := full.Quarantined
+
 	degraded := overview.Projection.Completeness != fleet.CompletenessComplete || overview.Projection.Freshness != fleet.FreshnessFresh
 	if len(details) > federation.MaxWorkspacesPerPeer {
 		details = details[:federation.MaxWorkspacesPerPeer]
 		degraded = true
+	}
+	if len(instDetails) > federation.MaxInstancesPerPeer {
+		instDetails = instDetails[:federation.MaxInstancesPerPeer]
+		degraded = true
+	}
+
+	runtimes := make([]federation.PeerRuntimeSummary, 0, len(full.Runtimes))
+	for _, rt := range full.Runtimes {
+		prt := federation.PeerRuntimeSummary{
+			RuntimeKind:      string(rt.RuntimeKind),
+			IsolationProfile: rt.IsolationProfile,
+			Healthy:          rt.Healthy,
+			Version:          rt.Version,
+			Capabilities:     append([]string(nil), rt.Capabilities...),
+		}
+		if rt.ObservedAt != "" {
+			if t, err := time.Parse(time.RFC3339Nano, rt.ObservedAt); err == nil {
+				prt.ObservedAt = t
+			}
+		}
+		runtimes = append(runtimes, prt)
 	}
 
 	workspaces := make([]federation.PeerWorkspace, 0, len(details))
@@ -464,42 +491,70 @@ func (s *PeerServer) handleInventory(w http.ResponseWriter, _ *http.Request) {
 			TenantHandle:      detail.TenantAlias,
 			Generation:        detail.WorkspaceGeneration,
 			State:             string(detail.State),
+			RuntimeKind:       string(detail.RuntimeKind),
 			IsolationProfile:  detail.IsolationProfile,
 			EgressPolicyAlias: detail.EgressPolicyAlias,
 			Quarantined:       detail.Quarantined,
 			Slots:             make([]federation.PeerSlot, 0, len(detail.Slots)),
+			Storage:           detail.Storage,
+			Network:           detail.Network,
+			ProjectedMount:    detail.ProjectedMount,
+			FileSecurity:      detail.FileSecurity,
+			ActiveExecJobs:    detail.ActiveExecJobs,
+			RecentExecJobs:    exportPeerExecJobs(detail.RecentExecJobs),
+			ActiveGrants:      detail.ActiveGrants,
+			ActiveLiveConns:   detail.ActiveLiveConns,
+			ActiveRecordings:  detail.ActiveRecordings,
 		}
 		if detail.CreatedAt != "" {
-			if t, err := time.Parse(time.RFC3339, detail.CreatedAt); err == nil {
+			if t, err := time.Parse(time.RFC3339Nano, detail.CreatedAt); err == nil {
 				pw.CreatedAt = t
 			}
 		}
 		if detail.UpdatedAt != "" {
-			if t, err := time.Parse(time.RFC3339, detail.UpdatedAt); err == nil {
+			if t, err := time.Parse(time.RFC3339Nano, detail.UpdatedAt); err == nil {
 				pw.UpdatedAt = t
 			}
 		}
 		for _, sl := range detail.Slots {
 			ps := federation.PeerSlot{
-				SlotHandle:        sl.SlotRef,
-				CapabilityID:      sl.CapabilityType,
-				SlotGeneration:    sl.SlotGeneration,
-				AccessMode:        string(sl.AccessMode),
-				State:             string(sl.State),
-				WarmHit:           sl.WarmHit,
-				MemoryLimitBytes:  sl.MemoryLimitBytes,
-				EgressPolicyAlias: sl.EgressPolicyAlias,
-				ErrorCategory:     string(sl.ErrorCategory),
-				Pinned:            sl.Pinned,
-				ActiveStream:      sl.ActiveStream,
+				SlotHandle:         sl.SlotRef,
+				CapabilityID:       sl.CapabilityType,
+				CapabilitySource:   string(sl.CapabilitySource),
+				CapabilityVersion:  sl.CapabilityVersion,
+				Category:           sl.Category,
+				AdapterKind:        sl.AdapterKind,
+				WorkspaceMountMode: sl.WorkspaceMountMode,
+				SpecDigestShort:    sl.SpecDigestShort,
+				SlotGeneration:     sl.SlotGeneration,
+				AccessMode:         string(sl.AccessMode),
+				State:              string(sl.State),
+				WarmHit:            sl.WarmHit,
+				MemoryLimitBytes:   sl.MemoryLimitBytes,
+				NanoCPUs:           sl.NanoCPUs,
+				PidsLimit:          sl.PidsLimit,
+				IdleTTLSeconds:     sl.IdleTTLSeconds,
+				MaxLifetimeSeconds: sl.MaxLifetimeSeconds,
+				UptimeSeconds:      sl.UptimeSeconds,
+				EgressPolicyAlias:  sl.EgressPolicyAlias,
+				ErrorCategory:      string(sl.ErrorCategory),
+				Pinned:             sl.Pinned,
+				ActiveStream:       sl.ActiveStream,
+				ProjectedMount:     sl.ProjectedMount,
+				Resources:          sl.Resources,
+				ActiveExecJobs:     sl.ActiveExecJobs,
+				ActiveLiveConns:    sl.ActiveLiveConns,
+				ActiveGatewayConns: sl.ActiveGatewayConns,
+				ActiveRecordings:   sl.ActiveRecordings,
+				ControlLease:       sl.ControlLease,
 			}
 			if sl.CreatedAt != "" {
-				if t, err := time.Parse(time.RFC3339, sl.CreatedAt); err == nil {
+				if t, err := time.Parse(time.RFC3339Nano, sl.CreatedAt); err == nil {
 					ps.CreatedAt = t
 				}
 			}
 			if sl.UpdatedAt != "" {
-				if t, err := time.Parse(time.RFC3339, sl.UpdatedAt); err == nil {
+				if t, err := time.Parse(time.RFC3339Nano, sl.UpdatedAt); err == nil {
 					ps.UpdatedAt = t
 				}
 			}
@@ -511,6 +566,35 @@ func (s *PeerServer) handleInventory(w http.ResponseWriter, _ *http.Request) {
 			pw.Slots = append(pw.Slots, ps)
 		}
 		workspaces = append(workspaces, pw)
+	}
+
+	instances := make([]federation.PeerInstance, 0, len(instDetails))
+	for _, inst := range instDetails {
+		pi := federation.PeerInstance{
+			InstanceHandle:   inst.InstanceRef,
+			RuntimeKind:      string(inst.RuntimeKind),
+			IsolationProfile: inst.IsolationProfile,
+			WorkloadType:     inst.WorkloadType,
+			State:            string(inst.State),
+			StorageBackend:   string(inst.StorageBackend),
+			NetworkMode:      string(inst.NetworkMode),
+			ProjectedMount:   inst.ProjectedMount,
+			Resources:        inst.Resources,
+			ActiveExecJobs:   inst.ActiveExecJobs,
+			RecentExecJobs:   exportPeerExecJobs(inst.RecentExecJobs),
+			FileSecurity:     inst.FileSecurity,
+		}
+		if inst.CreatedAt != "" {
+			if t, err := time.Parse(time.RFC3339Nano, inst.CreatedAt); err == nil {
+				pi.CreatedAt = t
+			}
+		}
+		if inst.UpdatedAt != "" {
+			if t, err := time.Parse(time.RFC3339Nano, inst.UpdatedAt); err == nil {
+				pi.UpdatedAt = t
+			}
+		}
+		instances = append(instances, pi)
 	}
 
 	quarantined := make([]federation.PeerQuarantined, 0, len(qItems))
@@ -526,9 +610,27 @@ func (s *PeerServer) handleInventory(w http.ResponseWriter, _ *http.Request) {
 
 	observedAt := s.clock().UTC()
 	if overview.Projection.AsOf != "" {
-		if t, err := time.Parse(time.RFC3339, overview.Projection.AsOf); err == nil {
+		if t, err := time.Parse(time.RFC3339Nano, overview.Projection.AsOf); err == nil {
 			observedAt = t
 		}
+	}
+
+	var peerCatalog *federation.PeerCatalogSummary
+	if full.Catalog != nil && full.Catalog.Available {
+		pc := &federation.PeerCatalogSummary{
+			Available:    true,
+			Revision:     full.Catalog.Revision,
+			BuiltinTotal: full.Catalog.BuiltinTotal,
+			PluginTotal:  full.Catalog.PluginTotal,
+			EnabledTotal: full.Catalog.EnabledTotal,
+			Capabilities: full.Catalog.Capabilities,
+		}
+		if full.Catalog.LastReloadAt != "" {
+			if t, err := time.Parse(time.RFC3339Nano, full.Catalog.LastReloadAt); err == nil {
+				pc.LastReloadAt = t
+			}
+		}
+		peerCatalog = pc
 	}
 
 	payload := federation.InventoryPayload{
@@ -536,7 +638,9 @@ func (s *PeerServer) handleInventory(w http.ResponseWriter, _ *http.Request) {
 		SourceEpoch:     s.sourceEpoch,
 		ObservedAt:      observedAt,
 		Degraded:        degraded,
+		Runtimes:        runtimes,
 		Workspaces:      workspaces,
+		Instances:       instances,
 		Quarantined:     quarantined,
 		WarmPool: fleet.WarmPoolSnapshot{
 			Available:       overview.WarmPool.Available,
@@ -546,6 +650,11 @@ func (s *PeerServer) handleInventory(w http.ResponseWriter, _ *http.Request) {
 			ExpiredRecycled: overview.WarmPool.ExpiredRecycled,
 			CreateErrors:    overview.WarmPool.CreateErrors,
 		},
+		Catalog:      peerCatalog,
+		Sessions:     overview.Sessions,
+		ExecJobs:     overview.ExecJobs,
+		FileSecurity: overview.FileSecurity,
+		Snapshots:    overview.Snapshots,
 	}
 	if overview.Quota != nil {
 		payload.Quota = *overview.Quota
@@ -557,6 +666,39 @@ func (s *PeerServer) handleInventory(w http.ResponseWriter, _ *http.Request) {
 		payload.Erasure = *overview.Erasure
 	}
 	writePeerJSON(w, http.StatusOK, payload)
+}
+
+func exportPeerExecJobs(jobs []fleet.ExecJobSummary) []federation.PeerExecJobSummary {
+	if len(jobs) == 0 {
+		return nil
+	}
+	if len(jobs) > federation.MaxRecentJobsPerWS {
+		jobs = jobs[:federation.MaxRecentJobsPerWS]
+	}
+	out := make([]federation.PeerExecJobSummary, 0, len(jobs))
+	for _, j := range jobs {
+		pj := federation.PeerExecJobSummary{
+			JobHandle:      j.JobRef,
+			SlotHandle:     j.SlotRef,
+			CapabilityType: j.CapabilityType,
+			State:          string(j.State),
+			ExitCode:       j.ExitCode,
+			OutputBytes:    j.OutputBytes,
+		}
+		if j.StartedAt != "" {
+			if t, err := time.Parse(time.RFC3339Nano, j.StartedAt); err == nil {
+				pj.StartedAt = t
+			}
+		}
+		if j.FinishedAt != "" {
+			if t, err := time.Parse(time.RFC3339Nano, j.FinishedAt); err == nil {
+				ft := t
+				pj.FinishedAt = &ft
+			}
+		}
+		out = append(out, pj)
+	}
+	return out
 }
 
 func (s *PeerServer) handleOps(w http.ResponseWriter, r *http.Request) {

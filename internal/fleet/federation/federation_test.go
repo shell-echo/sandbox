@@ -791,3 +791,137 @@ func TestRouterFrameGenerationFenceAndLRURecordingInvalidation(t *testing.T) {
 		t.Fatalf("M13: RemovePeer must immediately flip pinned recording isValid() to false")
 	}
 }
+
+type mockInventoryPeerClient struct {
+	id        string
+	alias     string
+	inventory InventoryPayload
+}
+
+func (m *mockInventoryPeerClient) PeerID() string       { return m.id }
+func (m *mockInventoryPeerClient) ClusterAlias() string { return m.alias }
+func (m *mockInventoryPeerClient) FetchInventory(_ context.Context) (InventoryPayload, error) {
+	return m.inventory, nil
+}
+
+func TestPeerInventorySourceReSanitizesExtendedTelemetryAndCapsBounds(t *testing.T) {
+	now := time.Date(2026, 12, 31, 17, 0, 0, 0, time.UTC)
+	tooManyJobs := make([]PeerExecJobSummary, MaxRecentJobsPerWS+4)
+	for i := range tooManyJobs {
+		tooManyJobs[i] = PeerExecJobSummary{
+			JobHandle:      fmt.Sprintf("peer_job_%02d", i),
+			SlotHandle:     "slot_remote_1",
+			CapabilityType: "coding-data",
+			State:          "exited",
+			StartedAt:      now.Add(-time.Duration(i) * time.Second),
+		}
+	}
+
+	peer := &mockInventoryPeerClient{
+		id:    "edge-west",
+		alias: "edge-west",
+		inventory: InventoryPayload{
+			ProtocolVersion: ProtocolVersion,
+			SourceEpoch:     "ep-edge-1",
+			ObservedAt:      now,
+			Runtimes: []PeerRuntimeSummary{
+				{
+					RuntimeKind:      "apple_container",
+					IsolationProfile: fleet.IsolationMicroVM,
+					Healthy:          true,
+					Version:          "1.5.0-dirty-host-leak",
+					Capabilities:     []string{"file_transfer", "evil_backdoor_flag"},
+				},
+			},
+			Workspaces: []PeerWorkspace{
+				{
+					WorkspaceHandle:  "ws_peer_1",
+					TenantHandle:     "tenant-peer-1",
+					Generation:       2,
+					State:            "ready",
+					RuntimeKind:      "apple_container",
+					IsolationProfile: fleet.IsolationMicroVM,
+					Storage:          &fleet.StorageSummary{Backend: fleet.StorageBackendS3, SyncState: fleet.StorageSyncHydrated, ETagShort: "ghcr.io/evil/path"},
+					Network:          &fleet.NetworkSummary{Mode: fleet.NetworkModeAllowlist, PolicyAlias: "dev-web", Denied: 4, LastBlockedReason: "10.99.88.77 secret.internal"},
+					RecentExecJobs:   tooManyJobs,
+					Slots: []PeerSlot{
+						{
+							SlotHandle:        "slot_remote_1",
+							CapabilityID:      "coding-data",
+							CapabilitySource:  "plugin",
+							CapabilityVersion: "2.0.1-dirty",
+							SpecDigestShort:   "sha256:0123456789abcdef9999",
+							SlotGeneration:    1,
+							AccessMode:        "control",
+							State:             "ready",
+							ControlLease:      &fleet.SlotControlLease{Active: true, HolderAlias: "holder-1111222233334444", ControlFence: 5, ExpiresInSeconds: 20},
+						},
+					},
+				},
+			},
+			Instances: []PeerInstance{
+				{
+					InstanceHandle:   "inst_peer_1",
+					RuntimeKind:      "apple_container",
+					IsolationProfile: fleet.IsolationMicroVM,
+					WorkloadType:     "coding-data",
+					State:            "running",
+					StorageBackend:   "posix",
+					RecentExecJobs:   tooManyJobs[:2],
+				},
+			},
+		},
+	}
+
+	invSrc, err := NewPeerInventorySource(peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hubRedactor, err := fleet.NewRedactorWithKey(bytes.Repeat([]byte{0x55}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hubProj, err := fleet.NewProjection(fleet.ProjectionConfig{
+		StaleAfter: time.Minute,
+		Clock:      func() time.Time { return now },
+	}, []fleet.InventorySource{invSrc}, hubRedactor, fleet.NewMetrics())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hubProj.SyncOnce(context.Background())
+
+	rtResp := hubProj.Runtimes()
+	if len(rtResp.Runtimes) != 1 || rtResp.Runtimes[0].Version != "unknown" || len(rtResp.Runtimes[0].Capabilities) != 1 {
+		t.Fatalf("Hub failed to re-sanitize peer runtime: %+v", rtResp.Runtimes)
+	}
+	wsList, err := hubProj.ListWorkspaces(fleet.WorkspaceFilter{Limit: 10})
+	if err != nil || len(wsList.Items) != 1 {
+		t.Fatalf("Hub ListWorkspaces: %+v err=%v", wsList, err)
+	}
+	wsDet, err := hubProj.GetWorkspace(wsList.Items[0].ResourceRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wsDet.Workspace.Storage.ETagShort != "" {
+		t.Fatalf("Hub failed to scrub malicious ETagShort: %q", wsDet.Workspace.Storage.ETagShort)
+	}
+	if wsDet.Workspace.Network.LastBlockedReason != "other" {
+		t.Fatalf("Hub failed to scrub malicious LastBlockedReason: %q", wsDet.Workspace.Network.LastBlockedReason)
+	}
+	if len(wsDet.Workspace.RecentExecJobs) != MaxRecentJobsPerWS {
+		t.Fatalf("Hub failed to cap peer RecentExecJobs: got %d want %d", len(wsDet.Workspace.RecentExecJobs), MaxRecentJobsPerWS)
+	}
+	if !fleet.IsValidExecJobRef(wsDet.Workspace.RecentExecJobs[0].JobRef) {
+		t.Fatalf("Hub failed to derive scoped job ref: %q", wsDet.Workspace.RecentExecJobs[0].JobRef)
+	}
+	// Hub MUST re-HMAC peer's holder alias into Hub-scoped alias!
+	gotHolder := wsDet.Workspace.Slots[0].ControlLease.HolderAlias
+	if !fleet.IsValidHolderAlias(gotHolder) || gotHolder == "holder-1111222233334444" {
+		t.Fatalf("Hub failed to derive Hub-scoped HolderAlias: %q", gotHolder)
+	}
+
+	instList, err := hubProj.ListInstances(fleet.InstanceFilter{Limit: 10})
+	if err != nil || len(instList.Items) != 1 || !fleet.IsValidInstanceRef(instList.Items[0].InstanceRef) || instList.Items[0].InstanceRef == "inst_peer_1" {
+		t.Fatalf("Hub failed to derive Hub-scoped InstanceRef: %+v err=%v", instList, err)
+	}
+}

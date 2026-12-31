@@ -261,3 +261,82 @@ func TestKubernetesFleetSourceHonestAggregationSmuggledLabelsAndDegradedAttribut
 		t.Fatalf("unconfigured kata-qemu alias must fail isolation match, got state=%q iso=%q", byID[wsAlias].State, byID[wsAlias].IsolationProfile)
 	}
 }
+
+type mockK8sPodObserver struct {
+	cluster ObservedCluster
+}
+
+func (m *mockK8sPodObserver) ObserveManagedPods(_ context.Context) (ObservedCluster, error) {
+	return m.cluster, nil
+}
+
+func TestK8sSourceRuntimeStorageProjectedMountAndStats(t *testing.T) {
+	now := time.Date(2026, 12, 31, 16, 0, 0, 0, time.UTC)
+	obs := &mockK8sPodObserver{
+		cluster: ObservedCluster{
+			ObservedAt:     now,
+			RuntimeVersion: "v1.31.4",
+			Capabilities:   []string{"file_transfer", "projected_tmpfs", "not_allowed_flag"},
+			Pods: []ObservedPod{
+				{
+					ControllerID:        "ctrl-prod",
+					TenantHash:          "0123456789abcdef",
+					WorkspaceHash:       "fedcba9876543210",
+					SlotID:              "slot-cd-01",
+					SlotGeneration:      2,
+					CapabilityID:        "coding-data",
+					CapabilitySource:    "plugin",
+					CapabilityVersion:   "1.2.3",
+					IsolationProfile:    "hardened",
+					RuntimeClassName:    "gvisor",
+					NetworkPolicyRef:    "strict-egress",
+					StorageBackend:      "pvc",
+					StorageSyncState:    "hydrated",
+					ProjectedMountMode:  "ro",
+					ProjectedTmpfsBytes: 16 << 20,
+					Phase:               "Running",
+					MemoryLimitBytes:    1 << 30,
+					NanoCPUs:            2_000_000_000,
+					PidsLimit:           512,
+					StatsAvailable:      true,
+					CPUPercent:          33.5,
+					MemoryUsedBytes:     256 << 20,
+					PIDsUsed:            18,
+					StatsSampledAt:      now,
+					ActiveExecJobs:      2,
+					FileSecurity:        fleet.FileSecuritySummary{ReadOps: 5, SymlinkBlocked: 1},
+					CreatedAt:           now.Add(-5 * time.Minute),
+					StartedAt:           now.Add(-5 * time.Minute),
+					ReadyTransitionAt:   now.Add(-4 * time.Minute),
+				},
+			},
+		},
+	}
+	src, err := New(Options{
+		Observer:             obs,
+		ExpectedControllerID: "ctrl-prod",
+		HardenedRuntimeClass: "gvisor",
+		MicroVMRuntimeClass:  "kata-clh",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := src.Fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Runtime == nil || snap.Runtime.RuntimeKind != "kubernetes" || snap.Runtime.Version != "1.31.4" || len(snap.Runtime.Capabilities) != 2 {
+		t.Fatalf("unexpected k8s Runtime summary: %+v", snap.Runtime)
+	}
+	if len(snap.Workspaces) != 1 {
+		t.Fatalf("expected 1 workspace, got %d", len(snap.Workspaces))
+	}
+	ws := snap.Workspaces[0]
+	if ws.RuntimeKind != "kubernetes" || ws.Storage == nil || ws.Storage.Backend != "pvc" || ws.ActiveExecJobs != 2 {
+		t.Fatalf("unexpected k8s workspace telemetry: %+v", ws)
+	}
+	sl := ws.Slots[0]
+	if sl.CapabilityID != "coding-data" || sl.CapabilitySource != "plugin" || sl.ProjectedMount == nil || sl.ProjectedMount.MountMode != "ro" || sl.Resources == nil || !sl.Resources.Available {
+		t.Fatalf("unexpected k8s slot telemetry: %+v", sl)
+	}
+}

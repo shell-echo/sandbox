@@ -11,14 +11,19 @@
   let refreshInFlight = false;
   let pendingRefresh = false;
   let listReqSeq = 0;
+  let instReqSeq = 0;
+  let rtReqSeq = 0;
   let opsReqSeq = 0;
   let detailReqSeq = 0;
   let detailAbort = null;
   let detailState = "idle";
+  let detailKind = "workspace";
   let detailErrState = null;
   let drawerReturnFocusEl = null;
   let currentCursor = "";
   let nextCursor = "";
+  let instCurrentCursor = "";
+  let instNextCursor = "";
   let selectedRef = "";
   let activeTab = "workspaces";
   let currentLang = (navigator.language && navigator.language.toLowerCase().indexOf("zh") === 0) ? "zh" : "en";
@@ -27,8 +32,11 @@
   const mobileMQ = window.matchMedia ? window.matchMedia("(max-width: 960px)") : null;
   let lastOverview = null;
   let lastWorkspaceList = null;
+  let lastInstanceList = null;
+  let lastRuntimes = null;
   let lastOperations = null;
   let lastDetailWS = null;
+  let lastDetailInst = null;
   let lastErrorState = null;
   let lastSuccessState = null;
   let modalLangUpdater = null;
@@ -46,7 +54,8 @@
   let modalAbort = null;
   let modalDisposers = [];
   let previousFocusEl = null;
-  let appliedFilters = { state: "", isolation: "", capability: "", quarantined: "", anomaly: "" };
+  let appliedFilters = { state: "", isolation: "", runtime: "", storage: "", capability: "", quarantined: "", anomaly: "", securityOnly: false };
+  let instAppliedFilters = { runtime: "", state: "", isolation: "", storage: "" };
 
   const els = {
     liveDot: document.getElementById("live-dot"),
@@ -57,6 +66,7 @@
     themeToggleBtn: document.getElementById("theme-toggle-btn"),
     logoutBtn: document.getElementById("logout-btn"),
     projBanner: document.getElementById("projection-banner"),
+    postureStrip: document.getElementById("posture-strip"),
     errBanner: document.getElementById("error-banner"),
     okBanner: document.getElementById("success-banner"),
     kpiWS: document.getElementById("kpi-workspaces"),
@@ -69,9 +79,13 @@
     kpiAnomSub: document.getElementById("kpi-anomalies-sub"),
     viewTabs: document.getElementById("view-tabs"),
     tabWorkspaces: document.getElementById("tab-workspaces"),
+    tabInstances: document.getElementById("tab-instances"),
+    tabRuntimes: document.getElementById("tab-runtimes"),
     tabOperations: document.getElementById("tab-operations"),
     activeCapsPills: document.getElementById("active-caps-pills"),
     workspacesPanel: document.getElementById("workspaces-panel"),
+    instancesPanel: document.getElementById("instances-panel"),
+    runtimesPanel: document.getElementById("runtimes-panel"),
     operationsPanel: document.getElementById("operations-panel"),
     opsMeta: document.getElementById("ops-meta"),
     opsTbody: document.getElementById("operations-tbody"),
@@ -79,6 +93,8 @@
     filterForm: document.getElementById("filter-form"),
     filterState: document.getElementById("filter-state"),
     filterIso: document.getElementById("filter-isolation"),
+    filterRuntime: document.getElementById("filter-runtime"),
+    filterStorage: document.getElementById("filter-storage"),
     filterCap: document.getElementById("filter-capability"),
     filterQuar: document.getElementById("filter-quarantined"),
     filterAnom: document.getElementById("filter-anomaly"),
@@ -86,8 +102,23 @@
     tbody: document.getElementById("workspaces-tbody"),
     firstPageBtn: document.getElementById("first-page-btn"),
     nextPageBtn: document.getElementById("next-page-btn"),
+    instMeta: document.getElementById("inst-meta"),
+    instFilterForm: document.getElementById("inst-filter-form"),
+    instFilterRuntime: document.getElementById("inst-filter-runtime"),
+    instFilterState: document.getElementById("inst-filter-state"),
+    instFilterIso: document.getElementById("inst-filter-isolation"),
+    instFilterStorage: document.getElementById("inst-filter-storage"),
+    instResetBtn: document.getElementById("inst-reset-filters-btn"),
+    instTbody: document.getElementById("instances-tbody"),
+    instFirstPageBtn: document.getElementById("inst-first-page-btn"),
+    instNextPageBtn: document.getElementById("inst-next-page-btn"),
+    rtMeta: document.getElementById("rt-meta"),
+    runtimesGrid: document.getElementById("runtimes-grid"),
+    catalogMeta: document.getElementById("catalog-meta"),
+    catalogTbody: document.getElementById("catalog-tbody"),
     backdrop: document.getElementById("drawer-backdrop"),
     drawer: document.getElementById("detail-drawer"),
+    drawerEyebrow: document.getElementById("drawer-eyebrow"),
     drawerTitle: document.getElementById("drawer-title"),
     drawerBody: document.getElementById("drawer-body"),
     closeDrawerBtn: document.getElementById("close-drawer-btn"),
@@ -105,6 +136,11 @@
     sidebarBrandBtn: document.getElementById("sidebar-brand-btn"),
     sidebarPostureSub: document.getElementById("sidebar-posture-sub"),
     navWorkspaces: document.getElementById("nav-workspaces"),
+    navInstancesWrap: document.getElementById("nav-instances-wrap"),
+    navInstances: document.getElementById("nav-instances"),
+    navInstCount: document.getElementById("nav-inst-count"),
+    navRuntimes: document.getElementById("nav-runtimes"),
+    navRTCount: document.getElementById("nav-rt-count"),
     navOperationsWrap: document.getElementById("nav-operations-wrap"),
     navOperations: document.getElementById("nav-operations"),
     navWSCount: document.getElementById("nav-ws-count"),
@@ -142,6 +178,8 @@
       navPlatform: "Navigation",
       navFleetOverview: "Overview",
       navWorkspaces: "Workspaces",
+      navInstances: "Instances",
+      navRuntimes: "Runtimes & Plugins",
       navOperations: "Activity Log",
       navQuickFilters: "Quick Views",
       qfAll: "All Workspaces",
@@ -149,6 +187,7 @@
       qfAnomaly: "Needs Attention",
       qfQuarantined: "Isolated",
       qfMicrovm: "MicroVM Only",
+      qfSecurity: "Security Blocks",
       navCapabilities: "Features",
       capFencedOps: "Safety Controls",
       capFramePreview: "Screen Snapshot",
@@ -185,10 +224,160 @@
       postureRO: "Read-Only Mode",
       overviewHeading: "Fleet Overview",
       overviewSub: "Monitor active sandbox workspaces, attached tools, and health status. Viewing never interrupts sandboxes or resets idle timeouts.",
-      kpiWorkspaces: "Workspaces",
+      kpiWorkspaces: "Workspaces & Instances",
       kpiSlots: "Total Slots",
+      kpiActivity: "Active Exec & Sessions",
       kpiWarmPool: "Warm Standby",
-      kpiAnomalies: "Alerts & Isolated",
+      kpiAnomalies: "Alerts & Security Blocks",
+      kpiInstSuffix: "{ws} ws · {inst} inst",
+      kpiSlotsSourceSub: "{builtin} built-in · {ext} external",
+      kpiActivitySub: "{jobs} exec · {live} live · {leases} lease · {rec} rec",
+      kpiAnomSecSub: "{ws} {alertWord} · {q} isolated · {blocks} blocks",
+      postureRuntimes: "Runtimes",
+      postureStorage: "Storage",
+      postureProjected: "Projected Mount",
+      postureSnapshots: "Snapshots",
+      postureWarm: "Warm",
+      postureSnapVal: "{n} snaps ({bytes})",
+      filterRuntime: "Runtime",
+      filterStorage: "Storage",
+      optAllRuntimes: "All runtimes",
+      optAllStorage: "All backends",
+      colRuntimeIso: "Runtime / Isolation",
+      colStorageProjected: "Storage / Projected",
+      colEgressActivity: "Egress / Activity",
+      colInstanceRef: "Instance ID",
+      colWorkload: "Workload",
+      colStorage: "Storage",
+      colProjectedMount: "Projected Mount",
+      colExecBlocks: "Exec / Blocks",
+      colUptime: "Uptime",
+      colSource: "Source",
+      colVersion: "Version",
+      colCategory: "Category",
+      colAdapter: "Adapter",
+      colMount: "Mount",
+      colLimits: "Limits",
+      colDigest: "Digest",
+      instTitle: "Standalone Instances",
+      instDesc: "Privacy-safe read-only inventory of standalone /instances sandboxes. Click any row for resource, projected mount, and exec job telemetry.",
+      instFooter: "Read-only view · Standalone /instances telemetry never mutates containers or resets activity.",
+      emptyInstances: "No standalone instances match your current filters.",
+      instDrawerEyebrow: "Instance Details",
+      instGone: "This standalone instance is no longer active.",
+      instUnavailable: "Unable to load instance details ({msg}).",
+      rtTitle: "Runtime Engines",
+      rtDesc: "Sanitized runtime health, isolation tier, semantic version, and enabled platform capabilities across active sources.",
+      rtMetaCount: "{n} runtimes",
+      rtEmpty: "No runtime telemetry reported yet.",
+      catTitle: "Capability Catalog & Plugins",
+      catDesc: "Compiled built-in presets and external sandbox.capability/v1 plugins with SIGHUP hot-reload revision tracking.",
+      catMeta: "Rev {rev} · {builtin} built-in · {plugin} plugins · {enabled} enabled",
+      catEmpty: "No capability catalog reported by active sources.",
+      catEnabled: "Enabled",
+      catDisabled: "Disabled",
+      errLoadInstances: "Unable to load standalone instances ({msg}).",
+      errLoadRuntimes: "Unable to load runtime and catalog status ({msg}).",
+      ariaInspectInst: "Inspect instance {ref}",
+      ariaPostureStrip: "Runtime and Storage Posture",
+      kvRuntime: "Runtime Engine",
+      kvWorkload: "Workload",
+      kvUptime: "Uptime",
+      secStorage: "Storage & Snapshots",
+      secProjectedMount: "Projected Mount",
+      secNetwork: "Network & Egress Decisions",
+      secFileSecurity: "File Transfer & Security",
+      secExecJobs: "Recent Async Exec Jobs",
+      lblBackend: "Backend",
+      lblSyncState: "Sync State",
+      lblTiers: "Storage Tiers",
+      lblStorageGen: "Generation / ETag",
+      lblSnapshots: "Snapshots",
+      lblLastSync: "Last Sync",
+      lblDirty: "Dirty Pending",
+      lblProjectedMode: "Mount Mode",
+      lblProjectedTmpfs: "Tmpfs Ceiling",
+      lblProjectedFiles: "Files / RO Lock",
+      lblNetMode: "Network Mode",
+      lblEgressCounts: "Allow / Deny / Quota / Revoke",
+      lblLastBlocked: "Last Blocked",
+      lblFileOps: "Read / Write / Delete",
+      lblArchiveOps: "Archive Pack / Extract",
+      lblTransferBytes: "Transfer RX / TX",
+      lblSecBlocks: "Symlink / Path / Perm / Size / Arch",
+      lblJobRef: "Job ID",
+      lblJobSlot: "Capability",
+      lblJobState: "State",
+      lblJobExit: "Exit",
+      lblJobOut: "Output",
+      lblJobDur: "Duration",
+      slotProvenance: "Provenance",
+      slotUptime: "Uptime",
+      slotIdleTTL: "Idle / TTL",
+      slotMaxLife: "Max Lifetime",
+      slotAdapter: "Adapter",
+      slotMount: "Workspace Mount",
+      slotDigest: "Spec Digest",
+      slotProjectedMount: "Projected Mount",
+      slotExecSessions: "Exec / Live / GW / Rec",
+      slotCPUPIDsLimit: "CPU / PIDs Limit",
+      meterCPU: "CPU",
+      meterMem: "Memory",
+      meterPIDs: "PIDs",
+      leaseActiveBanner: "ControlLease · {holder} · fence #{fence} · TTL {ttl}",
+      badgeExecShort: "{n} exec",
+      badgeBlocksShort: "{n} blocks",
+      rt_docker: "Docker",
+      rt_kubernetes: "Kubernetes",
+      rt_apple_container: "Apple Container",
+      rt_fake: "Fake",
+      rt_unknown: "Unknown",
+      sto_docker_volume: "Docker Volume",
+      sto_posix: "POSIX",
+      sto_s3: "Cloud S3",
+      sto_pvc: "K8s PVC",
+      sto_ephemeral: "Ephemeral",
+      sto_unknown: "Unknown",
+      sync_local_only: "Local Only",
+      sync_hydrated: "Hydrated",
+      sync_syncing: "Syncing",
+      sync_committed: "Committed",
+      sync_commit_pending: "Commit Pending",
+      sync_conflict: "Conflict",
+      sync_fenced: "Fenced",
+      sync_quarantined: "Quarantined",
+      sync_unknown: "Unknown",
+      pm_disabled: "Disabled",
+      pm_ro: "Read-Only",
+      pm_rw: "Read-Write",
+      pm_unknown: "Unknown",
+      nm_air_gapped: "Air-Gapped",
+      nm_egress_proxy: "Egress Proxy",
+      nm_allowlist: "Allowlist",
+      nm_public_web: "Public Web",
+      nm_host_default: "Host Default",
+      nm_unknown: "Unknown",
+      ist_creating: "Creating",
+      ist_running: "Running",
+      ist_stopped: "Stopped",
+      ist_removing: "Removing",
+      ist_removed: "Removed",
+      ist_failed: "Failed",
+      ist_unknown: "Unknown",
+      js_pending: "Pending",
+      js_running: "Running",
+      js_exited: "Exited",
+      js_timed_out: "Timed Out",
+      js_idle_timed_out: "Idle Timeout",
+      js_cancelled: "Cancelled",
+      js_failed: "Failed",
+      js_reaped: "Reaped",
+      js_unknown: "Unknown",
+      src_builtin: "Built-in",
+      src_plugin: "Plugin",
+      src_block: "Block",
+      src_config: "Config",
+      src_unknown: "Unknown",
       waitingProjection: "Loading status...",
       noWorkspaces: "No workspaces yet",
       noActiveSlots: "No slots attached",
@@ -437,6 +626,8 @@
       navPlatform: "导航",
       navFleetOverview: "总览",
       navWorkspaces: "工作区列表",
+      navInstances: "独立实例",
+      navRuntimes: "运行时与插件",
       navOperations: "操作记录",
       navQuickFilters: "快捷筛选",
       qfAll: "全部工作区",
@@ -444,6 +635,7 @@
       qfAnomaly: "存在异常",
       qfQuarantined: "已隔离",
       qfMicrovm: "仅微虚拟机",
+      qfSecurity: "安全拦截",
       navCapabilities: "功能模块",
       capFencedOps: "安全管控",
       capFramePreview: "屏幕快照",
@@ -480,10 +672,160 @@
       postureRO: "只读监控",
       overviewHeading: "运行总览",
       overviewSub: "实时查看沙箱工作区、运行实例与健康状态。页面查看不会打断沙箱任务，也不会影响自动回收。",
-      kpiWorkspaces: "工作区数量",
+      kpiWorkspaces: "工作区与实例",
       kpiSlots: "槽位总数",
+      kpiActivity: "活跃任务与会话",
       kpiWarmPool: "预热待命池",
-      kpiAnomalies: "异常与隔离",
+      kpiAnomalies: "异常与安全拦截",
+      kpiInstSuffix: "{ws} 工作区 · {inst} 独立实例",
+      kpiSlotsSourceSub: "{builtin} 内置 · {ext} 外部插件",
+      kpiActivitySub: "{jobs} 任务 · {live} 实时 · {leases} 接管 · {rec} 录屏",
+      kpiAnomSecSub: "{ws} 个{alertWord} · {q} 个隔离 · {blocks} 次拦截",
+      postureRuntimes: "运行时",
+      postureStorage: "存储后端",
+      postureProjected: "投影挂载",
+      postureSnapshots: "快照总计",
+      postureWarm: "预热池",
+      postureSnapVal: "{n} 个快照（{bytes}）",
+      filterRuntime: "运行时",
+      filterStorage: "存储后端",
+      optAllRuntimes: "全部运行时",
+      optAllStorage: "全部存储",
+      colRuntimeIso: "运行时 / 隔离",
+      colStorageProjected: "存储 / 投影挂载",
+      colEgressActivity: "网络 / 活动",
+      colInstanceRef: "实例 ID",
+      colWorkload: "工作负载",
+      colStorage: "存储",
+      colProjectedMount: "投影挂载",
+      colExecBlocks: "任务 / 拦截",
+      colUptime: "运行时长",
+      colSource: "来源",
+      colVersion: "版本",
+      colCategory: "分类",
+      colAdapter: "适配器",
+      colMount: "挂载模式",
+      colLimits: "资源上限",
+      colDigest: "规格摘要",
+      instTitle: "独立实例列表",
+      instDesc: "只读脱敏展示独立 /instances 沙箱实例。点击任意一行可查看资源占用、投影挂载与异步任务遥测。",
+      instFooter: "仅做只读展示 · 查看独立 /instances 实例不会影响容器运行或活动计时。",
+      emptyInstances: "当前筛选条件下暂无独立实例。",
+      instDrawerEyebrow: "实例详情",
+      instGone: "该独立实例已停止或被移除。",
+      instUnavailable: "暂时无法加载实例详情（{msg}）。",
+      rtTitle: "运行时引擎",
+      rtDesc: "展示各数据源的脱敏运行时健康态、隔离级别、语义版本与已启用基础设施能力。",
+      rtMetaCount: "共 {n} 个运行时",
+      rtEmpty: "暂未上报运行时遥测数据。",
+      catTitle: "能力目录与插件清单",
+      catDesc: "展示编译后的内置能力预设与外部 sandbox.capability/v1 插件及 SIGHUP 热重载修订号。",
+      catMeta: "修订 {rev} · {builtin} 内置 · {plugin} 插件 · {enabled} 已启用",
+      catEmpty: "当前数据源未上报能力目录。",
+      catEnabled: "已启用",
+      catDisabled: "未启用",
+      errLoadInstances: "暂时无法加载独立实例列表（{msg}）。",
+      errLoadRuntimes: "暂时无法加载运行时与插件目录（{msg}）。",
+      ariaInspectInst: "查看独立实例 {ref} 详情",
+      ariaPostureStrip: "运行时与存储态势",
+      kvRuntime: "运行时引擎",
+      kvWorkload: "工作负载",
+      kvUptime: "运行时长",
+      secStorage: "存储与快照",
+      secProjectedMount: "投影挂载",
+      secNetwork: "网络与出网决策统计",
+      secFileSecurity: "文件传输与安全防护",
+      secExecJobs: "最近异步执行任务",
+      lblBackend: "存储后端",
+      lblSyncState: "同步状态",
+      lblTiers: "存储分层",
+      lblStorageGen: "存储代际 / ETag",
+      lblSnapshots: "快照统计",
+      lblLastSync: "最近同步",
+      lblDirty: "待提交变更",
+      lblProjectedMode: "挂载模式",
+      lblProjectedTmpfs: "Tmpfs 上限",
+      lblProjectedFiles: "文件数 / 只读锁",
+      lblNetMode: "网络模式",
+      lblEgressCounts: "放行 / 拒绝 / 配额 / 吊销",
+      lblLastBlocked: "最近拦截",
+      lblFileOps: "读 / 写 / 删次数",
+      lblArchiveOps: "归档打包 / 解压",
+      lblTransferBytes: "传输接收 / 发送",
+      lblSecBlocks: "软链 / 越界 / 权限 / 超限 / 归档",
+      lblJobRef: "任务 ID",
+      lblJobSlot: "能力",
+      lblJobState: "状态",
+      lblJobExit: "退出码",
+      lblJobOut: "输出量",
+      lblJobDur: "耗时",
+      slotProvenance: "能力来源",
+      slotUptime: "运行时长",
+      slotIdleTTL: "空闲 / 回收阈值",
+      slotMaxLife: "最长生命周期",
+      slotAdapter: "适配器",
+      slotMount: "工作区挂载",
+      slotDigest: "规格摘要",
+      slotProjectedMount: "投影挂载",
+      slotExecSessions: "任务 / 实时 / 网关 / 录屏",
+      slotCPUPIDsLimit: "CPU / 进程上限",
+      meterCPU: "CPU",
+      meterMem: "内存",
+      meterPIDs: "进程数",
+      leaseActiveBanner: "接管租约 · {holder} · 围栏 #{fence} · 剩余 {ttl}",
+      badgeExecShort: "{n} 运行中",
+      badgeBlocksShort: "{n} 拦截",
+      rt_docker: "Docker",
+      rt_kubernetes: "Kubernetes",
+      rt_apple_container: "Apple Container",
+      rt_fake: "Fake",
+      rt_unknown: "未知",
+      sto_docker_volume: "Docker 卷",
+      sto_posix: "POSIX 本地",
+      sto_s3: "云端 S3",
+      sto_pvc: "K8s PVC",
+      sto_ephemeral: "临时存储",
+      sto_unknown: "未知",
+      sync_local_only: "仅本地",
+      sync_hydrated: "已拉取",
+      sync_syncing: "同步中",
+      sync_committed: "已提交",
+      sync_commit_pending: "待提交",
+      sync_conflict: "版本冲突",
+      sync_fenced: "已围栏隔离",
+      sync_quarantined: "已隔离",
+      sync_unknown: "未知",
+      pm_disabled: "未挂载",
+      pm_ro: "只读",
+      pm_rw: "读写",
+      pm_unknown: "未知",
+      nm_air_gapped: "完全断网",
+      nm_egress_proxy: "出网代理",
+      nm_allowlist: "白名单",
+      nm_public_web: "公网访问",
+      nm_host_default: "默认网络",
+      nm_unknown: "未知",
+      ist_creating: "创建中",
+      ist_running: "运行中",
+      ist_stopped: "已停止",
+      ist_removing: "移除中",
+      ist_removed: "已移除",
+      ist_failed: "异常失败",
+      ist_unknown: "未知",
+      js_pending: "排队中",
+      js_running: "运行中",
+      js_exited: "已结束",
+      js_timed_out: "已超时",
+      js_idle_timed_out: "空闲超时",
+      js_cancelled: "已取消",
+      js_failed: "执行失败",
+      js_reaped: "已回收",
+      js_unknown: "未知",
+      src_builtin: "内置",
+      src_plugin: "外部插件",
+      src_block: "能力块",
+      src_config: "配置覆盖",
+      src_unknown: "未知",
       waitingProjection: "正在加载数据...",
       noWorkspaces: "暂无工作区",
       noActiveSlots: "暂无槽位",
@@ -738,6 +1080,14 @@
   function labelState(v) { return labelEnum("st_", v); }
   function labelHealth(v) { return labelEnum("hl_", v); }
   function labelIso(v) { return labelEnum("iso_", v); }
+  function labelRuntime(v) { return labelEnum("rt_", v); }
+  function labelStorage(v) { return labelEnum("sto_", v); }
+  function labelSync(v) { return labelEnum("sync_", v); }
+  function labelProjectedMountMode(v) { return labelEnum("pm_", v); }
+  function labelNetMode(v) { return labelEnum("nm_", v); }
+  function labelInstState(v) { return labelEnum("ist_", v); }
+  function labelJobState(v) { return labelEnum("js_", v); }
+  function labelCapSource(v) { return labelEnum("src_", v); }
   function labelNet(v) { return (!v || v === "none") ? t("net_none") : v; }
   function labelAccess(v) {
     if (v === "rw") return t("acc_rw");
@@ -877,11 +1227,24 @@
       p.textContent = t("loadingDetail");
     } else if (detailState === "error" && detailErrState) {
       p.className = detailErrState.is404 ? "muted" : "error-text";
-      p.textContent = detailErrState.is404
-        ? t("wsGone")
-        : t("wsUnavailable", { msg: detailErrState.msg });
+      if (detailKind === "instance") {
+        p.textContent = detailErrState.is404
+          ? t("instGone")
+          : t("instUnavailable", { msg: detailErrState.msg });
+      } else {
+        p.textContent = detailErrState.is404
+          ? t("wsGone")
+          : t("wsUnavailable", { msg: detailErrState.msg });
+      }
     }
     els.drawerBody.appendChild(p);
+  }
+
+  function breadcrumbLabelForTab(tab) {
+    if (tab === "instances") return t("navInstances");
+    if (tab === "runtimes") return t("navRuntimes");
+    if (tab === "operations") return t("navOperations");
+    return t("navWorkspaces");
   }
 
   function applyLanguage() {
@@ -933,14 +1296,20 @@
       els.closeDrawerBtn.title = t("ariaCloseDrawer");
     }
     if (els.drawer) {
-      els.drawer.setAttribute("aria-label", t("drawerEyebrow"));
+      els.drawer.setAttribute("aria-label", detailKind === "instance" ? t("instDrawerEyebrow") : t("drawerEyebrow"));
+    }
+    if (els.drawerEyebrow) {
+      els.drawerEyebrow.textContent = detailKind === "instance" ? t("instDrawerEyebrow") : t("drawerEyebrow");
+    }
+    if (els.postureStrip) {
+      els.postureStrip.setAttribute("aria-label", t("ariaPostureStrip"));
     }
     if (els.closeModalBtn) {
       els.closeModalBtn.setAttribute("aria-label", t("ariaCloseModal"));
       els.closeModalBtn.title = t("ariaCloseModal");
     }
     if (els.breadcrumbCurrent) {
-      els.breadcrumbCurrent.textContent = activeTab === "workspaces" ? t("navWorkspaces") : t("navOperations");
+      els.breadcrumbCurrent.textContent = breadcrumbLabelForTab(activeTab);
     }
     syncPollUI();
     syncThemeUI();
@@ -956,10 +1325,16 @@
     }
     if (lastOverview) renderOverview(lastOverview);
     if (lastWorkspaceList) renderWorkspaceList(lastWorkspaceList, true);
+    if (lastInstanceList) renderInstanceList(lastInstanceList, true);
+    if (lastRuntimes) renderRuntimes(lastRuntimes);
     if (lastOperations) renderOperations(lastOperations);
     if (!els.drawer.hidden) {
-      if (detailState === "ready" && lastDetailWS && lastDetailWS.resource_ref === selectedRef) {
-        renderDetail(lastDetailWS);
+      if (detailState === "ready") {
+        if (detailKind === "instance" && lastDetailInst && lastDetailInst.instance_ref === selectedRef) {
+          renderInstanceDetail(lastDetailInst);
+        } else if (detailKind === "workspace" && lastDetailWS && lastDetailWS.resource_ref === selectedRef) {
+          renderDetail(lastDetailWS);
+        }
       } else if (detailState === "loading" || detailState === "error") {
         renderDetailStatusMessage();
       }
@@ -1002,9 +1377,12 @@
   function applyQuickFilter(key) {
     els.filterState.value = "";
     els.filterIso.value = "";
+    if (els.filterRuntime) els.filterRuntime.value = "";
+    if (els.filterStorage) els.filterStorage.value = "";
     els.filterCap.value = "";
     els.filterQuar.value = "";
     els.filterAnom.value = "";
+    let secOnly = false;
     if (key === "ready") {
       els.filterState.value = "ready";
     } else if (key === "anomaly") {
@@ -1013,13 +1391,18 @@
       els.filterQuar.value = "true";
     } else if (key === "microvm") {
       els.filterIso.value = "microvm";
+    } else if (key === "security") {
+      secOnly = true;
     }
     appliedFilters = {
       state: els.filterState.value,
       isolation: els.filterIso.value,
+      runtime: "",
+      storage: "",
       capability: "",
       quarantined: els.filterQuar.value,
-      anomaly: els.filterAnom.value
+      anomaly: els.filterAnom.value,
+      securityOnly: secOnly
     };
     syncQuickFilterNav(key);
     if (activeTab !== "workspaces") {
@@ -1159,15 +1542,15 @@
     if (els.wsFooterNote) {
       els.wsFooterNote.textContent = activeNames.length ? t("wsFooterOps") : t("wsFooterRO");
     }
-    const showTabs = Boolean(caps.audit_ledger || activeNames.length > 0);
+    const showOps = Boolean(caps.audit_ledger || activeNames.length > 0);
     if (els.navOperationsWrap) {
-      els.navOperationsWrap.hidden = !showTabs;
+      els.navOperationsWrap.hidden = !showOps;
     }
-    if (els.viewTabs) {
-      els.viewTabs.hidden = !showTabs;
-      if (!showTabs && activeTab !== "workspaces") {
-        switchTab("workspaces");
-      }
+    if (els.tabOperations) {
+      els.tabOperations.hidden = !showOps;
+    }
+    if (!showOps && activeTab === "operations") {
+      switchTab("workspaces");
     }
     if (els.sidebarCapsList) {
       clearNode(els.sidebarCapsList);
@@ -1211,27 +1594,44 @@
   function switchTab(tab) {
     activeTab = tab;
     const isWS = tab === "workspaces";
-    els.tabWorkspaces.classList.toggle("active", isWS);
-    els.tabWorkspaces.setAttribute("aria-selected", isWS ? "true" : "false");
-    els.tabOperations.classList.toggle("active", !isWS);
-    els.tabOperations.setAttribute("aria-selected", !isWS ? "true" : "false");
-    if (els.navWorkspaces) {
-      els.navWorkspaces.classList.toggle("active", isWS);
-      if (isWS) els.navWorkspaces.setAttribute("aria-current", "page");
-      else els.navWorkspaces.removeAttribute("aria-current");
-    }
-    if (els.navOperations) {
-      els.navOperations.classList.toggle("active", !isWS);
-      if (!isWS) els.navOperations.setAttribute("aria-current", "page");
-      else els.navOperations.removeAttribute("aria-current");
-    }
+    const isInst = tab === "instances";
+    const isRT = tab === "runtimes";
+    const isOps = tab === "operations";
+
+    const setTabBtn = function (btn, active) {
+      if (!btn) return;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    };
+    setTabBtn(els.tabWorkspaces, isWS);
+    setTabBtn(els.tabInstances, isInst);
+    setTabBtn(els.tabRuntimes, isRT);
+    setTabBtn(els.tabOperations, isOps);
+
+    const setNavBtn = function (btn, active) {
+      if (!btn) return;
+      btn.classList.toggle("active", active);
+      if (active) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+    };
+    setNavBtn(els.navWorkspaces, isWS);
+    setNavBtn(els.navInstances, isInst);
+    setNavBtn(els.navRuntimes, isRT);
+    setNavBtn(els.navOperations, isOps);
+
     if (els.breadcrumbCurrent) {
-      els.breadcrumbCurrent.textContent = isWS ? t("navWorkspaces") : t("navOperations");
+      els.breadcrumbCurrent.textContent = breadcrumbLabelForTab(tab);
     }
-    els.workspacesPanel.hidden = !isWS;
-    els.operationsPanel.hidden = isWS;
+    if (els.workspacesPanel) els.workspacesPanel.hidden = !isWS;
+    if (els.instancesPanel) els.instancesPanel.hidden = !isInst;
+    if (els.runtimesPanel) els.runtimesPanel.hidden = !isRT;
+    if (els.operationsPanel) els.operationsPanel.hidden = !isOps;
     closeMobileSidebar();
-    if (!isWS) {
+    if (isInst) {
+      refreshInstances();
+    } else if (isRT) {
+      refreshRuntimes();
+    } else if (isOps) {
       refreshOperations();
     }
   }
@@ -1346,17 +1746,165 @@
     els.projBanner.hidden = false;
   }
 
+  function renderPostureStrip(data) {
+    if (!els.postureStrip) return;
+    clearNode(els.postureStrip);
+    const groups = [];
+
+    if (Array.isArray(data.runtimes) && data.runtimes.length > 0) {
+      const grp = document.createElement("div");
+      grp.className = "posture-group";
+      const lbl = document.createElement("span");
+      lbl.className = "posture-label";
+      lbl.textContent = t("postureRuntimes");
+      grp.appendChild(lbl);
+      data.runtimes.forEach(function (rt) {
+        const pill = document.createElement("span");
+        pill.className = "posture-pill";
+        const dot = document.createElement("span");
+        dot.className = rt.healthy ? "dot ok" : "dot bad";
+        const txt = document.createElement("span");
+        const ver = (rt.version && rt.version !== "unknown") ? (" " + rt.version) : "";
+        const prefix = rt.cluster_alias ? (rt.cluster_alias + " · ") : "";
+        txt.textContent = prefix + rt.runtime_kind + ver + " · " + rt.isolation_profile;
+        pill.append(dot, txt);
+        grp.appendChild(pill);
+      });
+      groups.push(grp);
+    }
+
+    if (data.workspaces_by_storage && Object.keys(data.workspaces_by_storage).length > 0) {
+      const grp = document.createElement("div");
+      grp.className = "posture-group";
+      const lbl = document.createElement("span");
+      lbl.className = "posture-label";
+      lbl.textContent = t("postureStorage");
+      grp.appendChild(lbl);
+      Object.keys(data.workspaces_by_storage).sort().forEach(function (k) {
+        const pill = document.createElement("span");
+        pill.className = "posture-pill";
+        pill.textContent = labelStorage(k) + ": " + data.workspaces_by_storage[k];
+        grp.appendChild(pill);
+      });
+      groups.push(grp);
+    }
+
+    if (data.projected_mounts_by_mode && Object.keys(data.projected_mounts_by_mode).length > 0) {
+      const grp = document.createElement("div");
+      grp.className = "posture-group";
+      const lbl = document.createElement("span");
+      lbl.className = "posture-label";
+      lbl.textContent = t("postureProjected");
+      grp.appendChild(lbl);
+      Object.keys(data.projected_mounts_by_mode).sort().forEach(function (k) {
+        if (k === "disabled") return;
+        const pill = document.createElement("span");
+        pill.className = "posture-pill";
+        pill.textContent = "Projected (" + k + "): " + data.projected_mounts_by_mode[k];
+        grp.appendChild(pill);
+      });
+      if (grp.childNodes.length > 1) {
+        groups.push(grp);
+      }
+    }
+
+    if (data.snapshots && data.snapshots.available) {
+      const grp = document.createElement("div");
+      grp.className = "posture-group";
+      const lbl = document.createElement("span");
+      lbl.className = "posture-label";
+      lbl.textContent = t("postureSnapshots");
+      const pill = document.createElement("span");
+      pill.className = "posture-pill";
+      pill.textContent = t("postureSnapVal", {
+        n: data.snapshots.total_count || 0,
+        bytes: formatBytes(data.snapshots.total_archive_bytes || 0)
+      });
+      grp.append(lbl, pill);
+      groups.push(grp);
+    }
+
+    if (data.warm_pool) {
+      const grp = document.createElement("div");
+      grp.className = "posture-group";
+      const lbl = document.createElement("span");
+      lbl.className = "posture-label";
+      lbl.textContent = t("postureWarm");
+      const pill = document.createElement("span");
+      pill.className = "posture-pill";
+      pill.textContent = data.warm_pool.available
+        ? t("warmReady", { n: data.warm_pool.total_ready || 0 })
+        : t("warmInactive");
+      grp.append(lbl, pill);
+      groups.push(grp);
+    }
+
+    if (groups.length === 0) {
+      els.postureStrip.hidden = true;
+      return;
+    }
+    groups.forEach(function (g, idx) {
+      if (idx > 0) {
+        const sep = document.createElement("span");
+        sep.className = "posture-sep";
+        sep.setAttribute("aria-hidden", "true");
+        els.postureStrip.appendChild(sep);
+      }
+      els.postureStrip.appendChild(g);
+    });
+    els.postureStrip.hidden = false;
+  }
+
   function renderOverview(data) {
     lastOverview = data;
     renderProjectionBanner(data.projection);
-    els.kpiWS.textContent = String(data.workspaces_total);
-    if (els.navWSCount) {
-      els.navWSCount.textContent = String(data.workspaces_total);
+    renderPostureStrip(data);
+
+    const wsTotal = Number(data.workspaces_total || 0);
+    const instTotal = Number(data.instances_total || 0);
+    const rtCount = Array.isArray(data.runtimes) ? data.runtimes.length : 0;
+
+    if (els.navWSCount) els.navWSCount.textContent = String(wsTotal);
+    if (els.navInstCount) els.navInstCount.textContent = String(instTotal);
+    if (els.navRTCount) els.navRTCount.textContent = String(rtCount);
+
+    const showInst = instTotal > 0 || (wsTotal === 0 && rtCount > 0);
+    if (els.navInstancesWrap) els.navInstancesWrap.hidden = !showInst;
+    if (els.tabInstances) els.tabInstances.hidden = !showInst;
+
+    els.kpiWS.textContent = instTotal > 0 ? (wsTotal + " / " + instTotal) : String(wsTotal);
+    if (instTotal > 0) {
+      els.kpiWSSub.textContent = t("kpiInstSuffix", { ws: wsTotal, inst: instTotal });
+    } else {
+      els.kpiWSSub.textContent = formatStateCounts(data.workspaces_by_state, t("noWorkspaces"));
     }
-    els.kpiWSSub.textContent = formatStateCounts(data.workspaces_by_state, t("noWorkspaces"));
-    els.kpiSlots.textContent = String(data.slots_total);
-    els.kpiSlotsSub.textContent = formatCounts(data.slots_by_capability, t("noActiveSlots"));
-    if (data.warm_pool && data.warm_pool.available) {
+
+    els.kpiSlots.textContent = String(data.slots_total || 0);
+    if (data.slots_by_source && Object.keys(data.slots_by_source).length > 0) {
+      const builtinN = Number(data.slots_by_source.builtin || 0);
+      const extN = Math.max(0, Number(data.slots_total || 0) - builtinN);
+      els.kpiSlotsSub.textContent = t("kpiSlotsSourceSub", { builtin: builtinN, ext: extN });
+    } else {
+      els.kpiSlotsSub.textContent = formatCounts(data.slots_by_capability, t("noActiveSlots"));
+    }
+
+    const activeExec = (data.exec_jobs && Number(data.exec_jobs.active || 0)) || 0;
+    const sess = data.sessions || null;
+    const activeLive = sess ? Number(sess.active_live_conns || 0) : 0;
+    const activeLeases = sess ? Number(sess.active_control_leases || 0) : 0;
+    const activeRec = sess ? Number(sess.active_recordings || 0) : 0;
+    const activeGW = sess ? Number(sess.active_gateway_conns || 0) : 0;
+    const hasActivityTelemetry = Boolean(data.exec_jobs || data.sessions);
+
+    if (hasActivityTelemetry) {
+      els.kpiWarm.textContent = String(activeExec) + " / " + String(activeLive + activeGW + activeRec);
+      els.kpiWarmSub.textContent = t("kpiActivitySub", {
+        jobs: activeExec,
+        live: activeLive + activeGW,
+        leases: activeLeases,
+        rec: activeRec
+      });
+    } else if (data.warm_pool && data.warm_pool.available) {
       els.kpiWarm.textContent = t("warmReady", { n: data.warm_pool.total_ready });
       const coldN = Number(data.warm_pool.cold_fallbacks || 0);
       const errN = Number(data.warm_pool.create_errors || 0);
@@ -1371,14 +1919,35 @@
       els.kpiWarm.textContent = t("warmInactive");
       els.kpiWarmSub.textContent = t("warmInactiveSub");
     }
-    els.kpiAnom.textContent = String(data.anomaly_workspaces) + " / " + String(data.quarantined_slots);
+
+    const fileSecBlocks = data.file_security
+      ? (Number(data.file_security.symlink_blocked || 0) +
+         Number(data.file_security.path_traversal_blocked || 0) +
+         Number(data.file_security.permission_denied || 0) +
+         Number(data.file_security.size_limit_blocked || 0) +
+         Number(data.file_security.archive_rejected || 0))
+      : 0;
+    const totalSecBlocks = fileSecBlocks + Number(data.egress_blocked_total || 0);
     const anomN = Number(data.anomaly_workspaces || 0);
-    els.kpiAnomSub.textContent = t("anomSub", {
-      ws: anomN,
-      alertWord: anomN === 1 ? t("wordAlertOne") : t("wordAlertMany"),
-      q: data.quarantined_slots,
-      n: data.quarantined_running
-    });
+    const qN = Number(data.quarantined_slots || 0);
+    els.kpiAnom.textContent = totalSecBlocks > 0
+      ? (String(anomN + qN) + " / " + String(totalSecBlocks))
+      : (String(anomN) + " / " + String(qN));
+    if (totalSecBlocks > 0) {
+      els.kpiAnomSub.textContent = t("kpiAnomSecSub", {
+        ws: anomN,
+        alertWord: anomN === 1 ? t("wordAlertOne") : t("wordAlertMany"),
+        q: qN,
+        blocks: totalSecBlocks
+      });
+    } else {
+      els.kpiAnomSub.textContent = t("anomSub", {
+        ws: anomN,
+        alertWord: anomN === 1 ? t("wordAlertOne") : t("wordAlertMany"),
+        q: qN,
+        n: data.quarantined_running
+      });
+    }
   }
 
   function formatStateCounts(mapObj, emptyText) {
@@ -1421,6 +1990,20 @@
     return "muted";
   }
 
+  function jobStateVariant(st) {
+    if (st === "running" || st === "pending") return "warn";
+    if (st === "exited") return "ok";
+    if (st === "timed_out" || st === "idle_timed_out" || st === "failed" || st === "reaped") return "bad";
+    return "muted";
+  }
+
+  function syncStateVariant(st) {
+    if (st === "committed" || st === "hydrated" || st === "local_only") return "ok";
+    if (st === "syncing" || st === "commit_pending") return "warn";
+    if (st === "conflict" || st === "fenced" || st === "quarantined") return "bad";
+    return "muted";
+  }
+
   function renderWorkspaceList(data, isLangRerender) {
     lastWorkspaceList = data;
     clearNode(els.tbody);
@@ -1429,13 +2012,18 @@
       els.firstPageBtn.disabled = currentCursor === "";
       els.nextPageBtn.disabled = nextCursor === "";
     }
-    const revSuffix = (data.projection && data.projection.revision !== undefined) ? t("revTag", { r: data.projection.revision }) : "";
-    els.listMeta.textContent = t("listMeta", { matched: data.total_matched, showing: data.items ? data.items.length : 0 }) + revSuffix;
+    const rawItems = Array.isArray(data.items) ? data.items : [];
+    const items = appliedFilters.securityOnly
+      ? rawItems.filter(function (ws) { return Number(ws.security_blocks || 0) > 0 || Number(ws.egress_blocked || 0) > 0; })
+      : rawItems;
 
-    if (!data.items || data.items.length === 0) {
+    const revSuffix = (data.projection && data.projection.revision !== undefined) ? t("revTag", { r: data.projection.revision }) : "";
+    els.listMeta.textContent = t("listMeta", { matched: appliedFilters.securityOnly ? items.length : data.total_matched, showing: items.length }) + revSuffix;
+
+    if (items.length === 0) {
       const tr = document.createElement("tr");
       const td = document.createElement("td");
-      td.colSpan = 10;
+      td.colSpan = 11;
       td.className = "empty-cell";
       td.textContent = t("emptyWorkspaces");
       tr.appendChild(td);
@@ -1443,9 +2031,9 @@
       return;
     }
 
-    data.items.forEach(function (ws) {
+    items.forEach(function (ws) {
       const tr = document.createElement("tr");
-      tr.className = "clickable-row" + (ws.resource_ref === selectedRef && !els.drawer.hidden ? " selected-row" : "");
+      tr.className = "clickable-row" + (detailKind === "workspace" && ws.resource_ref === selectedRef && !els.drawer.hidden ? " selected-row" : "");
       tr.dataset.ref = ws.resource_ref;
       tr.addEventListener("click", function (ev) {
         if (ev.target && ev.target.closest && ev.target.closest("button")) return;
@@ -1478,8 +2066,41 @@
       const tdHealth = document.createElement("td");
       tdHealth.appendChild(makeBadge(labelHealth(ws.health_status), healthVariant(ws.health_status)));
 
-      const tdIso = document.createElement("td");
-      tdIso.textContent = labelIso(ws.isolation_profile);
+      const tdRtIso = document.createElement("td");
+      const rtWrap = document.createElement("div");
+      rtWrap.className = "stack-meta";
+      if (ws.runtime_kind && ws.runtime_kind !== "unknown") {
+        const rtChip = document.createElement("span");
+        rtChip.className = "cap-chip";
+        rtChip.textContent = labelRuntime(ws.runtime_kind);
+        rtWrap.appendChild(rtChip);
+      }
+      const isoTxt = document.createElement("span");
+      isoTxt.textContent = labelIso(ws.isolation_profile);
+      rtWrap.appendChild(isoTxt);
+      tdRtIso.appendChild(rtWrap);
+
+      const tdSto = document.createElement("td");
+      const stoWrap = document.createElement("div");
+      stoWrap.className = "stack-meta";
+      if (ws.storage_backend) {
+        const stoChip = document.createElement("span");
+        stoChip.className = "cap-chip";
+        stoChip.textContent = labelStorage(ws.storage_backend);
+        stoWrap.appendChild(stoChip);
+      }
+      if (ws.projected_mount_mode && ws.projected_mount_mode !== "disabled") {
+        const pmChip = document.createElement("span");
+        pmChip.className = "cap-chip";
+        pmChip.textContent = "projected:" + ws.projected_mount_mode;
+        stoWrap.appendChild(pmChip);
+      }
+      if (stoWrap.childNodes.length === 0) {
+        tdSto.className = "muted";
+        tdSto.textContent = "-";
+      } else {
+        tdSto.appendChild(stoWrap);
+      }
 
       const tdCaps = document.createElement("td");
       if (ws.capabilities && ws.capabilities.length) {
@@ -1507,8 +2128,20 @@
       });
 
       const tdEgress = document.createElement("td");
-      tdEgress.className = "mono-text";
-      tdEgress.textContent = labelNet(ws.egress_policy_alias);
+      const egWrap = document.createElement("div");
+      egWrap.className = "stack-meta";
+      const egTxt = document.createElement("span");
+      egTxt.className = "mono-text";
+      egTxt.textContent = labelNet(ws.egress_policy_alias);
+      egWrap.appendChild(egTxt);
+      if (Number(ws.active_exec_jobs || 0) > 0) {
+        egWrap.appendChild(makeBadge(t("badgeExecShort", { n: ws.active_exec_jobs }), "warn"));
+      }
+      const totalBlocks = Number(ws.security_blocks || 0) + Number(ws.egress_blocked || 0);
+      if (totalBlocks > 0) {
+        egWrap.appendChild(makeBadge(t("badgeBlocksShort", { n: totalBlocks }), "bad"));
+      }
+      tdEgress.appendChild(egWrap);
 
       const tdIdle = document.createElement("td");
       tdIdle.className = "num mono-text";
@@ -1519,15 +2152,297 @@
       tdGen.textContent = "g" + ws.workspace_generation + " / r" + ws.revision;
       tdGen.title = t("versionTip", { g: ws.workspace_generation, r: ws.revision });
 
-      tr.append(tdRef, tdTenant, tdState, tdHealth, tdIso, tdCaps, tdSlots, tdEgress, tdIdle, tdGen);
+      tr.append(tdRef, tdTenant, tdState, tdHealth, tdRtIso, tdSto, tdCaps, tdSlots, tdEgress, tdIdle, tdGen);
       els.tbody.appendChild(tr);
     });
   }
 
+  function buildInstanceListURL() {
+    const params = new URLSearchParams();
+    if (instAppliedFilters.runtime) params.set("runtime_kind", instAppliedFilters.runtime);
+    if (instAppliedFilters.state) params.set("state", instAppliedFilters.state);
+    if (instAppliedFilters.isolation) params.set("isolation_profile", instAppliedFilters.isolation);
+    if (instAppliedFilters.storage) params.set("storage_backend", instAppliedFilters.storage);
+    params.set("limit", "50");
+    if (instCurrentCursor) params.set("cursor", instCurrentCursor);
+    return "/api/v1/instances?" + params.toString();
+  }
+
+  async function refreshInstances() {
+    if (!sessionReady || !els.instTbody) return;
+    const reqSeq = ++instReqSeq;
+    try {
+      const data = await apiGet(buildInstanceListURL());
+      if (!data || reqSeq !== instReqSeq) return;
+      renderInstanceList(data, false);
+    } catch (err) {
+      if (reqSeq === instReqSeq) {
+        showErrorKey("errLoadInstances", { msg: err ? err.message : "unknown error" });
+      }
+    }
+  }
+
+  function renderInstanceList(data, isLangRerender) {
+    lastInstanceList = data;
+    if (!els.instTbody) return;
+    clearNode(els.instTbody);
+    if (!isLangRerender) {
+      instNextCursor = data.next_cursor || "";
+      if (els.instFirstPageBtn) els.instFirstPageBtn.disabled = instCurrentCursor === "";
+      if (els.instNextPageBtn) els.instNextPageBtn.disabled = instNextCursor === "";
+    }
+    const items = Array.isArray(data.items) ? data.items : [];
+    const revSuffix = (data.projection && data.projection.revision !== undefined) ? t("revTag", { r: data.projection.revision }) : "";
+    if (els.instMeta) {
+      els.instMeta.textContent = t("listMeta", { matched: data.total_matched || 0, showing: items.length }) + revSuffix;
+    }
+    if (items.length === 0) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 9;
+      td.className = "empty-cell";
+      td.textContent = t("emptyInstances");
+      tr.appendChild(td);
+      els.instTbody.appendChild(tr);
+      return;
+    }
+
+    items.forEach(function (inst) {
+      const tr = document.createElement("tr");
+      tr.className = "clickable-row" + (detailKind === "instance" && inst.instance_ref === selectedRef && !els.drawer.hidden ? " selected-row" : "");
+      tr.dataset.ref = inst.instance_ref;
+      tr.addEventListener("click", function (ev) {
+        if (ev.target && ev.target.closest && ev.target.closest("button")) return;
+        openInstanceDetail(inst.instance_ref);
+      });
+
+      const tdRef = document.createElement("td");
+      const refBtn = document.createElement("button");
+      refBtn.type = "button";
+      refBtn.className = "ref-code ref-btn";
+      refBtn.textContent = inst.instance_ref;
+      refBtn.setAttribute("aria-label", t("ariaInspectInst", { ref: inst.instance_ref }));
+      refBtn.addEventListener("click", function () { openInstanceDetail(inst.instance_ref); });
+      tdRef.appendChild(refBtn);
+      if (inst.cluster_alias) {
+        const chip = document.createElement("span");
+        chip.className = "cap-chip";
+        chip.textContent = inst.cluster_alias;
+        tdRef.appendChild(document.createTextNode(" "));
+        tdRef.appendChild(chip);
+      }
+
+      const tdRt = document.createElement("td");
+      const rtWrap = document.createElement("div");
+      rtWrap.className = "stack-meta";
+      const rtChip = document.createElement("span");
+      rtChip.className = "cap-chip";
+      rtChip.textContent = labelRuntime(inst.runtime_kind);
+      const isoTxt = document.createElement("span");
+      isoTxt.textContent = labelIso(inst.isolation_profile);
+      rtWrap.append(rtChip, isoTxt);
+      tdRt.appendChild(rtWrap);
+
+      const tdWork = document.createElement("td");
+      const wChip = document.createElement("span");
+      wChip.className = "cap-chip";
+      wChip.textContent = inst.workload_type || "-";
+      tdWork.appendChild(wChip);
+
+      const tdState = document.createElement("td");
+      const stVar = inst.state === "running" ? "ok" : (inst.state === "failed" || inst.anomaly ? "bad" : (inst.state === "creating" || inst.state === "removing" ? "warn" : "muted"));
+      tdState.appendChild(makeBadge(labelInstState(inst.state), stVar));
+
+      const tdHealth = document.createElement("td");
+      tdHealth.appendChild(makeBadge(labelHealth(inst.health_status), healthVariant(inst.health_status)));
+
+      const tdSto = document.createElement("td");
+      tdSto.textContent = labelStorage(inst.storage_backend);
+
+      const tdProjected = document.createElement("td");
+      tdProjected.textContent = labelProjectedMountMode(inst.projected_mount_mode);
+
+      const tdAct = document.createElement("td");
+      const actWrap = document.createElement("div");
+      actWrap.className = "stack-meta";
+      if (Number(inst.active_exec_jobs || 0) > 0) {
+        actWrap.appendChild(makeBadge(t("badgeExecShort", { n: inst.active_exec_jobs }), "warn"));
+      }
+      if (Number(inst.security_blocks || 0) > 0) {
+        actWrap.appendChild(makeBadge(t("badgeBlocksShort", { n: inst.security_blocks }), "bad"));
+      }
+      if (actWrap.childNodes.length === 0) {
+        tdAct.className = "muted";
+        tdAct.textContent = "-";
+      } else {
+        tdAct.appendChild(actWrap);
+      }
+
+      const tdUp = document.createElement("td");
+      tdUp.className = "num mono-text";
+      tdUp.textContent = inst.uptime_seconds > 0 ? formatIdle(inst.uptime_seconds) : "-";
+
+      tr.append(tdRef, tdRt, tdWork, tdState, tdHealth, tdSto, tdProjected, tdAct, tdUp);
+      els.instTbody.appendChild(tr);
+    });
+  }
+
+  async function refreshRuntimes() {
+    if (!sessionReady || !els.runtimesGrid) return;
+    const reqSeq = ++rtReqSeq;
+    try {
+      const data = await apiGet("/api/v1/runtimes");
+      if (!data || reqSeq !== rtReqSeq) return;
+      renderRuntimes(data);
+    } catch (err) {
+      if (reqSeq === rtReqSeq) {
+        showErrorKey("errLoadRuntimes", { msg: err ? err.message : "unknown error" });
+      }
+    }
+  }
+
+  function renderRuntimes(data) {
+    lastRuntimes = data;
+    if (!els.runtimesGrid || !els.catalogTbody) return;
+    clearNode(els.runtimesGrid);
+    const runtimes = Array.isArray(data.runtimes) ? data.runtimes : [];
+    if (els.rtMeta) {
+      els.rtMeta.textContent = t("rtMetaCount", { n: runtimes.length });
+    }
+    if (runtimes.length === 0) {
+      const p = document.createElement("p");
+      p.className = "muted";
+      p.textContent = t("rtEmpty");
+      els.runtimesGrid.appendChild(p);
+    } else {
+      runtimes.forEach(function (rt) {
+        const card = document.createElement("article");
+        card.className = "runtime-card";
+        const head = document.createElement("div");
+        head.className = "runtime-card-head";
+        const title = document.createElement("div");
+        title.className = "runtime-card-title";
+        const name = document.createElement("span");
+        name.textContent = labelRuntime(rt.runtime_kind);
+        title.appendChild(name);
+        if (rt.cluster_alias) {
+          const cChip = document.createElement("span");
+          cChip.className = "cap-chip";
+          cChip.textContent = rt.cluster_alias;
+          title.appendChild(cChip);
+        }
+        head.append(title, makeBadge(rt.healthy ? labelHealth("healthy") : labelHealth("degraded"), rt.healthy ? "ok" : "bad"));
+
+        const meta = document.createElement("div");
+        meta.className = "runtime-card-meta";
+        const isoBadge = document.createElement("span");
+        isoBadge.className = "cap-chip";
+        isoBadge.textContent = labelIso(rt.isolation_profile);
+        const verSpan = document.createElement("span");
+        verSpan.textContent = "v" + (rt.version || "unknown");
+        meta.append(isoBadge, verSpan);
+        if (rt.source_name) {
+          const srcSpan = document.createElement("span");
+          srcSpan.textContent = rt.source_name;
+          meta.appendChild(srcSpan);
+        }
+        card.append(head, meta);
+
+        if (Array.isArray(rt.capabilities) && rt.capabilities.length > 0) {
+          const capsWrap = document.createElement("div");
+          capsWrap.className = "cap-list";
+          rt.capabilities.forEach(function (flag) {
+            const ch = document.createElement("span");
+            ch.className = "cap-chip";
+            ch.textContent = flag;
+            capsWrap.appendChild(ch);
+          });
+          card.appendChild(capsWrap);
+        }
+        els.runtimesGrid.appendChild(card);
+      });
+    }
+
+    clearNode(els.catalogTbody);
+    const cat = data.catalog;
+    if (!cat || !cat.available || !Array.isArray(cat.capabilities) || cat.capabilities.length === 0) {
+      if (els.catalogMeta) els.catalogMeta.textContent = "-";
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 9;
+      td.className = "empty-cell";
+      td.textContent = t("catEmpty");
+      tr.appendChild(td);
+      els.catalogTbody.appendChild(tr);
+      return;
+    }
+    if (els.catalogMeta) {
+      let metaText = t("catMeta", {
+        rev: cat.revision || 0,
+        builtin: cat.builtin_total || 0,
+        plugin: cat.plugin_total || 0,
+        enabled: cat.enabled_total || 0
+      });
+      if (cat.last_reload_at) {
+        metaText += " · " + formatShortTime(cat.last_reload_at);
+      }
+      els.catalogMeta.textContent = metaText;
+    }
+    cat.capabilities.forEach(function (cap) {
+      const tr = document.createElement("tr");
+      const tdID = document.createElement("td");
+      const idChip = document.createElement("span");
+      idChip.className = "cap-chip";
+      idChip.textContent = cap.capability_type;
+      tdID.appendChild(idChip);
+
+      const tdSrc = document.createElement("td");
+      tdSrc.appendChild(makeBadge(labelCapSource(cap.source), cap.source === "builtin" ? "muted" : "ok"));
+
+      const tdVer = document.createElement("td");
+      tdVer.className = "mono-text";
+      tdVer.textContent = cap.version && cap.version !== "unknown" ? ("v" + cap.version) : "-";
+
+      const tdCat = document.createElement("td");
+      tdCat.textContent = cap.category || "-";
+
+      const tdAd = document.createElement("td");
+      tdAd.className = "mono-text";
+      tdAd.textContent = cap.adapter_kind || "-";
+
+      const tdSt = document.createElement("td");
+      tdSt.appendChild(makeBadge(cap.enabled ? t("catEnabled") : t("catDisabled"), cap.enabled ? "ok" : "muted"));
+
+      const tdMount = document.createElement("td");
+      tdMount.className = "mono-text";
+      tdMount.textContent = cap.workspace_mount_mode || "-";
+
+      const tdLim = document.createElement("td");
+      tdLim.className = "mono-text";
+      const cpuCores = cap.nano_cpus ? ((cap.nano_cpus / 1e9).toFixed(1) + "c") : "-";
+      tdLim.textContent = formatBytes(cap.memory_limit_bytes || 0) + " · " + cpuCores + " · " + (cap.pids_limit || "-") + "p";
+
+      const tdDig = document.createElement("td");
+      tdDig.className = "mono-text";
+      tdDig.textContent = cap.spec_digest_short || "-";
+
+      tr.append(tdID, tdSrc, tdVer, tdCat, tdAd, tdSt, tdMount, tdLim, tdDig);
+      els.catalogTbody.appendChild(tr);
+    });
+  }
+
   function highlightSelectedRow() {
-    const rows = els.tbody.querySelectorAll("tr[data-ref]");
-    rows.forEach(function (r) {
-      if (selectedRef && !els.drawer.hidden && r.dataset.ref === selectedRef) {
+    const wsRows = els.tbody ? els.tbody.querySelectorAll("tr[data-ref]") : [];
+    wsRows.forEach(function (r) {
+      if (detailKind === "workspace" && selectedRef && !els.drawer.hidden && r.dataset.ref === selectedRef) {
+        r.classList.add("selected-row");
+      } else {
+        r.classList.remove("selected-row");
+      }
+    });
+    const instRows = els.instTbody ? els.instTbody.querySelectorAll("tr[data-ref]") : [];
+    instRows.forEach(function (r) {
+      if (detailKind === "instance" && selectedRef && !els.drawer.hidden && r.dataset.ref === selectedRef) {
         r.classList.add("selected-row");
       } else {
         r.classList.remove("selected-row");
@@ -1539,6 +2454,8 @@
     const params = new URLSearchParams();
     if (appliedFilters.state) params.set("state", appliedFilters.state);
     if (appliedFilters.isolation) params.set("isolation_profile", appliedFilters.isolation);
+    if (appliedFilters.runtime) params.set("runtime_kind", appliedFilters.runtime);
+    if (appliedFilters.storage) params.set("storage_backend", appliedFilters.storage);
     if (appliedFilters.capability) params.set("capability", appliedFilters.capability);
     if (appliedFilters.quarantined) params.set("quarantined", appliedFilters.quarantined);
     if (appliedFilters.anomaly) params.set("anomaly", appliedFilters.anomaly);
@@ -1584,6 +2501,7 @@
     const prevRef = selectedRef;
     selectedRef = "";
     lastDetailWS = null;
+    lastDetailInst = null;
     detailState = "idle";
     detailErrState = null;
     els.drawer.hidden = true;
@@ -2644,36 +3562,184 @@
     reasonInput.focus();
   }
 
+  function buildResourceMeters(res) {
+    if (!res || !res.available) return null;
+    const box = document.createElement("div");
+    box.className = "meter-group";
+
+    const addMeter = function (label, valText, pct) {
+      const clamped = Math.max(0, Math.min(100, Number(pct || 0)));
+      const row = document.createElement("div");
+      row.className = "meter-row";
+      const head = document.createElement("div");
+      head.className = "meter-head";
+      const lSpan = document.createElement("span");
+      lSpan.textContent = label;
+      const vSpan = document.createElement("span");
+      vSpan.className = "meter-val";
+      vSpan.textContent = valText;
+      head.append(lSpan, vSpan);
+      const track = document.createElement("div");
+      track.className = "meter-track";
+      const fill = document.createElement("div");
+      fill.className = "meter-fill" + (clamped >= 90 ? " meter-fill-bad" : (clamped >= 75 ? " meter-fill-warn" : ""));
+      fill.style.width = clamped.toFixed(1) + "%";
+      track.appendChild(fill);
+      row.append(head, track);
+      box.appendChild(row);
+    };
+
+    const cpuPct = Number(res.cpu_percent || 0);
+    const cpuLimText = res.nano_cpus_limit ? (" / " + (res.nano_cpus_limit / 1e9).toFixed(1) + "c") : "";
+    addMeter(t("meterCPU"), cpuPct.toFixed(1) + "%" + cpuLimText, cpuPct);
+
+    if (res.memory_limit_bytes > 0 || res.memory_used_bytes > 0) {
+      const memPct = res.memory_limit_bytes > 0 ? (res.memory_used_bytes / res.memory_limit_bytes) * 100 : 0;
+      addMeter(t("meterMem"), formatBytes(res.memory_used_bytes || 0) + " / " + formatBytes(res.memory_limit_bytes || 0), memPct);
+    }
+
+    if (res.pids_limit > 0 || res.pids_used > 0) {
+      const pidPct = res.pids_limit > 0 ? (res.pids_used / res.pids_limit) * 100 : 0;
+      addMeter(t("meterPIDs"), String(res.pids_used || 0) + " / " + String(res.pids_limit || "-"), pidPct);
+    }
+    return box;
+  }
+
+  function appendProjectedMountSubcard(parent, pm) {
+    if (!pm) return;
+    const card = document.createElement("div");
+    card.className = "drawer-subcard";
+    const head = document.createElement("div");
+    head.className = "drawer-subcard-head";
+    const title = document.createElement("span");
+    title.textContent = t("secProjectedMount");
+    head.append(title, makeBadge(labelProjectedMountMode(pm.mount_mode), pm.mount_mode === "disabled" ? "muted" : "ok"));
+    card.appendChild(head);
+
+    const grid = document.createElement("div");
+    grid.className = "mini-stats-grid";
+    addSlotAttr(grid, t("lblProjectedTmpfs"), pm.tmpfs_bytes ? formatBytes(pm.tmpfs_bytes) : "-");
+    addSlotAttr(grid, t("lblProjectedFiles"), String(pm.file_count || 0) + " · " + (pm.read_only ? t("bool_true") : t("bool_false")));
+    if (pm.last_sync_at) {
+      addSlotAttr(grid, t("lblLastSync"), formatShortTime(pm.last_sync_at));
+    }
+    card.appendChild(grid);
+    parent.appendChild(card);
+  }
+
+  function appendFileSecuritySubcard(parent, fs) {
+    if (!fs) return;
+    const blocks = Number(fs.symlink_blocked || 0) +
+      Number(fs.path_traversal_blocked || 0) +
+      Number(fs.permission_denied || 0) +
+      Number(fs.size_limit_blocked || 0) +
+      Number(fs.archive_rejected || 0);
+    const card = document.createElement("div");
+    card.className = "drawer-subcard";
+    const head = document.createElement("div");
+    head.className = "drawer-subcard-head";
+    const title = document.createElement("span");
+    title.textContent = t("secFileSecurity");
+    head.append(title, makeBadge(t("badgeBlocksShort", { n: blocks }), blocks > 0 ? "bad" : "ok"));
+    card.appendChild(head);
+
+    const grid = document.createElement("div");
+    grid.className = "mini-stats-grid";
+    addSlotAttr(grid, t("lblFileOps"), (fs.read_ops || 0) + " / " + (fs.write_ops || 0) + " / " + (fs.delete_ops || 0));
+    addSlotAttr(grid, t("lblArchiveOps"), (fs.archive_pack_ops || 0) + " / " + (fs.archive_extract_ops || 0));
+    addSlotAttr(grid, t("lblTransferBytes"), formatBytes(fs.bytes_rx || 0) + " / " + formatBytes(fs.bytes_tx || 0));
+    addSlotAttr(grid, t("lblSecBlocks"), (fs.symlink_blocked || 0) + " / " + (fs.path_traversal_blocked || 0) + " / " + (fs.permission_denied || 0) + " / " + (fs.size_limit_blocked || 0) + " / " + (fs.archive_rejected || 0));
+    card.appendChild(grid);
+    parent.appendChild(card);
+  }
+
+  function appendExecJobsTable(parent, jobs) {
+    if (!Array.isArray(jobs) || jobs.length === 0) return;
+    const h3 = document.createElement("div");
+    h3.className = "detail-section-title";
+    const lbl = document.createElement("span");
+    lbl.textContent = t("secExecJobs");
+    const cnt = document.createElement("span");
+    cnt.className = "pill pill-mono";
+    cnt.textContent = String(jobs.length);
+    h3.append(lbl, cnt);
+    parent.appendChild(h3);
+
+    const wrap = document.createElement("div");
+    wrap.className = "mini-table-wrap";
+    const tbl = document.createElement("table");
+    tbl.className = "mini-table";
+    const thead = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    [t("lblJobRef"), t("lblJobSlot"), t("lblJobState"), t("lblJobExit"), t("lblJobOut"), t("lblJobDur")].forEach(function (col) {
+      const th = document.createElement("th");
+      th.textContent = col;
+      headRow.appendChild(th);
+    });
+    thead.appendChild(headRow);
+    const tbody = document.createElement("tbody");
+    jobs.slice(0, 8).forEach(function (j) {
+      const tr = document.createElement("tr");
+      const tdRef = document.createElement("td");
+      tdRef.textContent = j.job_ref;
+      const tdCap = document.createElement("td");
+      tdCap.textContent = j.capability_type || "-";
+      const tdSt = document.createElement("td");
+      tdSt.appendChild(makeBadge(labelJobState(j.state), jobStateVariant(j.state)));
+      const tdEx = document.createElement("td");
+      tdEx.textContent = (j.exit_code !== undefined && j.exit_code !== null) ? String(j.exit_code) : "-";
+      const tdOut = document.createElement("td");
+      tdOut.textContent = formatBytes(j.output_bytes || 0);
+      const tdDur = document.createElement("td");
+      tdDur.textContent = j.duration_ms ? formatDurationMS(j.duration_ms) : "-";
+      tr.append(tdRef, tdCap, tdSt, tdEx, tdOut, tdDur);
+      tbody.appendChild(tr);
+    });
+    tbl.append(thead, tbody);
+    wrap.appendChild(tbl);
+    parent.appendChild(wrap);
+  }
+
   async function fetchAndRenderDetail(ref, showLoading) {
     abortPendingDetail();
     const reqSeq = ++detailReqSeq;
+    const myKind = detailKind;
     const controller = (typeof AbortController !== "undefined") ? new AbortController() : null;
     detailAbort = controller;
 
     if (showLoading) {
       lastDetailWS = null;
+      lastDetailInst = null;
       detailState = "loading";
       detailErrState = null;
       renderDetailStatusMessage();
     }
 
+    const endpoint = myKind === "instance"
+      ? "/api/v1/instances/" + encodeURIComponent(ref)
+      : "/api/v1/workspaces/" + encodeURIComponent(ref);
     try {
-      const data = await apiGet("/api/v1/workspaces/" + encodeURIComponent(ref), controller ? controller.signal : undefined);
+      const data = await apiGet(endpoint, controller ? controller.signal : undefined);
       if (!data) return;
-      if (reqSeq !== detailReqSeq || ref !== selectedRef || els.drawer.hidden) {
+      if (reqSeq !== detailReqSeq || ref !== selectedRef || myKind !== detailKind || els.drawer.hidden) {
         return;
       }
       detailState = "ready";
       detailErrState = null;
-      renderDetail(data.workspace);
+      if (myKind === "instance") {
+        renderInstanceDetail(data.instance);
+      } else {
+        renderDetail(data.workspace);
+      }
     } catch (err) {
       if (err && err.name === "AbortError") {
         return;
       }
-      if (reqSeq !== detailReqSeq || ref !== selectedRef || els.drawer.hidden) {
+      if (reqSeq !== detailReqSeq || ref !== selectedRef || myKind !== detailKind || els.drawer.hidden) {
         return;
       }
       lastDetailWS = null;
+      lastDetailInst = null;
       detailState = "error";
       detailErrState = { is404: Boolean(err && err.status === 404), msg: err ? err.message : "unknown error" };
       renderDetailStatusMessage();
@@ -2684,10 +3750,14 @@
     if (els.drawer.hidden) {
       drawerReturnFocusEl = document.activeElement;
     }
+    detailKind = "workspace";
     selectedRef = ref;
     lastDetailWS = null;
+    lastDetailInst = null;
     detailState = "loading";
     detailErrState = null;
+    if (els.drawerEyebrow) els.drawerEyebrow.textContent = t("drawerEyebrow");
+    if (els.drawer) els.drawer.setAttribute("aria-label", t("drawerEyebrow"));
     els.drawer.hidden = false;
     if (els.backdrop) els.backdrop.hidden = false;
     els.drawerTitle.textContent = ref;
@@ -2698,6 +3768,63 @@
     fetchAndRenderDetail(ref, true);
   }
 
+  function openInstanceDetail(ref) {
+    if (els.drawer.hidden) {
+      drawerReturnFocusEl = document.activeElement;
+    }
+    detailKind = "instance";
+    selectedRef = ref;
+    lastDetailWS = null;
+    lastDetailInst = null;
+    detailState = "loading";
+    detailErrState = null;
+    if (els.drawerEyebrow) els.drawerEyebrow.textContent = t("instDrawerEyebrow");
+    if (els.drawer) els.drawer.setAttribute("aria-label", t("instDrawerEyebrow"));
+    els.drawer.hidden = false;
+    if (els.backdrop) els.backdrop.hidden = false;
+    els.drawerTitle.textContent = ref;
+    highlightSelectedRow();
+    if (els.closeDrawerBtn && typeof els.closeDrawerBtn.focus === "function") {
+      try { els.closeDrawerBtn.focus(); } catch (_ignored) {}
+    }
+    fetchAndRenderDetail(ref, true);
+  }
+
+  function renderInstanceDetail(inst) {
+    lastDetailInst = inst;
+    clearNode(els.drawerBody);
+
+    const badges = document.createElement("div");
+    badges.className = "sheet-badges";
+    const stVar = inst.state === "running" ? "ok" : (inst.state === "failed" || inst.anomaly ? "bad" : (inst.state === "creating" || inst.state === "removing" ? "warn" : "muted"));
+    badges.appendChild(makeBadge(labelInstState(inst.state), stVar));
+    badges.appendChild(makeBadge(labelHealth(inst.health_status), healthVariant(inst.health_status)));
+    badges.appendChild(makeBadge(labelRuntime(inst.runtime_kind), "muted"));
+    badges.appendChild(makeBadge(t("colIsolation") + ": " + labelIso(inst.isolation_profile), "muted"));
+    els.drawerBody.appendChild(badges);
+
+    const dl = document.createElement("dl");
+    dl.className = "kv-list";
+    if (inst.cluster_alias) addKVRow(dl, t("kvCluster"), inst.cluster_alias);
+    addKVRow(dl, t("kvRuntime"), labelRuntime(inst.runtime_kind));
+    addKVRow(dl, t("kvWorkload"), inst.workload_type || "-");
+    addKVRow(dl, t("colStorage"), labelStorage(inst.storage_backend));
+    if (inst.network_mode) addKVRow(dl, t("lblNetMode"), labelNetMode(inst.network_mode));
+    addKVRow(dl, t("kvUptime"), inst.uptime_seconds > 0 ? formatIdle(inst.uptime_seconds) : "-");
+    addKVRow(dl, t("kvCreated"), inst.created_at || "-");
+    addKVRow(dl, t("kvUpdated"), inst.updated_at || "-");
+    els.drawerBody.appendChild(dl);
+
+    const meters = buildResourceMeters(inst.resources);
+    if (meters) {
+      meters.style.margin = "12px 0 0 0";
+      els.drawerBody.appendChild(meters);
+    }
+    appendProjectedMountSubcard(els.drawerBody, inst.projected_mount);
+    appendFileSecuritySubcard(els.drawerBody, inst.file_security);
+    appendExecJobsTable(els.drawerBody, inst.recent_exec_jobs);
+  }
+
   function renderDetail(ws) {
     lastDetailWS = ws;
     clearNode(els.drawerBody);
@@ -2706,6 +3833,9 @@
     badges.className = "sheet-badges";
     badges.appendChild(makeBadge(labelState(ws.state), stateVariant(ws.state, ws.anomaly)));
     badges.appendChild(makeBadge(labelHealth(ws.health_status), healthVariant(ws.health_status)));
+    if (ws.runtime_kind && ws.runtime_kind !== "unknown") {
+      badges.appendChild(makeBadge(labelRuntime(ws.runtime_kind), "muted"));
+    }
     badges.appendChild(makeBadge(t("colIsolation") + ": " + labelIso(ws.isolation_profile), "muted"));
     if (ws.quarantined && ws.health_status !== "quarantined") {
       badges.appendChild(makeBadge(labelHealth("quarantined"), "bad"));
@@ -2763,6 +3893,9 @@
       addKVRow(dl, t("kvCluster"), ws.cluster_alias);
     }
     addKVRow(dl, t("kvTenant"), ws.tenant_alias);
+    if (ws.runtime_kind && ws.runtime_kind !== "unknown") {
+      addKVRow(dl, t("kvRuntime"), labelRuntime(ws.runtime_kind));
+    }
     addKVRow(dl, t("kvGenRev"), "g" + ws.workspace_generation + " / r" + ws.revision);
     addKVRow(dl, t("kvEgress"), labelNet(ws.egress_policy_alias));
     addKVRow(dl, t("kvMem"), formatBytes(ws.total_memory_limit_bytes));
@@ -2771,6 +3904,63 @@
     addKVRow(dl, t("kvCreated"), ws.created_at || "-");
     addKVRow(dl, t("kvUpdated"), ws.updated_at || "-");
     els.drawerBody.appendChild(dl);
+
+    if (ws.storage) {
+      const stoCard = document.createElement("div");
+      stoCard.className = "drawer-subcard";
+      const stoHead = document.createElement("div");
+      stoHead.className = "drawer-subcard-head";
+      const stoTitle = document.createElement("span");
+      stoTitle.textContent = t("secStorage");
+      stoHead.append(stoTitle, makeBadge(labelSync(ws.storage.sync_state), syncStateVariant(ws.storage.sync_state)));
+      stoCard.appendChild(stoHead);
+
+      const stoGrid = document.createElement("div");
+      stoGrid.className = "mini-stats-grid";
+      addSlotAttr(stoGrid, t("lblBackend"), labelStorage(ws.storage.backend));
+      const tiers = [];
+      if (ws.storage.tier1_tmpfs) tiers.push("T1:tmpfs");
+      if (ws.storage.tier2_local) tiers.push("T2:local");
+      if (ws.storage.tier3_cloud) tiers.push("T3:cloud");
+      addSlotAttr(stoGrid, t("lblTiers"), tiers.length ? tiers.join(" · ") : "-");
+      addSlotAttr(stoGrid, t("lblStorageGen"), "g" + (ws.storage.storage_generation || 0) + (ws.storage.etag_short ? (" · " + ws.storage.etag_short) : ""));
+      addSlotAttr(stoGrid, t("lblSnapshots"), (ws.storage.snapshot_count || 0) + " (" + formatBytes(ws.storage.snapshot_bytes || 0) + ")");
+      if (ws.storage.dirty_pending) {
+        addSlotAttr(stoGrid, t("lblDirty"), t("bool_true"));
+      }
+      if (ws.storage.last_sync_at) {
+        addSlotAttr(stoGrid, t("lblLastSync"), formatShortTime(ws.storage.last_sync_at));
+      }
+      stoCard.appendChild(stoGrid);
+      els.drawerBody.appendChild(stoCard);
+    }
+
+    appendProjectedMountSubcard(els.drawerBody, ws.projected_mount);
+
+    if (ws.network) {
+      const netCard = document.createElement("div");
+      netCard.className = "drawer-subcard";
+      const netHead = document.createElement("div");
+      netHead.className = "drawer-subcard-head";
+      const netTitle = document.createElement("span");
+      netTitle.textContent = t("secNetwork");
+      const netBlocked = Number(ws.network.denied || 0) + Number(ws.network.quota_exceeded || 0) + Number(ws.network.revoked || 0);
+      netHead.append(netTitle, makeBadge(labelNetMode(ws.network.mode), netBlocked > 0 ? "warn" : "muted"));
+      netCard.appendChild(netHead);
+
+      const netGrid = document.createElement("div");
+      netGrid.className = "mini-stats-grid";
+      addSlotAttr(netGrid, t("kvEgress"), labelNet(ws.network.policy_alias));
+      addSlotAttr(netGrid, t("lblEgressCounts"), (ws.network.allowed || 0) + " / " + (ws.network.denied || 0) + " / " + (ws.network.quota_exceeded || 0) + " / " + (ws.network.revoked || 0));
+      if (ws.network.last_blocked_reason) {
+        addSlotAttr(netGrid, t("lblLastBlocked"), ws.network.last_blocked_reason + (ws.network.last_blocked_at ? (" · " + formatShortTime(ws.network.last_blocked_at)) : ""));
+      }
+      netCard.appendChild(netGrid);
+      els.drawerBody.appendChild(netCard);
+    }
+
+    appendFileSecuritySubcard(els.drawerBody, ws.file_security);
+    appendExecJobsTable(els.drawerBody, ws.recent_exec_jobs);
 
     const slotCount = ws.slots ? ws.slots.length : 0;
     const h3 = document.createElement("div");
@@ -2803,10 +3993,18 @@
       const capChip = document.createElement("span");
       capChip.className = "cap-chip";
       capChip.textContent = sl.capability_type;
+      left.appendChild(capChip);
+      if (sl.capability_source) {
+        const srcTag = document.createElement("span");
+        srcTag.className = "cap-chip";
+        const verPart = (sl.capability_version && sl.capability_version !== "unknown") ? (" v" + sl.capability_version) : "";
+        srcTag.textContent = labelCapSource(sl.capability_source) + verPart;
+        left.appendChild(srcTag);
+      }
       const genTag = document.createElement("span");
       genTag.className = "mono-text";
       genTag.textContent = "g" + sl.slot_generation;
-      left.append(capChip, genTag);
+      left.appendChild(genTag);
 
       head.append(left, makeBadge(labelState(sl.state), stateVariant(sl.state, sl.state === "failed" || sl.state === "outcome_unknown")));
       card.appendChild(head);
@@ -2816,11 +4014,49 @@
       refLine.textContent = sl.slot_ref;
       card.appendChild(refLine);
 
+      if (sl.control_lease && sl.control_lease.active) {
+        const leaseBanner = document.createElement("div");
+        leaseBanner.className = "lease-banner";
+        leaseBanner.textContent = t("leaseActiveBanner", {
+          holder: sl.control_lease.holder_alias || "holder",
+          fence: sl.control_lease.control_fence || 0,
+          ttl: formatIdle(sl.control_lease.expires_in_seconds || 0)
+        });
+        card.appendChild(leaseBanner);
+      }
+
+      const meters = buildResourceMeters(sl.resources);
+      if (meters) {
+        meters.style.marginTop = "8px";
+        card.appendChild(meters);
+      }
+
       const grid = document.createElement("div");
       grid.className = "slot-kv";
       addSlotAttr(grid, t("slotAccess"), labelAccess(sl.access_mode));
-      addSlotAttr(grid, t("slotIdle"), formatIdle(sl.idle_seconds));
+      addSlotAttr(grid, t("slotUptime"), sl.uptime_seconds > 0 ? formatIdle(sl.uptime_seconds) : "-");
+      addSlotAttr(grid, t("slotIdleTTL"), formatIdle(sl.idle_seconds) + (sl.idle_ttl_seconds > 0 ? (" / " + formatIdle(sl.idle_ttl_seconds)) : ""));
+      if (sl.max_lifetime_seconds > 0) {
+        addSlotAttr(grid, t("slotMaxLife"), formatIdle(sl.max_lifetime_seconds));
+      }
       addSlotAttr(grid, t("slotMem"), formatBytes(sl.memory_limit_bytes));
+      if (sl.nano_cpus > 0 || sl.pids_limit > 0) {
+        const cpuTxt = sl.nano_cpus > 0 ? ((sl.nano_cpus / 1e9).toFixed(1) + "c") : "-";
+        addSlotAttr(grid, t("slotCPUPIDsLimit"), cpuTxt + " / " + (sl.pids_limit || "-"));
+      }
+      if (sl.adapter_kind) {
+        addSlotAttr(grid, t("slotAdapter"), sl.adapter_kind);
+      }
+      if (sl.workspace_mount_mode) {
+        addSlotAttr(grid, t("slotMount"), sl.workspace_mount_mode);
+      }
+      if (sl.spec_digest_short) {
+        addSlotAttr(grid, t("slotDigest"), sl.spec_digest_short);
+      }
+      if (sl.projected_mount && sl.projected_mount.mount_mode) {
+        addSlotAttr(grid, t("slotProjectedMount"), labelProjectedMountMode(sl.projected_mount.mount_mode) + (sl.projected_mount.tmpfs_bytes ? (" · " + formatBytes(sl.projected_mount.tmpfs_bytes)) : ""));
+      }
+      addSlotAttr(grid, t("slotExecSessions"), (sl.active_exec_jobs || 0) + " / " + (sl.active_live_conns || 0) + " / " + (sl.active_gateway_conns || 0) + " / " + (sl.active_recordings || 0));
       addSlotAttr(grid, t("slotEgress"), labelNet(sl.egress_policy_alias));
       addSlotAttr(grid, t("slotWarmPin"), (sl.warm_hit ? t("warmHit") : t("coldStart")) + " · " + (sl.pinned ? t("pinned") : t("unpinned")) + " · " + (sl.active_stream ? t("streamLive") : t("streamIdle")));
       addSlotAttr(grid, t("slotErrCat"), labelErrCat(sl.error_category));
@@ -2927,7 +4163,11 @@
       if (selectedRef && !els.drawer.hidden) {
         fetchAndRenderDetail(selectedRef, false);
       }
-      if (activeTab === "operations") {
+      if (activeTab === "instances") {
+        refreshInstances();
+      } else if (activeTab === "runtimes") {
+        refreshRuntimes();
+      } else if (activeTab === "operations") {
         refreshOperations();
       }
     } catch (err) {
@@ -3031,6 +4271,12 @@
   if (els.navWorkspaces) {
     els.navWorkspaces.addEventListener("click", function () { switchTab("workspaces"); });
   }
+  if (els.navInstances) {
+    els.navInstances.addEventListener("click", function () { switchTab("instances"); });
+  }
+  if (els.navRuntimes) {
+    els.navRuntimes.addEventListener("click", function () { switchTab("runtimes"); });
+  }
   if (els.navOperations) {
     els.navOperations.addEventListener("click", function () { switchTab("operations"); });
   }
@@ -3062,6 +4308,12 @@
 
   if (els.tabWorkspaces) {
     els.tabWorkspaces.addEventListener("click", function () { switchTab("workspaces"); });
+  }
+  if (els.tabInstances) {
+    els.tabInstances.addEventListener("click", function () { switchTab("instances"); });
+  }
+  if (els.tabRuntimes) {
+    els.tabRuntimes.addEventListener("click", function () { switchTab("runtimes"); });
   }
   if (els.tabOperations) {
     els.tabOperations.addEventListener("click", function () { switchTab("operations"); });
@@ -3130,11 +4382,14 @@
     appliedFilters = {
       state: els.filterState.value,
       isolation: els.filterIso.value,
+      runtime: els.filterRuntime ? els.filterRuntime.value : "",
+      storage: els.filterStorage ? els.filterStorage.value : "",
       capability: els.filterCap.value.trim().toLowerCase(),
       quarantined: els.filterQuar.value,
-      anomaly: els.filterAnom.value
+      anomaly: els.filterAnom.value,
+      securityOnly: false
     };
-    const isAll = !appliedFilters.state && !appliedFilters.isolation && !appliedFilters.capability && !appliedFilters.quarantined && !appliedFilters.anomaly;
+    const isAll = !appliedFilters.state && !appliedFilters.isolation && !appliedFilters.runtime && !appliedFilters.storage && !appliedFilters.capability && !appliedFilters.quarantined && !appliedFilters.anomaly;
     syncQuickFilterNav(isAll ? "all" : "");
     clearCursorsAndDisablePagination();
     listReqSeq++;
@@ -3144,15 +4399,67 @@
   els.resetBtn.addEventListener("click", function () {
     els.filterState.value = "";
     els.filterIso.value = "";
+    if (els.filterRuntime) els.filterRuntime.value = "";
+    if (els.filterStorage) els.filterStorage.value = "";
     els.filterCap.value = "";
     els.filterQuar.value = "";
     els.filterAnom.value = "";
-    appliedFilters = { state: "", isolation: "", capability: "", quarantined: "", anomaly: "" };
+    appliedFilters = { state: "", isolation: "", runtime: "", storage: "", capability: "", quarantined: "", anomaly: "", securityOnly: false };
     syncQuickFilterNav("all");
     clearCursorsAndDisablePagination();
     listReqSeq++;
     refreshAll();
   });
+
+  function clearInstCursors() {
+    instCurrentCursor = "";
+    instNextCursor = "";
+    lastInstanceList = null;
+    if (els.instFirstPageBtn) els.instFirstPageBtn.disabled = true;
+    if (els.instNextPageBtn) els.instNextPageBtn.disabled = true;
+  }
+
+  if (els.instFilterForm) {
+    els.instFilterForm.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      instAppliedFilters = {
+        runtime: els.instFilterRuntime ? els.instFilterRuntime.value : "",
+        state: els.instFilterState ? els.instFilterState.value : "",
+        isolation: els.instFilterIso ? els.instFilterIso.value : "",
+        storage: els.instFilterStorage ? els.instFilterStorage.value : ""
+      };
+      clearInstCursors();
+      refreshInstances();
+    });
+  }
+  if (els.instResetBtn) {
+    els.instResetBtn.addEventListener("click", function () {
+      if (els.instFilterRuntime) els.instFilterRuntime.value = "";
+      if (els.instFilterState) els.instFilterState.value = "";
+      if (els.instFilterIso) els.instFilterIso.value = "";
+      if (els.instFilterStorage) els.instFilterStorage.value = "";
+      instAppliedFilters = { runtime: "", state: "", isolation: "", storage: "" };
+      clearInstCursors();
+      refreshInstances();
+    });
+  }
+  if (els.instFirstPageBtn) {
+    els.instFirstPageBtn.addEventListener("click", function () {
+      clearInstCursors();
+      refreshInstances();
+    });
+  }
+  if (els.instNextPageBtn) {
+    els.instNextPageBtn.addEventListener("click", function () {
+      if (instNextCursor) {
+        instCurrentCursor = instNextCursor;
+        instNextCursor = "";
+        lastInstanceList = null;
+        els.instNextPageBtn.disabled = true;
+        refreshInstances();
+      }
+    });
+  }
 
   els.firstPageBtn.addEventListener("click", function () {
     clearCursorsAndDisablePagination();

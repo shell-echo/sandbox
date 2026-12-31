@@ -122,6 +122,42 @@ func (r *Redactor) RecordingRefScoped(sourceID, recordingID string) string {
 	return "rec_" + r.deriveHex("fleet-rec-v2", lengthPrefixEncode(sourceID, recordingID), 16)
 }
 
+// InstanceRef returns a stable process-scoped opaque standalone instance
+// reference ("inst_<32 lowercase hex>").
+func (r *Redactor) InstanceRef(instanceID string) string {
+	return "inst_" + r.deriveHex("fleet-inst-v1", instanceID, 16)
+}
+
+// InstanceRefScoped returns a source-scoped opaque standalone instance
+// reference ("inst_<32 lowercase hex>") preventing cross-cluster collisions.
+func (r *Redactor) InstanceRefScoped(sourceID, instanceID string) string {
+	return "inst_" + r.deriveHex("fleet-inst-v2", lengthPrefixEncode(sourceID, instanceID), 16)
+}
+
+// ExecJobRef returns a stable process-scoped opaque async exec job reference
+// ("job_<24 lowercase hex>") scoped to its parent workspace or instance ID.
+func (r *Redactor) ExecJobRef(scopeID, jobID string) string {
+	return "job_" + r.deriveHex("fleet-job-v1", lengthPrefixEncode(scopeID, jobID), 12)
+}
+
+// ExecJobRefScoped returns a source-scoped opaque async exec job reference
+// ("job_<24 lowercase hex>") preventing cross-cluster collisions.
+func (r *Redactor) ExecJobRefScoped(sourceID, scopeID, jobID string) string {
+	return "job_" + r.deriveHex("fleet-job-v2", lengthPrefixEncode(sourceID, scopeID, jobID), 12)
+}
+
+// HolderAlias returns an opaque sanitized control-lease holder alias
+// ("holder-<16 lowercase hex>").
+func (r *Redactor) HolderAlias(holderSubject string) string {
+	return "holder-" + r.deriveHex("fleet-holder-v1", holderSubject, 8)
+}
+
+// HolderAliasScoped returns a source-scoped opaque control-lease holder alias
+// ("holder-<16 lowercase hex>").
+func (r *Redactor) HolderAliasScoped(sourceID, holderSubject string) string {
+	return "holder-" + r.deriveHex("fleet-holder-v2", lengthPrefixEncode(sourceID, holderSubject), 8)
+}
+
 func lengthPrefixEncode(parts ...string) string {
 	var b strings.Builder
 	for _, p := range parts {
@@ -143,6 +179,21 @@ func IsValidSlotRef(ref string) bool {
 // IsValidRecordingRef reports whether ref has the exact "rec_<32 lowercase hex>" form.
 func IsValidRecordingRef(ref string) bool {
 	return hasHexRefPrefix(ref, "rec_", 32)
+}
+
+// IsValidInstanceRef reports whether ref has the exact "inst_<32 lowercase hex>" form.
+func IsValidInstanceRef(ref string) bool {
+	return hasHexRefPrefix(ref, "inst_", 32)
+}
+
+// IsValidExecJobRef reports whether ref has the exact "job_<24 lowercase hex>" form.
+func IsValidExecJobRef(ref string) bool {
+	return hasHexRefPrefix(ref, "job_", 24)
+}
+
+// IsValidHolderAlias reports whether alias has the exact "holder-<16 lowercase hex>" form.
+func IsValidHolderAlias(alias string) bool {
+	return hasHexRefPrefix(alias, "holder-", 16)
 }
 
 func hasHexRefPrefix(ref, prefix string, hexLen int) bool {

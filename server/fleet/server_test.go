@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -753,5 +754,244 @@ func assertSecurityHeaders(t *testing.T, h http.Header) {
 	}
 	if h.Get("Cross-Origin-Resource-Policy") != "same-origin" {
 		t.Errorf("Cross-Origin-Resource-Policy = %q, want same-origin", h.Get("Cross-Origin-Resource-Policy"))
+	}
+}
+
+type stubExtraPromWriter struct {
+	text string
+}
+
+func (s *stubExtraPromWriter) WritePrometheus(w io.Writer) error {
+	_, err := io.WriteString(w, s.text)
+	return err
+}
+
+func TestFleetServerInstancesRuntimesWorkspaceFiltersAndMetricsExtraWriters(t *testing.T) {
+	dir := t.TempDir()
+	credPath := filepath.Join(dir, "fleet-admins.json")
+	adminToken := "fleet-admin-monitoring-upgrade-token-98765"
+	sum := sha256.Sum256([]byte(adminToken))
+	doc := fmt.Sprintf(`{"version":1,"admins":[{"subject":"ops-mon","role":"fleet_admin","token_sha256":%q,"scopes":["fleet:read"]}]}`, hex.EncodeToString(sum[:]))
+	if err := os.WriteFile(credPath, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	auth, err := fleetcore.LoadAdminAuthenticator(credPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now().UTC()
+	src := &testSource{
+		snap: fleetcore.SourceSnapshot{
+			ObservedAt: now,
+			Runtime: &fleetcore.RawRuntimeSummary{
+				RuntimeKind:      "docker",
+				IsolationProfile: fleetcore.IsolationHardened,
+				Healthy:          true,
+				Version:          "29.10.1",
+				Capabilities:     []string{"file_transfer", "exec_stream", "projected_tmpfs"},
+				ObservedAt:       now,
+			},
+			Catalog: &fleetcore.RawCatalogSummary{
+				Available:    true,
+				Revision:     2,
+				BuiltinTotal: 1,
+				EnabledTotal: 1,
+				Capabilities: []fleetcore.RawCatalogCapability{
+					{ID: "coding", Source: "builtin", Version: "1.0.0", Category: "coding", AdapterKind: "exec", Enabled: true, WorkspaceMountMode: "rw"},
+				},
+			},
+			Workspaces: []fleetcore.RawWorkspace{
+				{
+					WorkspaceID:      "ws-s3",
+					TenantID:         "ten-a",
+					Generation:       1,
+					State:            "ready",
+					RuntimeKind:      "docker",
+					IsolationProfile: fleetcore.IsolationHardened,
+					Storage:          &fleetcore.RawStorageSummary{Backend: "s3", SyncState: "hydrated"},
+					Slots: []fleetcore.RawSlot{
+						{SlotID: "slot-s3", CapabilityID: "coding", CapabilitySource: "builtin", SlotGeneration: 1, AccessMode: "control", State: "ready"},
+					},
+				},
+			},
+			Instances: []fleetcore.RawInstance{
+				{
+					InstanceID:       "inst-standalone-raw-secret",
+					RuntimeKind:      "apple_container",
+					IsolationProfile: fleetcore.IsolationMicroVM,
+					WorkloadType:     "coding-data",
+					State:            "running",
+					StorageBackend:   "posix",
+					CreatedAt:        now.Add(-time.Minute),
+					StartedAt:        now.Add(-time.Minute),
+				},
+			},
+		},
+	}
+	metrics := fleetcore.NewMetrics()
+	proj, err := fleetcore.NewProjection(fleetcore.ProjectionConfig{StaleAfter: time.Minute}, []fleetcore.InventorySource{src}, nil, metrics)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj.SyncOnce(context.Background())
+
+	host := "127.0.0.1:8089"
+	origin := "http://" + host
+	srv, err := New(Options{
+		Host:           "127.0.0.1",
+		Port:           8089,
+		AllowedOrigins: []string{origin},
+		Authenticator:  auth,
+		Projection:     proj,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookies, _ := loginSession(t, srv, host, origin, adminToken)
+
+	// Workspace runtime_kind & storage_backend query filters (valid & invalid).
+	recWS := doReq(srv, http.MethodGet, "/api/v1/workspaces?runtime_kind=docker&storage_backend=s3", host, nil, cookies, "")
+	if recWS.Code != http.StatusOK {
+		t.Fatalf("filtered workspaces got %d: %s", recWS.Code, recWS.Body.String())
+	}
+	var wsResp fleetcore.WorkspaceListResponse
+	if err := json.Unmarshal(recWS.Body.Bytes(), &wsResp); err != nil || len(wsResp.Items) != 1 {
+		t.Fatalf("expected 1 filtered workspace, got %+v err=%v", wsResp, err)
+	}
+	if recBad := doReq(srv, http.MethodGet, "/api/v1/workspaces?runtime_kind=invalid", host, nil, cookies, ""); recBad.Code != http.StatusBadRequest {
+		t.Fatalf("invalid runtime_kind got %d want 400", recBad.Code)
+	}
+	if recBad := doReq(srv, http.MethodGet, "/api/v1/workspaces?storage_backend=invalid", host, nil, cookies, ""); recBad.Code != http.StatusBadRequest {
+		t.Fatalf("invalid storage_backend got %d want 400", recBad.Code)
+	}
+
+	// GET & HEAD /api/v1/runtimes; reject query params and POST.
+	recRT := doReq(srv, http.MethodGet, "/api/v1/runtimes", host, nil, cookies, "")
+	if recRT.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/runtimes got %d: %s", recRT.Code, recRT.Body.String())
+	}
+	var rtResp fleetcore.RuntimesResponse
+	if err := json.Unmarshal(recRT.Body.Bytes(), &rtResp); err != nil || len(rtResp.Runtimes) != 1 || rtResp.Catalog == nil {
+		t.Fatalf("unexpected /api/v1/runtimes response: %+v err=%v", rtResp, err)
+	}
+	if recHead := doReq(srv, http.MethodHead, "/api/v1/runtimes", host, nil, cookies, ""); recHead.Code != http.StatusOK || recHead.Body.Len() != 0 {
+		t.Fatalf("HEAD /api/v1/runtimes got %d len=%d", recHead.Code, recHead.Body.Len())
+	}
+	if recPost := doReq(srv, http.MethodPost, "/api/v1/runtimes", host, map[string]string{"Origin": origin}, cookies, "{}"); recPost.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /api/v1/runtimes got %d want 405", recPost.Code)
+	}
+	if recQ := doReq(srv, http.MethodGet, "/api/v1/runtimes?foo=1", host, nil, cookies, ""); recQ.Code != http.StatusBadRequest {
+		t.Fatalf("GET /api/v1/runtimes?foo=1 got %d want 400", recQ.Code)
+	}
+
+	// GET /api/v1/instances & /api/v1/instances/{ref}; reject raw IDs and POST.
+	recInst := doReq(srv, http.MethodGet, "/api/v1/instances?runtime_kind=apple_container&storage_backend=posix", host, nil, cookies, "")
+	if recInst.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/instances got %d: %s", recInst.Code, recInst.Body.String())
+	}
+	var instList fleetcore.InstanceListResponse
+	if err := json.Unmarshal(recInst.Body.Bytes(), &instList); err != nil || len(instList.Items) != 1 {
+		t.Fatalf("unexpected /api/v1/instances: %+v err=%v", instList, err)
+	}
+	instRef := instList.Items[0].InstanceRef
+	recInstDet := doReq(srv, http.MethodGet, "/api/v1/instances/"+instRef, host, nil, cookies, "")
+	if recInstDet.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/instances/%s got %d: %s", instRef, recInstDet.Code, recInstDet.Body.String())
+	}
+	if strings.Contains(recInstDet.Body.String(), "inst-standalone-raw-secret") {
+		t.Fatalf("instance detail leaked raw instance ID: %s", recInstDet.Body.String())
+	}
+	if recBadRef := doReq(srv, http.MethodGet, "/api/v1/instances/inst-standalone-raw-secret", host, nil, cookies, ""); recBadRef.Code != http.StatusBadRequest {
+		t.Fatalf("invalid instance ref got %d want 400", recBadRef.Code)
+	}
+	if recPost := doReq(srv, http.MethodPost, "/api/v1/instances", host, map[string]string{"Origin": origin}, cookies, "{}"); recPost.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /api/v1/instances got %d want 405", recPost.Code)
+	}
+
+	// MetricsServer ExtraWriters (including typed-nil safety).
+	var typedNil *stubExtraPromWriter
+	ms, err := NewMetricsServer(MetricsServerOptions{
+		Host:    "127.0.0.1",
+		Port:    19091,
+		Metrics: metrics,
+		ExtraWriters: []MetricsWriter{
+			nil,
+			typedNil,
+			&stubExtraPromWriter{text: "# TYPE sandbox_extra_test gauge\nsandbox_extra_test 1\n"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewMetricsServer: %v", err)
+	}
+	mRec := doReq(ms, http.MethodGet, "/metrics", "127.0.0.1:19091", nil, nil, "")
+	if mRec.Code != http.StatusOK {
+		t.Fatalf("MetricsServer GET /metrics got %d: %s", mRec.Code, mRec.Body.String())
+	}
+	body := mRec.Body.String()
+	if !strings.Contains(body, "sandbox_fleet_runtimes_healthy") || !strings.Contains(body, "sandbox_extra_test 1") {
+		t.Fatalf("MetricsServer output missing fleet or extra writer metrics:\n%s", body)
+	}
+}
+
+func TestEmbeddedAppJSEnZhI18NParity(t *testing.T) {
+	raw, err := embeddedAssets.ReadFile("assets/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	i18nStart := strings.Index(src, "const I18N = {")
+	if i18nStart < 0 {
+		t.Fatal("failed to locate I18N dictionary in app.js")
+	}
+	enStart := strings.Index(src[i18nStart:], "en: {")
+	zhStart := strings.Index(src[i18nStart:], "zh: {")
+	endIdx := strings.Index(src[i18nStart+zhStart:], "\n  };")
+	if enStart < 0 || zhStart < 0 || endIdx < 0 {
+		t.Fatalf("failed to parse EN/ZH blocks in app.js (en=%d zh=%d end=%d)", enStart, zhStart, endIdx)
+	}
+	enBlock := src[i18nStart+enStart : i18nStart+zhStart]
+	zhBlock := src[i18nStart+zhStart : i18nStart+zhStart+endIdx]
+
+	keyRe := regexp.MustCompile(`(?m)^\s*([A-Za-z0-9_]+):\s*"([^"]*)"`)
+	varRe := regexp.MustCompile(`\{[A-Za-z0-9_]+\}`)
+	extract := func(block string) map[string]string {
+		out := make(map[string]string)
+		for _, m := range keyRe.FindAllStringSubmatch(block, -1) {
+			out[m[1]] = m[2]
+		}
+		return out
+	}
+	enKeys := extract(enBlock)
+	zhKeys := extract(zhBlock)
+	if len(enKeys) < 100 {
+		t.Fatalf("expected >= 100 i18n keys in EN, got %d", len(enKeys))
+	}
+	for k, enVal := range enKeys {
+		zhVal, ok := zhKeys[k]
+		if !ok {
+			t.Errorf("i18n key %q present in EN but missing in ZH", k)
+			continue
+		}
+		enVars := varRe.FindAllString(enVal, -1)
+		zhVars := varRe.FindAllString(zhVal, -1)
+		enSet := make(map[string]bool)
+		for _, v := range enVars {
+			enSet[v] = true
+		}
+		zhSet := make(map[string]bool)
+		for _, v := range zhVars {
+			zhSet[v] = true
+		}
+		for v := range zhSet {
+			if !enSet[v] {
+				t.Errorf("i18n key %q placeholder %s present in ZH (%q) but missing in EN (%q)", k, v, zhVal, enVal)
+			}
+		}
+	}
+	for k := range zhKeys {
+		if _, ok := enKeys[k]; !ok {
+			t.Errorf("i18n key %q present in ZH but missing in EN", k)
+		}
 	}
 }

@@ -711,3 +711,272 @@ func TestValidateAuditReasonUnicodeAndBidiRejection(t *testing.T) {
 		}
 	}
 }
+
+func TestMonitoringPlaneSanitizersEnumsAndRedactHelpers(t *testing.T) {
+	// Isolation profile fixes across docker, apple_container, and kubernetes.
+	if got := NormalizeIsolationProfile("apple_container", ""); got != IsolationMicroVM {
+		t.Fatalf("apple_container isolation = %q, want microvm", got)
+	}
+	if got := NormalizeIsolationProfile("docker", ""); got != IsolationStandard {
+		t.Fatalf("docker default isolation = %q, want standard", got)
+	}
+	if got := NormalizeIsolationProfile("docker", "runsc"); got != IsolationHardened {
+		t.Fatalf("docker runsc isolation = %q, want hardened", got)
+	}
+	if got := NormalizeIsolationProfile("docker", "kata-clh"); got != IsolationMicroVM {
+		t.Fatalf("docker kata-clh isolation = %q, want microvm", got)
+	}
+	if got := NormalizeIsolationProfile("kubernetes", "gvisor"); got != IsolationHardened {
+		t.Fatalf("k8s gvisor isolation = %q, want hardened", got)
+	}
+	if got := NormalizeIsolationProfile("kubernetes", "kata-qemu"); got != IsolationMicroVM {
+		t.Fatalf("k8s kata-qemu isolation = %q, want microvm", got)
+	}
+	if got := NormalizeIsolationProfile("fake", ""); got != IsolationUnknown {
+		t.Fatalf("fake isolation = %q, want unknown", got)
+	}
+
+	// coding-data must map to coding rather than custom.
+	if got := NormalizeCapabilityKind("coding-data"); got != CapKindCoding {
+		t.Fatalf("NormalizeCapabilityKind(coding-data) = %q, want coding", got)
+	}
+
+	// Strict version & digest scrubbers.
+	if got := SanitizeVersion("29.10.1"); got != "29.10.1" {
+		t.Fatalf("SanitizeVersion valid = %q", got)
+	}
+	if got := SanitizeVersion("v1.31.2"); got != "1.31.2" {
+		t.Fatalf("SanitizeVersion v-prefix = %q", got)
+	}
+	for _, badVer := range []string{"29.10.1-ce+ubuntu-host", "1.2.3.4", "linux-6.8.0", ""} {
+		if got := SanitizeVersion(badVer); got != "unknown" {
+			t.Errorf("SanitizeVersion(%q) = %q, want unknown", badVer, got)
+		}
+	}
+	if got := SanitizeShortDigest("sha256:0123456789abcdef9999"); got != "0123456789ab" {
+		t.Fatalf("SanitizeShortDigest valid = %q", got)
+	}
+	if got := SanitizeShortDigest("ghcr.io/evil/image:latest"); got != "" {
+		t.Fatalf("SanitizeShortDigest image ref leaked: %q", got)
+	}
+	if got := SanitizeEgressBlockReason("policy_denied"); got != "policy_denied" {
+		t.Fatalf("SanitizeEgressBlockReason valid = %q", got)
+	}
+	if got := SanitizeEgressBlockReason("denied 169.254.169.254 internal.corp"); got != "other" {
+		t.Fatalf("SanitizeEgressBlockReason raw = %q, want other", got)
+	}
+	if got := SanitizeFeatureFlag("projected_tmpfs"); got != "projected_tmpfs" {
+		t.Fatalf("SanitizeFeatureFlag valid = %q", got)
+	}
+	if got := SanitizeFeatureFlag("host_root_shell"); got != "" {
+		t.Fatalf("SanitizeFeatureFlag unknown = %q, want empty", got)
+	}
+
+	// New HMAC redaction helpers & validators.
+	r, err := NewRedactorWithKey(bytes.Repeat([]byte{0x7a}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	instRef := r.InstanceRef("inst-raw-1")
+	instRefScoped := r.InstanceRefScoped("peer-a", "inst-raw-1")
+	if !IsValidInstanceRef(instRef) || !IsValidInstanceRef(instRefScoped) || instRef == instRefScoped {
+		t.Fatalf("invalid or colliding instance refs: %q vs %q", instRef, instRefScoped)
+	}
+	jobRef := r.ExecJobRef("ws-1", "job-raw-1")
+	jobRefScoped := r.ExecJobRefScoped("peer-a", "ws-1", "job-raw-1")
+	if !IsValidExecJobRef(jobRef) || !IsValidExecJobRef(jobRefScoped) || jobRef == jobRefScoped {
+		t.Fatalf("invalid or colliding exec job refs: %q vs %q", jobRef, jobRefScoped)
+	}
+	holder := r.HolderAlias("alice@corp")
+	holderScoped := r.HolderAliasScoped("peer-a", "alice@corp")
+	if !IsValidHolderAlias(holder) || !IsValidHolderAlias(holderScoped) || holder == holderScoped {
+		t.Fatalf("invalid or colliding holder aliases: %q vs %q", holder, holderScoped)
+	}
+}
+
+func TestProjectionInstancesRuntimesFiltersAndExtendedMetrics(t *testing.T) {
+	now := time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)
+	exitZero := 0
+	fin := now.Add(-5 * time.Second)
+	src := &fakeSource{
+		name: "solo_primary",
+		snap: SourceSnapshot{
+			ObservedAt: now,
+			Runtime: &RawRuntimeSummary{
+				RuntimeKind:      "apple_container",
+				IsolationProfile: IsolationMicroVM,
+				Healthy:          true,
+				Version:          "1.5.2",
+				Capabilities:     []string{"file_transfer", "projected_tmpfs", "bogus_flag"},
+				ObservedAt:       now,
+			},
+			Catalog: &RawCatalogSummary{
+				Available:    true,
+				Revision:     3,
+				LastReloadAt: now.Add(-1 * time.Minute),
+				BuiltinTotal: 1,
+				PluginTotal:  1,
+				EnabledTotal: 2,
+				Capabilities: []RawCatalogCapability{
+					{ID: "coding", Source: "builtin", Version: "1.0.0", Category: "coding", AdapterKind: "exec", Enabled: true, WorkspaceMountMode: "rw", SpecDigestShort: "sha256:abcdef0123456789"},
+					{ID: "coding-data", Source: "plugin", Version: "2.1.0", Category: "coding", AdapterKind: "exec", Enabled: true, WorkspaceMountMode: "rw", SpecDigestShort: "sha256:0123456789abcdef"},
+				},
+			},
+			Workspaces: []RawWorkspace{
+				{
+					WorkspaceID:      "ws-cloud",
+					TenantID:         "tenant-1",
+					Generation:       1,
+					State:            "ready",
+					RuntimeKind:      "apple_container",
+					IsolationProfile: IsolationMicroVM,
+					Storage: &RawStorageSummary{
+						Backend:       "s3",
+						SyncState:     "hydrated",
+						Tier1Tmpfs:    true,
+						Tier2Local:    true,
+						Tier3Cloud:    true,
+						ETagShort:     "sha256:fedcba9876543210",
+						SnapshotCount: 2,
+						SnapshotBytes: 8192,
+					},
+					Network: &RawNetworkSummary{
+						Mode:              "allowlist",
+						PolicyRef:         "dev-web",
+						Allowed:           10,
+						Denied:            3,
+						LastBlockedReason: "policy_denied",
+						LastBlockedAt:     now.Add(-10 * time.Second),
+					},
+					ActiveExecJobs: 1,
+					RecentExecJobs: []RawExecJob{
+						{JobID: "job-ws-1", SlotID: "slot-1", Capability: "coding-data", State: "exited", ExitCode: &exitZero, OutputBytes: 512, StartedAt: now.Add(-15 * time.Second), FinishedAt: &fin},
+					},
+					FileSecurity: &FileSecuritySummary{WriteOps: 4, SymlinkBlocked: 2},
+					Slots: []RawSlot{
+						{
+							SlotID:           "slot-1",
+							CapabilityID:     "coding-data",
+							CapabilitySource: "plugin",
+							SlotGeneration:   1,
+							AccessMode:       "control",
+							State:            "ready",
+							ProjectedMount:   &RawProjectedMountSummary{MountMode: "ro", TmpfsBytes: 16 << 20, ReadOnly: true, FileCount: 3},
+							Resources:        &RawResourceStats{Available: true, CPUPercent: 22.5, MemoryUsedBytes: 64 << 20, MemoryLimitBytes: 512 << 20, PIDsUsed: 8, PIDsLimit: 256, SampledAt: now},
+							ControlLease:     &RawControlLease{Active: true, Holder: "alice@secret.corp", ControlFence: 4, ExpiresAt: now.Add(25 * time.Second)},
+						},
+					},
+				},
+			},
+			Instances: []RawInstance{
+				{InstanceID: "inst-ok-1", RuntimeKind: "apple_container", IsolationProfile: IsolationMicroVM, WorkloadType: "coding-data", State: "running", StorageBackend: "posix", ProjectedMount: &RawProjectedMountSummary{MountMode: "rw", TmpfsBytes: 8 << 20}, ActiveExecJobs: 1, StartedAt: now.Add(-1 * time.Minute)},
+				{InstanceID: "inst-bad-1", RuntimeKind: "apple_container", IsolationProfile: IsolationMicroVM, WorkloadType: "shell", State: "failed", StorageBackend: "ephemeral"},
+				{InstanceID: "inst-ok-2", RuntimeKind: "docker", IsolationProfile: IsolationStandard, WorkloadType: "coding", State: "running", StorageBackend: "docker_volume"},
+			},
+			Sessions:     &SessionActivitySummary{ActiveLiveConns: 1, ActiveControlLeases: 1, ActiveGatewayGrants: 1, ActiveRecordings: 1},
+			ExecJobs:     &ExecJobsOverview{Active: 2, Exited: 1},
+			FileSecurity: &FileSecuritySummary{WriteOps: 4, SymlinkBlocked: 2},
+			Snapshots:    &SnapshotOverview{Available: true, TotalCount: 2, TotalArchiveBytes: 8192, EncryptedCount: 1},
+		},
+	}
+
+	metrics := NewMetrics()
+	proj, err := NewProjection(ProjectionConfig{
+		StaleAfter:   time.Minute,
+		MaxInstances: 2, // force anomaly-first truncation across 3 raw instances
+		Clock:        func() time.Time { return now },
+	}, []InventorySource{src}, nil, metrics)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj.SyncOnce(context.Background())
+
+	// Workspace runtime_kind & storage_backend filters + cursor filter digest.
+	wsFiltered, err := proj.ListWorkspaces(WorkspaceFilter{
+		RuntimeKind:    RuntimeKindAppleContainer,
+		StorageBackend: StorageBackendS3,
+		Limit:          10,
+	})
+	if err != nil || len(wsFiltered.Items) != 1 {
+		t.Fatalf("filtered workspaces got %+v err=%v", wsFiltered, err)
+	}
+	wsNone, err := proj.ListWorkspaces(WorkspaceFilter{StorageBackend: StorageBackendPVC, Limit: 10})
+	if err != nil || len(wsNone.Items) != 0 {
+		t.Fatalf("expected 0 PVC workspaces, got %+v err=%v", wsNone, err)
+	}
+
+	// Instances truncation keeps failed instance first + supports pagination + GetInstance.
+	instPage1, err := proj.ListInstances(InstanceFilter{Limit: 1})
+	if err != nil || len(instPage1.Items) != 1 || instPage1.Items[0].State != InstanceFailed || instPage1.NextCursor == "" {
+		t.Fatalf("unexpected instance page1: %+v err=%v", instPage1, err)
+	}
+	instPage2, err := proj.ListInstances(InstanceFilter{Limit: 1, Cursor: instPage1.NextCursor})
+	if err != nil || len(instPage2.Items) != 1 || instPage2.NextCursor != "" {
+		t.Fatalf("unexpected instance page2: %+v err=%v", instPage2, err)
+	}
+	if _, err := proj.ListInstances(InstanceFilter{State: InstanceRunning, Limit: 1, Cursor: instPage1.NextCursor}); !errors.Is(err, ErrInvalidCursor) {
+		t.Fatalf("expected ErrInvalidCursor on instance filter mismatch, got %v", err)
+	}
+	instDet, err := proj.GetInstance(instPage1.Items[0].InstanceRef)
+	if err != nil || instDet.Instance.InstanceRef != instPage1.Items[0].InstanceRef {
+		t.Fatalf("GetInstance failed: %+v err=%v", instDet, err)
+	}
+
+	// Runtimes & Catalog endpoint view.
+	rtResp := proj.Runtimes()
+	if len(rtResp.Runtimes) != 1 || rtResp.Runtimes[0].RuntimeKind != RuntimeKindAppleContainer || len(rtResp.Runtimes[0].Capabilities) != 2 {
+		t.Fatalf("unexpected Runtimes(): %+v", rtResp.Runtimes)
+	}
+	if rtResp.Catalog == nil || rtResp.Catalog.Revision != 3 || len(rtResp.Catalog.Capabilities) != 2 {
+		t.Fatalf("unexpected Catalog: %+v", rtResp.Catalog)
+	}
+
+	// Verify ControlLease holder was HMAC-redacted and raw subject never appears.
+	wsDet, err := proj.GetWorkspace(wsFiltered.Items[0].ResourceRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wsDet.Workspace.Slots[0].ControlLease == nil || !IsValidHolderAlias(wsDet.Workspace.Slots[0].ControlLease.HolderAlias) {
+		t.Fatalf("expected valid HMAC HolderAlias, got %+v", wsDet.Workspace.Slots[0].ControlLease)
+	}
+	rawWS, _ := json.Marshal(wsDet)
+	if strings.Contains(string(rawWS), "alice@secret.corp") || strings.Contains(string(rawWS), "job-ws-1") {
+		t.Fatalf("workspace detail leaked raw holder or job id: %s", string(rawWS))
+	}
+
+	// Verify ExportFullAtomicSnapshot returns consistent full snapshot.
+	full := proj.ExportFullAtomicSnapshot()
+	if len(full.Workspaces) != 1 || len(full.Instances) != 2 || len(full.Runtimes) != 1 || full.Catalog == nil {
+		t.Fatalf("unexpected ExportFullAtomicSnapshot: ws=%d inst=%d rt=%d cat=%v", len(full.Workspaces), len(full.Instances), len(full.Runtimes), full.Catalog != nil)
+	}
+
+	// Verify extended Prometheus gauges are emitted with strictly closed labels.
+	var promBuf bytes.Buffer
+	if err := metrics.WritePrometheus(&promBuf); err != nil {
+		t.Fatal(err)
+	}
+	prom := promBuf.String()
+	for _, want := range []string{
+		`sandbox_fleet_runtimes_healthy{runtime_kind="apple_container"} 1`,
+		`sandbox_fleet_instances{runtime_kind="apple_container",state="failed"} 1`,
+		`sandbox_fleet_slots_by_source{capability_source="plugin"} 1`,
+		`sandbox_fleet_slots_by_runtime{runtime_kind="apple_container",isolation_profile="microvm"} 1`,
+		`sandbox_fleet_workspaces_by_storage{storage_backend="s3",sync_state="hydrated"} 1`,
+		`sandbox_fleet_projected_mounts{mount_mode="ro"} 1`,
+		`sandbox_fleet_active_exec_jobs{surface="composable"} 1`,
+		`sandbox_fleet_active_sessions{kind="control_lease"} 1`,
+		`sandbox_fleet_security_blocks_observed{kind="symlink_blocked"} 2`,
+		`sandbox_fleet_security_blocks_observed{kind="egress_denied"} 3`,
+		`sandbox_fleet_snapshots_total 2`,
+		`sandbox_fleet_snapshot_bytes_total 8192`,
+	} {
+		if !strings.Contains(prom, want) {
+			t.Errorf("missing expected Prometheus metric %q in:\n%s", want, prom)
+		}
+	}
+	for _, forbidden := range []string{"alice@secret.corp", "inst-ok-1", "ws-cloud", "job-ws-1"} {
+		if strings.Contains(prom, forbidden) {
+			t.Fatalf("Prometheus output leaked %q:\n%s", forbidden, prom)
+		}
+	}
+}

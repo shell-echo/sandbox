@@ -10,18 +10,22 @@ import (
 )
 
 const (
-	defaultSyncInterval   = 5 * time.Second
-	defaultMinSyncGap     = 1 * time.Second
-	defaultStaleAfter     = 15 * time.Second
-	defaultMaxWorkspaces  = 512
-	defaultMaxQuarantined = 256
-	defaultMaxTombstones  = 1024
-	defaultTombstoneTTL   = 5 * time.Minute
-	defaultMaxEventQueue  = 256
-	defaultFetchTimeout   = 3 * time.Second
-	maxFutureClockSkew    = 30 * time.Second
-	maxCursorLen          = 256
-	maxParallelFetches    = 4
+	defaultSyncInterval        = 5 * time.Second
+	defaultMinSyncGap          = 1 * time.Second
+	defaultStaleAfter          = 15 * time.Second
+	defaultMaxWorkspaces       = 512
+	defaultMaxInstances        = 512
+	hardMaxInstances           = 4096
+	defaultMaxQuarantined      = 256
+	defaultMaxTombstones       = 1024
+	defaultTombstoneTTL        = 5 * time.Minute
+	defaultMaxEventQueue       = 256
+	defaultFetchTimeout        = 3 * time.Second
+	maxFutureClockSkew         = 30 * time.Second
+	maxCursorLen               = 256
+	maxParallelFetches         = 4
+	maxRecentExecJobsPerEntity = 8
+	maxCatalogCapabilities     = 128
 )
 
 // ProjectionConfig bounds the memory, refresh cadence, and staleness window of
@@ -33,6 +37,7 @@ type ProjectionConfig struct {
 	FetchTimeout   time.Duration
 	CloseTimeout   time.Duration
 	MaxWorkspaces  int
+	MaxInstances   int
 	MaxQuarantined int
 	MaxTombstones  int
 	TombstoneTTL   time.Duration
@@ -54,7 +59,9 @@ type sourceState struct {
 	sourceEpoch  string
 	asOf         time.Time
 	truncated    bool
+	runtimes     []RuntimeSummary
 	workspaces   []WorkspaceDetail
+	instances    []InstanceDetail
 	wsRoutes     map[string]ResourceBinding
 	slotRoutes   map[string]ResourceBinding
 	qTotal       int
@@ -64,6 +71,11 @@ type sourceState struct {
 	quota        QuotaSummary
 	hibernation  HibernationSummary
 	erasure      ErasureSummary
+	catalog      *CatalogSummary
+	sessions     *SessionActivitySummary
+	execJobs     *ExecJobsOverview
+	fileSecurity *FileSecuritySummary
+	snapshots    *SnapshotOverview
 }
 
 type projectedSnapshot struct {
@@ -74,8 +86,11 @@ type projectedSnapshot struct {
 	truncated          bool
 	lastSyncFailed     bool
 	coverage           Coverage
+	runtimes           []RuntimeSummary
 	workspaces         []WorkspaceDetail // sorted by (StateRank, ResourceRef)
 	byRef              map[string]WorkspaceDetail
+	instances          []InstanceDetail // sorted by (InstanceStateRank, InstanceRef)
+	instancesByRef     map[string]InstanceDetail
 	wsRoutes           map[string]ResourceBinding
 	slotRoutes         map[string]ResourceBinding
 	sourceStatus       map[string]SourceStatus
@@ -87,6 +102,11 @@ type projectedSnapshot struct {
 	quota              QuotaSummary
 	hibernation        HibernationSummary
 	erasure            ErasureSummary
+	catalog            *CatalogSummary
+	sessions           *SessionActivitySummary
+	execJobs           *ExecJobsOverview
+	fileSecurity       *FileSecuritySummary
+	snapshots          *SnapshotOverview
 }
 
 // Projection maintains a bounded, rebuildable, strictly read-only sanitized
@@ -149,6 +169,12 @@ func NewProjection(cfg ProjectionConfig, sources []InventorySource, redactor *Re
 	}
 	if cfg.MaxWorkspaces <= 0 {
 		cfg.MaxWorkspaces = defaultMaxWorkspaces
+	}
+	if cfg.MaxInstances <= 0 {
+		cfg.MaxInstances = defaultMaxInstances
+	}
+	if cfg.MaxInstances > hardMaxInstances {
+		cfg.MaxInstances = hardMaxInstances
 	}
 	if cfg.MaxQuarantined <= 0 {
 		cfg.MaxQuarantined = defaultMaxQuarantined
@@ -238,11 +264,12 @@ func NewProjection(cfg ProjectionConfig, sources []InventorySource, redactor *Re
 				AvailableSources: 0,
 				Sources:          initCoverage,
 			},
-			byRef:        make(map[string]WorkspaceDetail),
-			wsRoutes:     make(map[string]ResourceBinding),
-			slotRoutes:   make(map[string]ResourceBinding),
-			sourceStatus: make(map[string]SourceStatus),
-			sourceAsOf:   make(map[string]time.Time),
+			byRef:          make(map[string]WorkspaceDetail),
+			instancesByRef: make(map[string]InstanceDetail),
+			wsRoutes:       make(map[string]ResourceBinding),
+			slotRoutes:     make(map[string]ResourceBinding),
+			sourceStatus:   make(map[string]SourceStatus),
+			sourceAsOf:     make(map[string]time.Time),
 			warmPool: WarmPoolSummary{
 				ReadyByCapability: map[string]int{},
 			},

@@ -25,6 +25,17 @@ type InventoryReader interface {
 	GetWorkspace(ref string) (fleetcore.WorkspaceDetailResponse, error)
 }
 
+// ExtendedInventoryReader is an optional read-only projection extension
+// supplying standalone /instances inventory and runtime/catalog metadata while
+// keeping InventoryReader 100% backward-compatible.
+type ExtendedInventoryReader interface {
+	ListInstances(filter fleetcore.InstanceFilter) (fleetcore.InstanceListResponse, error)
+	GetInstance(ref string) (fleetcore.InstanceDetailResponse, error)
+	Runtimes() fleetcore.RuntimesResponse
+}
+
+var _ ExtendedInventoryReader = (*fleetcore.Projection)(nil)
+
 // AdminIdentityVerifier is the narrow authentication and session-revalidation
 // port consumed by the Fleet HTTP layer (R3).
 type AdminIdentityVerifier interface {

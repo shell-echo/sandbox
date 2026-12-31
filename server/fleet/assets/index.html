@@ -46,6 +46,18 @@
                     <span id="nav-ws-count" class="nav-badge">-</span>
                   </button>
                 </li>
+                <li id="nav-instances-wrap" hidden>
+                  <button id="nav-instances" type="button" class="nav-sub-item">
+                    <span data-i18n="navInstances">Instances</span>
+                    <span id="nav-inst-count" class="nav-badge">-</span>
+                  </button>
+                </li>
+                <li>
+                  <button id="nav-runtimes" type="button" class="nav-sub-item">
+                    <span data-i18n="navRuntimes">Runtimes &amp; Plugins</span>
+                    <span id="nav-rt-count" class="nav-badge">-</span>
+                  </button>
+                </li>
                 <li id="nav-operations-wrap" hidden>
                   <button id="nav-operations" type="button" class="nav-sub-item">
                     <span data-i18n="navOperations">Operations Audit</span>
@@ -80,6 +92,9 @@
                 </li>
                 <li>
                   <button type="button" class="nav-sub-item" data-quick-filter="microvm" data-i18n="qfMicrovm">MicroVM Only</button>
+                </li>
+                <li>
+                  <button type="button" class="nav-sub-item" data-quick-filter="security" data-i18n="qfSecurity">Security Blocks</button>
                 </li>
               </ul>
             </li>
@@ -244,7 +259,7 @@
         <section id="kpi-section" class="kpi-grid" aria-label="Fleet Overview">
           <article class="card kpi-card">
             <div class="kpi-top">
-              <span class="kpi-label" data-i18n="kpiWorkspaces">Workspaces</span>
+              <span class="kpi-label" data-i18n="kpiWorkspaces">Workspaces &amp; Instances</span>
               <svg class="kpi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect width="18" height="18" x="3" y="3" rx="2"></rect>
                 <path d="M3 9h18"></path><path d="M9 21V9"></path>
@@ -270,7 +285,7 @@
 
           <article class="card kpi-card">
             <div class="kpi-top">
-              <span class="kpi-label" data-i18n="kpiWarmPool">Warm Standby</span>
+              <span class="kpi-label" data-i18n="kpiActivity">Active Exec &amp; Sessions</span>
               <svg class="kpi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"></path>
               </svg>
@@ -281,7 +296,7 @@
 
           <article class="card kpi-card">
             <div class="kpi-top">
-              <span class="kpi-label" data-i18n="kpiAnomalies">Alerts &amp; Isolated</span>
+              <span class="kpi-label" data-i18n="kpiAnomalies">Alerts &amp; Security Blocks</span>
               <svg class="kpi-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path>
               </svg>
@@ -291,10 +306,14 @@
           </article>
         </section>
 
-        <div id="view-tabs" class="tabs-bar" role="tablist" hidden>
+        <section id="posture-strip" class="card posture-strip" aria-label="Runtime and Storage Posture" hidden></section>
+
+        <div id="view-tabs" class="tabs-bar" role="tablist">
           <div class="tabs-segmented">
             <button id="tab-workspaces" type="button" class="tab-btn active" role="tab" aria-selected="true" data-i18n="navWorkspaces">Workspaces</button>
-            <button id="tab-operations" type="button" class="tab-btn" role="tab" aria-selected="false" data-i18n="navOperations">Operations Audit</button>
+            <button id="tab-instances" type="button" class="tab-btn" role="tab" aria-selected="false" data-i18n="navInstances" hidden>Instances</button>
+            <button id="tab-runtimes" type="button" class="tab-btn" role="tab" aria-selected="false" data-i18n="navRuntimes">Runtimes &amp; Plugins</button>
+            <button id="tab-operations" type="button" class="tab-btn" role="tab" aria-selected="false" data-i18n="navOperations" hidden>Operations Audit</button>
           </div>
           <div id="active-caps-pills" class="caps-pills"></div>
         </div>
@@ -332,6 +351,29 @@
                 <option value="unknown" data-i18n="iso_unknown">Unknown</option>
               </select>
             </label>
+            <label class="filter-field">
+              <span data-i18n="filterRuntime">Runtime</span>
+              <select id="filter-runtime" class="control">
+                <option value="" data-i18n="optAllRuntimes">All runtimes</option>
+                <option value="docker" data-i18n="rt_docker">Docker</option>
+                <option value="kubernetes" data-i18n="rt_kubernetes">Kubernetes</option>
+                <option value="apple_container" data-i18n="rt_apple_container">Apple Container</option>
+                <option value="fake" data-i18n="rt_fake">Fake</option>
+                <option value="unknown" data-i18n="rt_unknown">Unknown</option>
+              </select>
+            </label>
+            <label class="filter-field">
+              <span data-i18n="filterStorage">Storage</span>
+              <select id="filter-storage" class="control">
+                <option value="" data-i18n="optAllStorage">All backends</option>
+                <option value="docker_volume" data-i18n="sto_docker_volume">Docker Volume</option>
+                <option value="posix" data-i18n="sto_posix">POSIX</option>
+                <option value="s3" data-i18n="sto_s3">Cloud S3</option>
+                <option value="pvc" data-i18n="sto_pvc">K8s PVC</option>
+                <option value="ephemeral" data-i18n="sto_ephemeral">Ephemeral</option>
+                <option value="unknown" data-i18n="sto_unknown">Unknown</option>
+              </select>
+            </label>
             <label class="filter-field filter-field-grow">
               <span data-i18n="filterCapability">Capability</span>
               <input id="filter-capability" class="control" type="text" placeholder="Filter by capability (e.g. coding, browser)" maxlength="63">
@@ -366,10 +408,11 @@
                   <th data-i18n="colTenantAlias">Tenant Alias</th>
                   <th data-i18n="colState">State</th>
                   <th data-i18n="colHealth">Health</th>
-                  <th data-i18n="colIsolation">Isolation</th>
+                  <th data-i18n="colRuntimeIso">Runtime / Isolation</th>
+                  <th data-i18n="colStorageProjected">Storage / Projected</th>
                   <th data-i18n="colCapabilities">Capabilities</th>
                   <th class="num" data-i18n="colSlots">Slots</th>
-                  <th data-i18n="colEgress">Egress</th>
+                  <th data-i18n="colEgressActivity">Egress / Activity</th>
                   <th class="num" data-i18n="colMaxIdle">Max Idle</th>
                   <th class="num" data-i18n="colGenRev">Gen / Rev</th>
                 </tr>
@@ -383,6 +426,136 @@
             <div class="pagination">
               <button id="first-page-btn" type="button" class="btn btn-sm" disabled data-i18n="btnFirstPage">First Page</button>
               <button id="next-page-btn" type="button" class="btn btn-sm" disabled data-i18n="btnNextPage">Next Page</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="instances-panel" class="card table-card" hidden>
+          <div class="table-card-header">
+            <div>
+              <h3 class="card-title" data-i18n="instTitle">Standalone Instances</h3>
+              <p class="card-desc" data-i18n="instDesc">Privacy-safe read-only inventory of standalone /instances sandboxes. Click any row for resource, projected mount, and exec job telemetry.</p>
+            </div>
+            <div id="inst-meta" class="pill pill-mono"></div>
+          </div>
+
+          <form id="inst-filter-form" class="filters-bar">
+            <label class="filter-field">
+              <span data-i18n="filterRuntime">Runtime</span>
+              <select id="inst-filter-runtime" class="control">
+                <option value="" data-i18n="optAllRuntimes">All runtimes</option>
+                <option value="docker" data-i18n="rt_docker">Docker</option>
+                <option value="kubernetes" data-i18n="rt_kubernetes">Kubernetes</option>
+                <option value="apple_container" data-i18n="rt_apple_container">Apple Container</option>
+                <option value="fake" data-i18n="rt_fake">Fake</option>
+                <option value="unknown" data-i18n="rt_unknown">Unknown</option>
+              </select>
+            </label>
+            <label class="filter-field">
+              <span data-i18n="colState">State</span>
+              <select id="inst-filter-state" class="control">
+                <option value="" data-i18n="optAllStates">All states</option>
+                <option value="running" data-i18n="ist_running">Running</option>
+                <option value="creating" data-i18n="ist_creating">Creating</option>
+                <option value="stopped" data-i18n="ist_stopped">Stopped</option>
+                <option value="removing" data-i18n="ist_removing">Removing</option>
+                <option value="failed" data-i18n="ist_failed">Failed</option>
+                <option value="unknown" data-i18n="ist_unknown">Unknown</option>
+              </select>
+            </label>
+            <label class="filter-field">
+              <span data-i18n="colIsolation">Isolation</span>
+              <select id="inst-filter-isolation" class="control">
+                <option value="" data-i18n="optAllProfiles">All levels</option>
+                <option value="standard" data-i18n="iso_standard">Standard</option>
+                <option value="hardened" data-i18n="iso_hardened">Hardened</option>
+                <option value="microvm" data-i18n="iso_microvm">MicroVM</option>
+                <option value="unknown" data-i18n="iso_unknown">Unknown</option>
+              </select>
+            </label>
+            <label class="filter-field">
+              <span data-i18n="filterStorage">Storage</span>
+              <select id="inst-filter-storage" class="control">
+                <option value="" data-i18n="optAllStorage">All backends</option>
+                <option value="docker_volume" data-i18n="sto_docker_volume">Docker Volume</option>
+                <option value="posix" data-i18n="sto_posix">POSIX</option>
+                <option value="s3" data-i18n="sto_s3">Cloud S3</option>
+                <option value="pvc" data-i18n="sto_pvc">K8s PVC</option>
+                <option value="ephemeral" data-i18n="sto_ephemeral">Ephemeral</option>
+                <option value="unknown" data-i18n="sto_unknown">Unknown</option>
+              </select>
+            </label>
+            <div class="filter-actions">
+              <button type="submit" class="btn btn-primary" data-i18n="btnApply">Apply</button>
+              <button id="inst-reset-filters-btn" type="button" class="btn btn-ghost" data-i18n="btnReset">Reset</button>
+            </div>
+          </form>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th data-i18n="colInstanceRef">Instance Ref</th>
+                  <th data-i18n="colRuntimeIso">Runtime / Isolation</th>
+                  <th data-i18n="colWorkload">Workload</th>
+                  <th data-i18n="colState">State</th>
+                  <th data-i18n="colHealth">Health</th>
+                  <th data-i18n="colStorage">Storage</th>
+                  <th data-i18n="colProjectedMount">Projected Mount</th>
+                  <th data-i18n="colExecBlocks">Exec / Blocks</th>
+                  <th class="num" data-i18n="colUptime">Uptime</th>
+                </tr>
+              </thead>
+              <tbody id="instances-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="table-footer">
+            <span class="footer-note" data-i18n="instFooter">Read-only view · Standalone /instances telemetry never mutates containers or resets activity.</span>
+            <div class="pagination">
+              <button id="inst-first-page-btn" type="button" class="btn btn-sm" disabled data-i18n="btnFirstPage">First Page</button>
+              <button id="inst-next-page-btn" type="button" class="btn btn-sm" disabled data-i18n="btnNextPage">Next Page</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="runtimes-panel" class="stack-panel" hidden>
+          <div class="card table-card">
+            <div class="table-card-header">
+              <div>
+                <h3 class="card-title" data-i18n="rtTitle">Runtime Engines</h3>
+                <p class="card-desc" data-i18n="rtDesc">Sanitized runtime health, isolation tier, semantic version, and enabled platform capabilities across active sources.</p>
+              </div>
+              <div id="rt-meta" class="pill pill-mono"></div>
+            </div>
+            <div id="runtimes-grid" class="runtimes-grid"></div>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-card-header">
+              <div>
+                <h3 class="card-title" data-i18n="catTitle">Capability Catalog &amp; Plugins</h3>
+                <p class="card-desc" data-i18n="catDesc">Compiled built-in presets and external sandbox.capability/v1 plugins with SIGHUP hot-reload revision tracking.</p>
+              </div>
+              <div id="catalog-meta" class="pill pill-mono"></div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th data-i18n="colCapability">Capability</th>
+                    <th data-i18n="colSource">Source</th>
+                    <th data-i18n="colVersion">Version</th>
+                    <th data-i18n="colCategory">Category</th>
+                    <th data-i18n="colAdapter">Adapter</th>
+                    <th data-i18n="colState">Status</th>
+                    <th data-i18n="colMount">Mount</th>
+                    <th data-i18n="colLimits">Limits</th>
+                    <th data-i18n="colDigest">Digest</th>
+                  </tr>
+                </thead>
+                <tbody id="catalog-tbody"></tbody>
+              </table>
             </div>
           </div>
         </section>
@@ -420,7 +593,7 @@
   <aside id="detail-drawer" class="sheet" aria-label="Workspace Detail" hidden>
     <div class="sheet-header">
       <div class="sheet-title-group">
-        <span class="sheet-eyebrow" data-i18n="drawerEyebrow">Workspace Detail</span>
+        <span id="drawer-eyebrow" class="sheet-eyebrow" data-i18n="drawerEyebrow">Workspace Detail</span>
         <h2 id="drawer-title" class="sheet-title">Workspace</h2>
       </div>
       <button id="close-drawer-btn" type="button" class="btn btn-ghost btn-icon" aria-label="Close detail sheet" title="Close (Esc)">

@@ -221,6 +221,79 @@ func (p *Projection) syncSource(ctx context.Context, st *sourceState, now time.T
 		}
 	}
 
+	defaultRuntimeKind := RuntimeKindUnknown
+	var sanitizedRuntimes []RuntimeSummary
+	if rawSnap.Runtime != nil {
+		rt := sanitizeRuntimeSummary(st, *rawSnap.Runtime, obsAt)
+		sanitizedRuntimes = append(sanitizedRuntimes, rt)
+		if rt.RuntimeKind != RuntimeKindUnknown {
+			defaultRuntimeKind = rt.RuntimeKind
+		}
+	}
+	for _, rrt := range rawSnap.Runtimes {
+		rt := sanitizeRuntimeSummary(st, rrt, obsAt)
+		sanitizedRuntimes = append(sanitizedRuntimes, rt)
+		if defaultRuntimeKind == RuntimeKindUnknown && rt.RuntimeKind != RuntimeKindUnknown {
+			defaultRuntimeKind = rt.RuntimeKind
+		}
+	}
+	sanitizedCatalog := sanitizeCatalogSummary(rawSnap.Catalog)
+
+	// Lightweight (rank, ref, idx) sort for standalone instances BEFORE allocation.
+	type instRankKey struct {
+		rank int
+		ref  string
+		idx  int
+	}
+	instRanked := make([]instRankKey, 0, len(rawSnap.Instances))
+	for i, rawInst := range rawSnap.Instances {
+		id := strings.TrimSpace(rawInst.InstanceID)
+		if id == "" {
+			id = strings.TrimSpace(rawInst.InstanceHandle)
+		}
+		if id == "" {
+			sourceDegraded = true
+			continue
+		}
+		var ref string
+		if st.scopedRefs {
+			ref = p.redactor.InstanceRefScoped(st.sourceID, id)
+		} else {
+			ref = p.redactor.InstanceRef(id)
+		}
+		instState := NormalizeInstanceState(rawInst.State)
+		instRanked = append(instRanked, instRankKey{
+			rank: InstanceStateRank(instState),
+			ref:  ref,
+			idx:  i,
+		})
+	}
+	slices.SortFunc(instRanked, func(a, b instRankKey) int {
+		if a.rank != b.rank {
+			if a.rank < b.rank {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.ref, b.ref)
+	})
+	instTruncated := false
+	if len(instRanked) > p.cfg.MaxInstances {
+		instRanked = instRanked[:p.cfg.MaxInstances]
+		instTruncated = true
+	}
+	sanitizedInstances := make([]InstanceDetail, 0, len(instRanked))
+	seenInstRefs := make(map[string]struct{}, len(instRanked))
+	for _, rk := range instRanked {
+		if _, dup := seenInstRefs[rk.ref]; dup {
+			sourceDegraded = true
+			continue
+		}
+		seenInstRefs[rk.ref] = struct{}{}
+		sanitizedInstances = append(sanitizedInstances, p.sanitizeInstance(st, rawSnap.Instances[rk.idx], rk.ref, defaultRuntimeKind, obsAt))
+	}
+	slices.SortFunc(sanitizedInstances, compareInstanceDetail)
+
 	details := make([]WorkspaceDetail, 0, len(ranked))
 	wsRoutes := make(map[string]ResourceBinding, len(ranked))
 	slotRoutes := make(map[string]ResourceBinding, len(ranked)*2)
@@ -232,7 +305,7 @@ func (p *Projection) syncSource(ctx context.Context, st *sourceState, now time.T
 		}
 		seenWSRefs[rk.ref] = struct{}{}
 		rawWS := rawSnap.Workspaces[rk.idx]
-		detail, wsBind, slotBinds, slotConflict := p.sanitizeWorkspace(st, rawWS, rk.ref, rawSnap.SourceEpoch, obsAt, qHashes)
+		detail, wsBind, slotBinds, slotConflict := p.sanitizeWorkspace(st, rawWS, rk.ref, rawSnap.SourceEpoch, defaultRuntimeKind, obsAt, qHashes)
 		if slotConflict {
 			sourceDegraded = true
 		}
@@ -246,8 +319,31 @@ func (p *Projection) syncSource(ctx context.Context, st *sourceState, now time.T
 	}
 	slices.SortFunc(details, compareWorkspaceDetail)
 
+	var sessionsCopy *SessionActivitySummary
+	if rawSnap.Sessions != nil {
+		cp := sanitizeSessionActivity(*rawSnap.Sessions)
+		sessionsCopy = &cp
+	}
+	var execJobsCopy *ExecJobsOverview
+	if rawSnap.ExecJobs != nil {
+		cp := sanitizeExecJobsOverview(*rawSnap.ExecJobs)
+		execJobsCopy = &cp
+	}
+	var fileSecCopy *FileSecuritySummary
+	if rawSnap.FileSecurity != nil {
+		cp := sanitizeFileSecuritySummary(*rawSnap.FileSecurity)
+		fileSecCopy = &cp
+	}
+	var snapCopy *SnapshotOverview
+	if rawSnap.Snapshots != nil {
+		cp := sanitizeSnapshotOverview(*rawSnap.Snapshots)
+		snapCopy = &cp
+	}
+
 	st.dataMu.Lock()
+	st.runtimes = sanitizedRuntimes
 	st.workspaces = details
+	st.instances = sanitizedInstances
 	st.wsRoutes = wsRoutes
 	st.slotRoutes = slotRoutes
 	st.sourceEpoch = strings.TrimSpace(rawSnap.SourceEpoch)
@@ -258,8 +354,13 @@ func (p *Projection) syncSource(ctx context.Context, st *sourceState, now time.T
 	st.quota = rawSnap.Quota
 	st.hibernation = rawSnap.Hibernation
 	st.erasure = rawSnap.Erasure
+	st.catalog = sanitizedCatalog
+	st.sessions = sessionsCopy
+	st.execJobs = execJobsCopy
+	st.fileSecurity = fileSecCopy
+	st.snapshots = snapCopy
 	st.asOf = obsAt
-	st.truncated = wsTruncated || qTruncated
+	st.truncated = wsTruncated || qTruncated || instTruncated
 	if sourceDegraded {
 		st.status = SourceDegraded
 	} else {
@@ -270,7 +371,384 @@ func (p *Projection) syncSource(ctx context.Context, st *sourceState, now time.T
 	return !sourceDegraded
 }
 
-func (p *Projection) sanitizeWorkspace(st *sourceState, raw RawWorkspace, wsRef, sourceEpoch string, asOf time.Time, qHashes map[string]struct{}) (WorkspaceDetail, ResourceBinding, map[string]ResourceBinding, bool) {
+func sanitizeRuntimeSummary(st *sourceState, raw RawRuntimeSummary, obsAt time.Time) RuntimeSummary {
+	iso := raw.IsolationProfile
+	if !IsValidIsolationProfile(iso) {
+		iso = IsolationUnknown
+	}
+	caps := make([]string, 0, len(raw.Capabilities))
+	seenCap := make(map[string]struct{}, len(raw.Capabilities))
+	for _, c := range raw.Capabilities {
+		clean := SanitizeFeatureFlag(c)
+		if clean == "" {
+			continue
+		}
+		if _, dup := seenCap[clean]; !dup {
+			seenCap[clean] = struct{}{}
+			caps = append(caps, clean)
+		}
+	}
+	slices.Sort(caps)
+	ts := raw.ObservedAt
+	if ts.IsZero() {
+		ts = obsAt
+	}
+	return RuntimeSummary{
+		SourceName:       st.name,
+		ClusterAlias:     st.clusterAlias,
+		RuntimeKind:      NormalizeRuntimeKind(raw.RuntimeKind),
+		IsolationProfile: iso,
+		Healthy:          raw.Healthy,
+		Version:          SanitizeVersion(raw.Version),
+		Capabilities:     caps,
+		ObservedAt:       formatOptionalTime(ts),
+	}
+}
+
+func sanitizeCatalogSummary(raw *RawCatalogSummary) *CatalogSummary {
+	if raw == nil || !raw.Available {
+		return nil
+	}
+	n := len(raw.Capabilities)
+	if n > maxCatalogCapabilities {
+		n = maxCatalogCapabilities
+	}
+	caps := make([]CatalogCapabilitySummary, 0, n)
+	for i := 0; i < n; i++ {
+		c := raw.Capabilities[i]
+		caps = append(caps, CatalogCapabilitySummary{
+			CapabilityType:      NormalizeCapabilityType(c.ID),
+			Source:              NormalizeCapabilitySource(c.Source),
+			Version:             SanitizeVersion(c.Version),
+			Category:            NormalizeCapabilityCategory(c.Category),
+			AdapterKind:         NormalizeAdapterKind(c.AdapterKind),
+			Enabled:             c.Enabled,
+			WorkspaceMountMode:  NormalizeWorkspaceMountMode(c.WorkspaceMountMode),
+			SpecDigestShort:     SanitizeShortDigest(c.SpecDigestShort),
+			WarmMaxIdle:         max(0, c.WarmMaxIdle),
+			MemoryLimitBytes:    max(int64(0), c.MemoryLimitBytes),
+			NanoCPUs:            max(int64(0), c.NanoCPUs),
+			PidsLimit:           max(int64(0), c.PidsLimit),
+			ProjectedTmpfsBytes: max(int64(0), c.ProjectedTmpfsBytes),
+		})
+	}
+	slices.SortFunc(caps, func(a, b CatalogCapabilitySummary) int {
+		return strings.Compare(a.CapabilityType, b.CapabilityType)
+	})
+	return &CatalogSummary{
+		Available:    true,
+		Revision:     raw.Revision,
+		LastReloadAt: formatOptionalTime(raw.LastReloadAt),
+		BuiltinTotal: max(0, raw.BuiltinTotal),
+		PluginTotal:  max(0, raw.PluginTotal),
+		EnabledTotal: max(0, raw.EnabledTotal),
+		Capabilities: caps,
+	}
+}
+
+func sanitizeResourceTelemetry(raw *RawResourceStats, defaultMemLimit, defaultNanoCPUs, defaultPidsLimit int64) *ResourceTelemetry {
+	if raw == nil {
+		return nil
+	}
+	cpuPct := raw.CPUPercent
+	if cpuPct < 0 || math.IsNaN(cpuPct) || math.IsInf(cpuPct, 0) {
+		cpuPct = 0
+	}
+	memLimit := max(int64(0), raw.MemoryLimitBytes)
+	if memLimit == 0 {
+		memLimit = max(int64(0), defaultMemLimit)
+	}
+	nanoCPUs := max(int64(0), raw.NanoCPUsLimit)
+	if nanoCPUs == 0 {
+		nanoCPUs = max(int64(0), defaultNanoCPUs)
+	}
+	pidsLimit := max(int64(0), raw.PIDsLimit)
+	if pidsLimit == 0 {
+		pidsLimit = max(int64(0), defaultPidsLimit)
+	}
+	if !raw.Available && memLimit == 0 && nanoCPUs == 0 && pidsLimit == 0 {
+		return nil
+	}
+	return &ResourceTelemetry{
+		Available:        raw.Available,
+		CPUPercent:       cpuPct,
+		NanoCPUsLimit:    nanoCPUs,
+		MemoryUsedBytes:  max(int64(0), raw.MemoryUsedBytes),
+		MemoryLimitBytes: memLimit,
+		PIDsUsed:         max(int64(0), raw.PIDsUsed),
+		PIDsLimit:        pidsLimit,
+		SampledAt:        formatOptionalTime(raw.SampledAt),
+	}
+}
+
+func sanitizeProjectedMountSummary(raw *RawProjectedMountSummary) *ProjectedMountSummary {
+	if raw == nil {
+		return nil
+	}
+	mode := NormalizeProjectedMountMode(raw.MountMode)
+	return &ProjectedMountSummary{
+		MountMode:  mode,
+		TmpfsBytes: max(int64(0), raw.TmpfsBytes),
+		ReadOnly:   raw.ReadOnly || mode == ProjectedMountRO,
+		FileCount:  max(0, raw.FileCount),
+		LastSyncAt: formatOptionalTime(raw.LastSyncAt),
+	}
+}
+
+func sanitizeStorageSummary(raw *RawStorageSummary) *StorageSummary {
+	if raw == nil {
+		return nil
+	}
+	return &StorageSummary{
+		Backend:           NormalizeStorageBackend(raw.Backend),
+		SyncState:         NormalizeStorageSyncState(raw.SyncState),
+		DirtyPending:      raw.DirtyPending,
+		StorageGeneration: raw.Generation,
+		ETagShort:         SanitizeShortDigest(raw.ETagShort),
+		Tier1Tmpfs:        raw.Tier1Tmpfs,
+		Tier2Local:        raw.Tier2Local,
+		Tier3Cloud:        raw.Tier3Cloud,
+		LastSyncAt:        formatOptionalTime(raw.LastSyncAt),
+		SnapshotCount:     max(0, raw.SnapshotCount),
+		SnapshotBytes:     max(int64(0), raw.SnapshotBytes),
+		LatestSnapshotAt:  formatOptionalTime(raw.LatestSnapshotAt),
+	}
+}
+
+func sanitizeNetworkSummary(raw *RawNetworkSummary, fallbackPolicy string) *NetworkSummary {
+	if raw == nil {
+		return nil
+	}
+	policyAlias := NormalizeEgressPolicyAlias(raw.PolicyRef)
+	if policyAlias == "none" && fallbackPolicy != "" {
+		policyAlias = fallbackPolicy
+	}
+	return &NetworkSummary{
+		Mode:              NormalizeNetworkMode(raw.Mode),
+		PolicyAlias:       policyAlias,
+		Allowed:           max(int64(0), raw.Allowed),
+		Denied:            max(int64(0), raw.Denied),
+		QuotaExceeded:     max(int64(0), raw.QuotaExceeded),
+		Revoked:           max(int64(0), raw.Revoked),
+		Errors:            max(int64(0), raw.Errors),
+		LastBlockedReason: SanitizeEgressBlockReason(raw.LastBlockedReason),
+		LastBlockedAt:     formatOptionalTime(raw.LastBlockedAt),
+	}
+}
+
+func sanitizeFileSecuritySummary(in FileSecuritySummary) FileSecuritySummary {
+	return FileSecuritySummary{
+		ReadOps:              max(int64(0), in.ReadOps),
+		WriteOps:             max(int64(0), in.WriteOps),
+		DeleteOps:            max(int64(0), in.DeleteOps),
+		ArchivePackOps:       max(int64(0), in.ArchivePackOps),
+		ArchiveExtractOps:    max(int64(0), in.ArchiveExtractOps),
+		BytesRx:              max(int64(0), in.BytesRx),
+		BytesTx:              max(int64(0), in.BytesTx),
+		SymlinkBlocked:       max(int64(0), in.SymlinkBlocked),
+		PathTraversalBlocked: max(int64(0), in.PathTraversalBlocked),
+		PermissionDenied:     max(int64(0), in.PermissionDenied),
+		SizeLimitBlocked:     max(int64(0), in.SizeLimitBlocked),
+		ArchiveRejected:      max(int64(0), in.ArchiveRejected),
+		ProjectedSyncOps:     max(int64(0), in.ProjectedSyncOps),
+		ProjectedSyncErrors:  max(int64(0), in.ProjectedSyncErrors),
+	}
+}
+
+func sanitizeSessionActivity(in SessionActivitySummary) SessionActivitySummary {
+	return SessionActivitySummary{
+		ActiveLiveConns:     max(0, in.ActiveLiveConns),
+		ActiveTerminal:      max(0, in.ActiveTerminal),
+		ActiveRFB:           max(0, in.ActiveRFB),
+		ActiveWebRTC:        max(0, in.ActiveWebRTC),
+		ActiveControlLeases: max(0, in.ActiveControlLeases),
+		ActiveGatewayGrants: max(0, in.ActiveGatewayGrants),
+		ActiveGatewayConns:  max(0, in.ActiveGatewayConns),
+		ActiveRecordings:    max(0, in.ActiveRecordings),
+	}
+}
+
+func sanitizeExecJobsOverview(in ExecJobsOverview) ExecJobsOverview {
+	return ExecJobsOverview{
+		Active:       max(0, in.Active),
+		Exited:       max(0, in.Exited),
+		TimedOut:     max(0, in.TimedOut),
+		IdleTimedOut: max(0, in.IdleTimedOut),
+		Cancelled:    max(0, in.Cancelled),
+		Failed:       max(0, in.Failed),
+		Reaped:       max(0, in.Reaped),
+	}
+}
+
+func sanitizeSnapshotOverview(in SnapshotOverview) SnapshotOverview {
+	return SnapshotOverview{
+		Available:          in.Available,
+		TotalCount:         max(0, in.TotalCount),
+		TotalArchiveBytes:  max(int64(0), in.TotalArchiveBytes),
+		TotalExpandedBytes: max(int64(0), in.TotalExpandedBytes),
+		EncryptedCount:     max(0, in.EncryptedCount),
+		PinnedCount:        max(0, in.PinnedCount),
+		LatestSnapshotAt:   in.LatestSnapshotAt,
+	}
+}
+
+func (p *Projection) sanitizeExecJobs(st *sourceState, scopeID string, rawJobs []RawExecJob, slotRefMap map[string]string, asOf time.Time) []ExecJobSummary {
+	if len(rawJobs) == 0 {
+		return nil
+	}
+	sorted := make([]RawExecJob, len(rawJobs))
+	copy(sorted, rawJobs)
+	slices.SortFunc(sorted, func(a, b RawExecJob) int {
+		if !a.StartedAt.Equal(b.StartedAt) {
+			if a.StartedAt.After(b.StartedAt) {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(b.JobID, a.JobID)
+	})
+	if len(sorted) > maxRecentExecJobsPerEntity {
+		sorted = sorted[:maxRecentExecJobsPerEntity]
+	}
+	out := make([]ExecJobSummary, 0, len(sorted))
+	for _, rj := range sorted {
+		if strings.TrimSpace(rj.JobID) == "" {
+			continue
+		}
+		var jobRef string
+		if st.scopedRefs {
+			jobRef = p.redactor.ExecJobRefScoped(st.sourceID, scopeID, rj.JobID)
+		} else {
+			jobRef = p.redactor.ExecJobRef(scopeID, rj.JobID)
+		}
+		var slotRef string
+		if rj.SlotID != "" {
+			if mapped, ok := slotRefMap[rj.SlotID]; ok {
+				slotRef = mapped
+			} else if st.scopedRefs {
+				slotRef = p.redactor.SlotRefScoped(st.sourceID, scopeID, rj.SlotID)
+			} else {
+				slotRef = p.redactor.SlotRef(rj.SlotID)
+			}
+		}
+		var exitCode *int
+		if rj.ExitCode != nil {
+			c := *rj.ExitCode
+			exitCode = &c
+		}
+		var durMS int64
+		if !rj.StartedAt.IsZero() {
+			end := asOf
+			if rj.FinishedAt != nil && !rj.FinishedAt.IsZero() {
+				end = rj.FinishedAt.UTC()
+			}
+			if end.After(rj.StartedAt) {
+				durMS = end.Sub(rj.StartedAt).Milliseconds()
+			}
+		}
+		var capType string
+		if rj.Capability != "" {
+			capType = NormalizeCapabilityType(rj.Capability)
+		}
+		var finStr string
+		if rj.FinishedAt != nil {
+			finStr = formatOptionalTime(*rj.FinishedAt)
+		}
+		out = append(out, ExecJobSummary{
+			JobRef:         jobRef,
+			SlotRef:        slotRef,
+			CapabilityType: capType,
+			State:          NormalizeExecJobState(rj.State),
+			ExitCode:       exitCode,
+			OutputBytes:    max(0, rj.OutputBytes),
+			DurationMS:     max(int64(0), durMS),
+			StartedAt:      formatOptionalTime(rj.StartedAt),
+			FinishedAt:     finStr,
+		})
+	}
+	return out
+}
+
+func (p *Projection) sanitizeInstance(st *sourceState, raw RawInstance, instRef string, defaultRuntime RuntimeKind, asOf time.Time) InstanceDetail {
+	rk := NormalizeRuntimeKind(raw.RuntimeKind)
+	if rk == RuntimeKindUnknown && defaultRuntime != RuntimeKindUnknown {
+		rk = defaultRuntime
+	}
+	iso := raw.IsolationProfile
+	if !IsValidIsolationProfile(iso) {
+		iso = IsolationUnknown
+	}
+	state := NormalizeInstanceState(raw.State)
+	health := HealthHealthy
+	anomaly := false
+	switch state {
+	case InstanceFailed:
+		health = HealthDegraded
+		anomaly = true
+	case InstanceUnknown:
+		health = HealthUnknown
+		anomaly = true
+	}
+	storageBackend := NormalizeStorageBackend(raw.StorageBackend)
+	projected := sanitizeProjectedMountSummary(raw.ProjectedMount)
+	projectedMode := ProjectedMountDisabled
+	if projected != nil {
+		projectedMode = projected.MountMode
+	}
+	netMode := NetworkModeUnknown
+	if raw.NetworkMode != "" {
+		netMode = NormalizeNetworkMode(raw.NetworkMode)
+	}
+	var fsPtr *FileSecuritySummary
+	var secBlocks int64
+	if raw.FileSecurity != nil {
+		cp := sanitizeFileSecuritySummary(*raw.FileSecurity)
+		secBlocks = cp.TotalBlocks()
+		if !cp.IsZero() {
+			fsPtr = &cp
+		}
+	}
+	var uptimeSec int64
+	startAt := raw.StartedAt
+	if startAt.IsZero() {
+		startAt = raw.CreatedAt
+	}
+	if state == InstanceRunning && !startAt.IsZero() && asOf.After(startAt) {
+		uptimeSec = int64(asOf.Sub(startAt).Seconds())
+	}
+	scopeID := raw.InstanceID
+	if scopeID == "" {
+		scopeID = raw.InstanceHandle
+	}
+	recentJobs := p.sanitizeExecJobs(st, scopeID, raw.RecentExecJobs, nil, asOf)
+
+	return InstanceDetail{
+		InstanceSummary: InstanceSummary{
+			InstanceRef:        instRef,
+			ClusterAlias:       st.clusterAlias,
+			RuntimeKind:        rk,
+			IsolationProfile:   iso,
+			WorkloadType:       NormalizeWorkloadType(raw.WorkloadType),
+			State:              state,
+			HealthStatus:       health,
+			StorageBackend:     storageBackend,
+			ProjectedMountMode: projectedMode,
+			NetworkMode:        netMode,
+			ActiveExecJobs:     max(0, raw.ActiveExecJobs),
+			SecurityBlocks:     secBlocks,
+			Anomaly:            anomaly,
+			UptimeSeconds:      max(int64(0), uptimeSec),
+			Resources:          sanitizeResourceTelemetry(raw.Resources, 0, 0, 0),
+			CreatedAt:          formatOptionalTime(raw.CreatedAt),
+			UpdatedAt:          formatOptionalTime(raw.UpdatedAt),
+		},
+		ProjectedMount: projected,
+		FileSecurity:   fsPtr,
+		RecentExecJobs: recentJobs,
+	}
+}
+
+func (p *Projection) sanitizeWorkspace(st *sourceState, raw RawWorkspace, wsRef, sourceEpoch string, defaultRuntime RuntimeKind, asOf time.Time, qHashes map[string]struct{}) (WorkspaceDetail, ResourceBinding, map[string]ResourceBinding, bool) {
 	var tenantAlias string
 	if st.scopedRefs {
 		tenantAlias = p.redactor.TenantAliasScoped(st.sourceID, raw.TenantID)
@@ -316,6 +794,8 @@ func (p *Projection) sanitizeWorkspace(st *sourceState, raw RawWorkspace, wsRef,
 	var maxIdle int64
 	var totalMem int64
 	slotAnomaly := false
+	slotRefByID := make(map[string]string, len(raw.Slots))
+	var derivedProjected *ProjectedMountSummary
 
 	for _, rs := range raw.Slots {
 		var slotRef string
@@ -329,6 +809,9 @@ func (p *Projection) sanitizeWorkspace(st *sourceState, raw RawWorkspace, wsRef,
 			continue
 		}
 		seenSlotRefs[slotRef] = struct{}{}
+		if rs.SlotID != "" {
+			slotRefByID[rs.SlotID] = slotRef
+		}
 
 		slotHandle := strings.TrimSpace(rs.SlotHandle)
 		if slotHandle == "" {
@@ -375,21 +858,96 @@ func (p *Projection) sanitizeWorkspace(st *sourceState, raw RawWorkspace, wsRef,
 			slotEgress = egressAlias
 		}
 
+		var capSource CapabilitySource
+		if rs.CapabilitySource != "" {
+			capSource = NormalizeCapabilitySource(rs.CapabilitySource)
+		}
+		var capVersion string
+		if rs.CapabilityVersion != "" {
+			capVersion = SanitizeVersion(rs.CapabilityVersion)
+		}
+		var category string
+		if rs.CapabilityCategory != "" {
+			category = NormalizeCapabilityCategory(rs.CapabilityCategory)
+		}
+		var adapterKind string
+		if rs.AdapterKind != "" {
+			adapterKind = NormalizeAdapterKind(rs.AdapterKind)
+		}
+		var wsMountMode string
+		if rs.WorkspaceMountMode != "" {
+			wsMountMode = NormalizeWorkspaceMountMode(rs.WorkspaceMountMode)
+		}
+		var uptimeSec int64
+		uptimeStart := rs.ReadyAt
+		if uptimeStart.IsZero() {
+			uptimeStart = rs.CreatedAt
+		}
+		if sState == SlotReady && !uptimeStart.IsZero() && asOf.After(uptimeStart) {
+			uptimeSec = int64(asOf.Sub(uptimeStart).Seconds())
+		}
+		slotProjected := sanitizeProjectedMountSummary(rs.ProjectedMount)
+		if slotProjected != nil && slotProjected.MountMode != ProjectedMountDisabled {
+			if derivedProjected == nil || (derivedProjected.MountMode != ProjectedMountRW && slotProjected.MountMode == ProjectedMountRW) {
+				cp := *slotProjected
+				derivedProjected = &cp
+			}
+		}
+		var controlLease *SlotControlLease
+		if rs.ControlLease != nil && rs.ControlLease.Active {
+			var holderAlias string
+			if strings.TrimSpace(rs.ControlLease.Holder) != "" {
+				if st.scopedRefs {
+					holderAlias = p.redactor.HolderAliasScoped(st.sourceID, rs.ControlLease.Holder)
+				} else {
+					holderAlias = p.redactor.HolderAlias(rs.ControlLease.Holder)
+				}
+			}
+			var expIn int64
+			if !rs.ControlLease.ExpiresAt.IsZero() && rs.ControlLease.ExpiresAt.After(asOf) {
+				expIn = int64(rs.ControlLease.ExpiresAt.Sub(asOf).Seconds())
+			}
+			controlLease = &SlotControlLease{
+				Active:           true,
+				HolderAlias:      holderAlias,
+				ControlFence:     rs.ControlLease.ControlFence,
+				ExpiresInSeconds: expIn,
+			}
+		}
+
 		slots = append(slots, SlotSummary{
-			SlotRef:           slotRef,
-			CapabilityType:    capType,
-			SlotGeneration:    rs.SlotGeneration,
-			State:             sState,
-			AccessMode:        NormalizeAccessMode(rs.AccessMode),
-			IdleSeconds:       idleSec,
-			MemoryLimitBytes:  mem,
-			WarmHit:           rs.WarmHit,
-			Pinned:            rs.Pinned,
-			ActiveStream:      rs.ActiveStream,
-			EgressPolicyAlias: slotEgress,
-			ErrorCategory:     errCat,
-			CreatedAt:         formatOptionalTime(rs.CreatedAt),
-			UpdatedAt:         formatOptionalTime(rs.UpdatedAt),
+			SlotRef:            slotRef,
+			CapabilityType:     capType,
+			CapabilitySource:   capSource,
+			CapabilityVersion:  capVersion,
+			Category:           category,
+			AdapterKind:        adapterKind,
+			WorkspaceMountMode: wsMountMode,
+			SpecDigestShort:    SanitizeShortDigest(rs.SpecDigestShort),
+			SlotGeneration:     rs.SlotGeneration,
+			State:              sState,
+			AccessMode:         NormalizeAccessMode(rs.AccessMode),
+			IdleSeconds:        idleSec,
+			IdleTTLSeconds:     max(int64(0), int64(rs.IdleDetachTTL.Seconds())),
+			MaxLifetimeSeconds: max(int64(0), int64(rs.MaxLifetime.Seconds())),
+			UptimeSeconds:      max(int64(0), uptimeSec),
+			MemoryLimitBytes:   mem,
+			NanoCPUs:           max(int64(0), rs.NanoCPUs),
+			PidsLimit:          max(int64(0), rs.PidsLimit),
+			WarmHit:            rs.WarmHit,
+			Pinned:             rs.Pinned,
+			ActiveStream:       rs.ActiveStream,
+			EgressPolicyAlias:  slotEgress,
+			ErrorCategory:      errCat,
+			ProjectedMount:     slotProjected,
+			Resources:          sanitizeResourceTelemetry(rs.Resources, mem, rs.NanoCPUs, rs.PidsLimit),
+			ActiveExecJobs:     max(0, rs.ActiveExecJobs),
+			ActiveLiveConns:    max(0, rs.ActiveLiveConns),
+			ActiveGatewayConns: max(0, rs.ActiveGatewayConns),
+			ActiveRecordings:   max(0, rs.ActiveRecordings),
+			ControlLease:       controlLease,
+			CreatedAt:          formatOptionalTime(rs.CreatedAt),
+			UpdatedAt:          formatOptionalTime(rs.UpdatedAt),
 		})
 		if !thisSlotConflicted {
 			slotBinds[slotRouteKey(wsRef, slotRef)] = ResourceBinding{
@@ -424,6 +982,41 @@ func (p *Projection) sanitizeWorkspace(st *sourceState, raw RawWorkspace, wsRef,
 	anomaly := quarantined || slotAnomaly || wsState == WorkspaceFailed || wsState == WorkspaceOutcomeUnknown
 	health := deriveHealthStatus(wsState, slotAnomaly, quarantined)
 
+	rk := NormalizeRuntimeKind(raw.RuntimeKind)
+	if rk == RuntimeKindUnknown && defaultRuntime != RuntimeKindUnknown {
+		rk = defaultRuntime
+	}
+	storage := sanitizeStorageSummary(raw.Storage)
+	var storageBackend StorageBackend
+	var storageSync StorageSyncState
+	if storage != nil {
+		storageBackend = storage.Backend
+		storageSync = storage.SyncState
+	}
+	netSummary := sanitizeNetworkSummary(raw.Network, egressAlias)
+	var egressBlocked int64
+	if netSummary != nil {
+		egressBlocked = netSummary.TotalBlocked()
+	}
+	wsProjected := sanitizeProjectedMountSummary(raw.ProjectedMount)
+	if wsProjected == nil {
+		wsProjected = derivedProjected
+	}
+	var projectedMode ProjectedMountMode
+	if wsProjected != nil {
+		projectedMode = wsProjected.MountMode
+	}
+	var fsPtr *FileSecuritySummary
+	var secBlocks int64
+	if raw.FileSecurity != nil {
+		cp := sanitizeFileSecuritySummary(*raw.FileSecurity)
+		secBlocks = cp.TotalBlocks()
+		if !cp.IsZero() {
+			fsPtr = &cp
+		}
+	}
+	recentJobs := p.sanitizeExecJobs(st, raw.WorkspaceID, raw.RecentExecJobs, slotRefByID, asOf)
+
 	wsBind := ResourceBinding{
 		SourceID:        st.sourceID,
 		SourceEpoch:     strings.TrimSpace(sourceEpoch),
@@ -441,12 +1034,19 @@ func (p *Projection) sanitizeWorkspace(st *sourceState, raw RawWorkspace, wsRef,
 			TenantAlias:           tenantAlias,
 			WorkspaceGeneration:   raw.Generation,
 			State:                 wsState,
+			RuntimeKind:           rk,
 			IsolationProfile:      iso,
 			HealthStatus:          health,
 			EgressPolicyAlias:     egressAlias,
+			StorageBackend:        storageBackend,
+			StorageSyncState:      storageSync,
+			ProjectedMountMode:    projectedMode,
 			Capabilities:          caps,
 			SlotCount:             len(slots),
 			ReadySlotCount:        readySlots,
+			ActiveExecJobs:        max(0, raw.ActiveExecJobs),
+			SecurityBlocks:        secBlocks,
+			EgressBlocked:         egressBlocked,
 			Anomaly:               anomaly,
 			Quarantined:           quarantined,
 			MaxIdleSeconds:        maxIdle,
@@ -454,7 +1054,15 @@ func (p *Projection) sanitizeWorkspace(st *sourceState, raw RawWorkspace, wsRef,
 			CreatedAt:             formatOptionalTime(raw.CreatedAt),
 			UpdatedAt:             formatOptionalTime(raw.UpdatedAt),
 		},
-		Slots: slots,
+		Slots:            slots,
+		Storage:          storage,
+		Network:          netSummary,
+		ProjectedMount:   wsProjected,
+		FileSecurity:     fsPtr,
+		RecentExecJobs:   recentJobs,
+		ActiveGrants:     max(0, raw.ActiveGrants),
+		ActiveLiveConns:  max(0, raw.ActiveLiveConns),
+		ActiveRecordings: max(0, raw.ActiveRecordings),
 	}, wsBind, slotBinds, slotConflict
 }
 
@@ -476,27 +1084,40 @@ func deriveHealthStatus(wsState WorkspaceState, slotAnomaly, quarantined bool) H
 
 func (p *Projection) rebuildAggregate(now time.Time, anyFailed bool) {
 	type sourceCopy struct {
-		name        string
-		sourceID    string
-		status      SourceStatus
-		asOf        time.Time
-		truncated   bool
-		workspaces  []WorkspaceDetail
-		wsRoutes    map[string]ResourceBinding
-		slotRoutes  map[string]ResourceBinding
-		qTotal      int
-		qRunning    int
-		qItems      []SanitizedQuarantinedSlot
-		warmPool    WarmPoolSnapshot
-		quota       QuotaSummary
-		hibernation HibernationSummary
-		erasure     ErasureSummary
+		name         string
+		sourceID     string
+		status       SourceStatus
+		asOf         time.Time
+		truncated    bool
+		runtimes     []RuntimeSummary
+		workspaces   []WorkspaceDetail
+		instances    []InstanceDetail
+		wsRoutes     map[string]ResourceBinding
+		slotRoutes   map[string]ResourceBinding
+		qTotal       int
+		qRunning     int
+		qItems       []SanitizedQuarantinedSlot
+		warmPool     WarmPoolSnapshot
+		quota        QuotaSummary
+		hibernation  HibernationSummary
+		erasure      ErasureSummary
+		catalog      *CatalogSummary
+		sessions     *SessionActivitySummary
+		execJobs     *ExecJobsOverview
+		fileSecurity *FileSecuritySummary
+		snapshots    *SnapshotOverview
 	}
 	copies := make([]sourceCopy, 0, len(p.sources))
 	for _, st := range p.sources {
 		st.dataMu.Lock()
+		rtCopy := make([]RuntimeSummary, len(st.runtimes))
+		for i, rt := range st.runtimes {
+			rtCopy[i] = cloneRuntimeSummary(rt)
+		}
 		wsCopy := make([]WorkspaceDetail, len(st.workspaces))
 		copy(wsCopy, st.workspaces)
+		instCopy := make([]InstanceDetail, len(st.instances))
+		copy(instCopy, st.instances)
 		wsRouteCopy := make(map[string]ResourceBinding, len(st.wsRoutes))
 		for k, v := range st.wsRoutes {
 			wsRouteCopy[k] = v
@@ -508,21 +1129,28 @@ func (p *Projection) rebuildAggregate(now time.Time, anyFailed bool) {
 		qItemsCopy := make([]SanitizedQuarantinedSlot, len(st.qItems))
 		copy(qItemsCopy, st.qItems)
 		copies = append(copies, sourceCopy{
-			name:        st.name,
-			sourceID:    st.sourceID,
-			status:      st.status,
-			asOf:        st.asOf,
-			truncated:   st.truncated,
-			workspaces:  wsCopy,
-			wsRoutes:    wsRouteCopy,
-			slotRoutes:  slotRouteCopy,
-			qTotal:      st.qTotal,
-			qRunning:    st.qRunning,
-			qItems:      qItemsCopy,
-			warmPool:    cloneWarmPoolSnapshot(st.warmPool),
-			quota:       st.quota,
-			hibernation: st.hibernation,
-			erasure:     st.erasure,
+			name:         st.name,
+			sourceID:     st.sourceID,
+			status:       st.status,
+			asOf:         st.asOf,
+			truncated:    st.truncated,
+			runtimes:     rtCopy,
+			workspaces:   wsCopy,
+			instances:    instCopy,
+			wsRoutes:     wsRouteCopy,
+			slotRoutes:   slotRouteCopy,
+			qTotal:       st.qTotal,
+			qRunning:     st.qRunning,
+			qItems:       qItemsCopy,
+			warmPool:     cloneWarmPoolSnapshot(st.warmPool),
+			quota:        st.quota,
+			hibernation:  st.hibernation,
+			erasure:      st.erasure,
+			catalog:      cloneCatalogSummary(st.catalog),
+			sessions:     cloneSessionActivity(st.sessions),
+			execJobs:     cloneExecJobsOverview(st.execJobs),
+			fileSecurity: cloneFileSecurity(st.fileSecurity),
+			snapshots:    cloneSnapshotOverview(st.snapshots),
 		})
 		st.dataMu.Unlock()
 	}
@@ -532,6 +1160,18 @@ func (p *Projection) rebuildAggregate(now time.Time, anyFailed bool) {
 
 	nextRev := p.snap.revision + 1
 	dedupByRef := make(map[string]WorkspaceDetail)
+	dedupInstByRef := make(map[string]InstanceDetail)
+	var runtimesAgg []RuntimeSummary
+	var catalogAgg *CatalogSummary
+	catalogCapMap := make(map[string]CatalogCapabilitySummary)
+	var sessionsAgg SessionActivitySummary
+	hasSessions := false
+	var execJobsAgg ExecJobsOverview
+	hasExecJobs := false
+	var fileSecAgg FileSecuritySummary
+	hasFileSec := false
+	var snapshotsAgg SnapshotOverview
+	hasSnapshots := false
 	candidateWSRoutes := make(map[string]ResourceBinding)
 	candidateSlotRoutes := make(map[string]ResourceBinding)
 	conflictedWSRefs := make(map[string]struct{})
@@ -584,6 +1224,52 @@ func (p *Projection) rebuildAggregate(now time.Time, anyFailed bool) {
 		})
 
 		if !st.asOf.IsZero() {
+			runtimesAgg = append(runtimesAgg, st.runtimes...)
+			for _, inst := range st.instances {
+				if _, dup := dedupInstByRef[inst.InstanceRef]; !dup {
+					dedupInstByRef[inst.InstanceRef] = inst
+				}
+			}
+			if st.catalog != nil && st.catalog.Available {
+				if catalogAgg == nil {
+					catalogAgg = &CatalogSummary{Available: true}
+				}
+				if st.catalog.Revision > catalogAgg.Revision {
+					catalogAgg.Revision = st.catalog.Revision
+				}
+				if st.catalog.LastReloadAt > catalogAgg.LastReloadAt {
+					catalogAgg.LastReloadAt = st.catalog.LastReloadAt
+				}
+				for _, c := range st.catalog.Capabilities {
+					if existing, exists := catalogCapMap[c.CapabilityType]; !exists || (!existing.Enabled && c.Enabled) {
+						catalogCapMap[c.CapabilityType] = c
+					}
+				}
+			}
+			if st.sessions != nil {
+				hasSessions = true
+				sessionsAgg.Add(*st.sessions)
+			}
+			if st.execJobs != nil {
+				hasExecJobs = true
+				execJobsAgg.Add(*st.execJobs)
+			}
+			if st.fileSecurity != nil {
+				hasFileSec = true
+				fileSecAgg.Add(*st.fileSecurity)
+			}
+			if st.snapshots != nil && st.snapshots.Available {
+				hasSnapshots = true
+				snapshotsAgg.Available = true
+				snapshotsAgg.TotalCount += st.snapshots.TotalCount
+				snapshotsAgg.TotalArchiveBytes = addSatInt64(snapshotsAgg.TotalArchiveBytes, st.snapshots.TotalArchiveBytes)
+				snapshotsAgg.TotalExpandedBytes = addSatInt64(snapshotsAgg.TotalExpandedBytes, st.snapshots.TotalExpandedBytes)
+				snapshotsAgg.EncryptedCount += st.snapshots.EncryptedCount
+				snapshotsAgg.PinnedCount += st.snapshots.PinnedCount
+				if st.snapshots.LatestSnapshotAt > snapshotsAgg.LatestSnapshotAt {
+					snapshotsAgg.LatestSnapshotAt = st.snapshots.LatestSnapshotAt
+				}
+			}
 			for _, ws := range st.workspaces {
 				ws.Revision = nextRev
 				if prevBind, hasBind := candidateWSRoutes[ws.ResourceRef]; hasBind && prevBind.SourceID != st.sourceID {
@@ -737,6 +1423,80 @@ func (p *Projection) rebuildAggregate(now time.Time, anyFailed bool) {
 		anyTruncated = true
 	}
 
+	mergedInst := make([]InstanceDetail, 0, len(dedupInstByRef))
+	for _, inst := range dedupInstByRef {
+		mergedInst = append(mergedInst, inst)
+	}
+	slices.SortFunc(mergedInst, compareInstanceDetail)
+	if len(mergedInst) > p.cfg.MaxInstances {
+		kept := make([]InstanceDetail, p.cfg.MaxInstances)
+		copy(kept, mergedInst[:p.cfg.MaxInstances])
+		mergedInst = kept
+		anyTruncated = true
+	}
+	instByRef := make(map[string]InstanceDetail, len(mergedInst))
+	for _, inst := range mergedInst {
+		instByRef[inst.InstanceRef] = inst
+	}
+
+	slices.SortFunc(runtimesAgg, func(a, b RuntimeSummary) int {
+		if c := strings.Compare(a.ClusterAlias, b.ClusterAlias); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.SourceName, b.SourceName); c != 0 {
+			return c
+		}
+		return strings.Compare(string(a.RuntimeKind), string(b.RuntimeKind))
+	})
+
+	if catalogAgg != nil {
+		caps := make([]CatalogCapabilitySummary, 0, len(catalogCapMap))
+		for _, c := range catalogCapMap {
+			caps = append(caps, c)
+		}
+		slices.SortFunc(caps, func(a, b CatalogCapabilitySummary) int {
+			return strings.Compare(a.CapabilityType, b.CapabilityType)
+		})
+		if len(caps) > maxCatalogCapabilities {
+			caps = caps[:maxCatalogCapabilities]
+		}
+		catalogAgg.Capabilities = caps
+		catalogAgg.BuiltinTotal = 0
+		catalogAgg.PluginTotal = 0
+		catalogAgg.EnabledTotal = 0
+		for _, c := range caps {
+			if c.Source == CapSourceBuiltin {
+				catalogAgg.BuiltinTotal++
+			} else {
+				catalogAgg.PluginTotal++
+			}
+			if c.Enabled {
+				catalogAgg.EnabledTotal++
+			}
+		}
+	}
+
+	var sessionsPtr *SessionActivitySummary
+	if hasSessions {
+		cp := sessionsAgg
+		sessionsPtr = &cp
+	}
+	var execJobsPtr *ExecJobsOverview
+	if hasExecJobs {
+		cp := execJobsAgg
+		execJobsPtr = &cp
+	}
+	var fileSecPtr *FileSecuritySummary
+	if hasFileSec {
+		cp := fileSecAgg
+		fileSecPtr = &cp
+	}
+	var snapshotsPtr *SnapshotOverview
+	if hasSnapshots {
+		cp := snapshotsAgg
+		snapshotsPtr = &cp
+	}
+
 	byRef := make(map[string]WorkspaceDetail, len(merged))
 	publishedWSRoutes := make(map[string]ResourceBinding, len(merged))
 	publishedSlotRoutes := make(map[string]ResourceBinding, len(merged)*2)
@@ -787,8 +1547,11 @@ func (p *Projection) rebuildAggregate(now time.Time, anyFailed bool) {
 			AvailableSources: availCount,
 			Sources:          covSources,
 		},
+		runtimes:           runtimesAgg,
 		workspaces:         merged,
 		byRef:              byRef,
+		instances:          mergedInst,
+		instancesByRef:     instByRef,
 		wsRoutes:           publishedWSRoutes,
 		slotRoutes:         publishedSlotRoutes,
 		sourceStatus:       sourceStatusMap,
@@ -805,21 +1568,109 @@ func (p *Projection) rebuildAggregate(now time.Time, anyFailed bool) {
 			ExpiredRecycled:   warmExpired,
 			CreateErrors:      warmErrs,
 		},
-		quota:       quotaAgg,
-		hibernation: hibAgg,
-		erasure:     eraseAgg,
+		quota:        quotaAgg,
+		hibernation:  hibAgg,
+		erasure:      eraseAgg,
+		catalog:      catalogAgg,
+		sessions:     sessionsPtr,
+		execJobs:     execJobsPtr,
+		fileSecurity: fileSecPtr,
+		snapshots:    snapshotsPtr,
 	}
 
 	byState := make(map[WorkspaceState]int)
 	byIso := make(map[IsolationProfile]int)
 	byCapKind := make(map[CapabilityKind]int)
+	ext := ExtendedMetricsInput{
+		RuntimesHealthy:        make(map[RuntimeKind]int),
+		InstancesByRuntime:     make(map[RuntimeKind]map[InstanceState]int),
+		SlotsBySource:          make(map[CapabilitySource]int),
+		SlotsByRuntime:         make(map[RuntimeKind]map[IsolationProfile]int),
+		WorkspacesByStorage:    make(map[StorageBackend]map[StorageSyncState]int),
+		ProjectedMountsByMode:  make(map[ProjectedMountMode]int),
+		ActiveExecJobs:         make(map[string]int),
+		ActiveSessions:         make(map[string]int),
+		SecurityBlocksObserved: make(map[string]int64),
+	}
+	for _, rt := range runtimesAgg {
+		if _, exists := ext.RuntimesHealthy[rt.RuntimeKind]; !exists {
+			ext.RuntimesHealthy[rt.RuntimeKind] = 0
+		}
+		if rt.Healthy {
+			ext.RuntimesHealthy[rt.RuntimeKind]++
+		}
+	}
+	wsActiveJobs := 0
 	for _, ws := range merged {
 		byState[ws.State]++
 		byIso[ws.IsolationProfile]++
+		wsActiveJobs += ws.ActiveExecJobs
+		if ws.Storage != nil {
+			if ext.WorkspacesByStorage[ws.Storage.Backend] == nil {
+				ext.WorkspacesByStorage[ws.Storage.Backend] = make(map[StorageSyncState]int)
+			}
+			ext.WorkspacesByStorage[ws.Storage.Backend][ws.Storage.SyncState]++
+		}
+		if ws.ProjectedMountMode != "" {
+			ext.ProjectedMountsByMode[ws.ProjectedMountMode]++
+		}
+		if ws.Network != nil {
+			ext.SecurityBlocksObserved["egress_denied"] += ws.Network.Denied
+			ext.SecurityBlocksObserved["egress_quota_exceeded"] += ws.Network.QuotaExceeded
+			ext.SecurityBlocksObserved["egress_revoked"] += ws.Network.Revoked
+		}
+		wsRK := ws.RuntimeKind
+		if wsRK == "" {
+			wsRK = RuntimeKindUnknown
+		}
 		for _, s := range ws.Slots {
 			byCapKind[NormalizeCapabilityKind(s.CapabilityType)]++
+			if s.CapabilitySource != "" {
+				ext.SlotsBySource[s.CapabilitySource]++
+			}
+			if ext.SlotsByRuntime[wsRK] == nil {
+				ext.SlotsByRuntime[wsRK] = make(map[IsolationProfile]int)
+			}
+			ext.SlotsByRuntime[wsRK][ws.IsolationProfile]++
 		}
 	}
+	instActiveJobs := 0
+	for _, inst := range mergedInst {
+		if ext.InstancesByRuntime[inst.RuntimeKind] == nil {
+			ext.InstancesByRuntime[inst.RuntimeKind] = make(map[InstanceState]int)
+		}
+		ext.InstancesByRuntime[inst.RuntimeKind][inst.State]++
+		if inst.ProjectedMountMode != "" {
+			ext.ProjectedMountsByMode[inst.ProjectedMountMode]++
+		}
+		instActiveJobs += inst.ActiveExecJobs
+	}
+	if len(merged) > 0 || wsActiveJobs > 0 {
+		ext.ActiveExecJobs["composable"] = wsActiveJobs
+	}
+	if len(mergedInst) > 0 || instActiveJobs > 0 {
+		ext.ActiveExecJobs["instances"] = instActiveJobs
+	}
+	if sessionsPtr != nil {
+		ext.ActiveSessions["live"] = sessionsPtr.ActiveLiveConns
+		ext.ActiveSessions["control_lease"] = sessionsPtr.ActiveControlLeases
+		ext.ActiveSessions["gateway_grant"] = sessionsPtr.ActiveGatewayGrants
+		ext.ActiveSessions["gateway_conn"] = sessionsPtr.ActiveGatewayConns
+		ext.ActiveSessions["recording"] = sessionsPtr.ActiveRecordings
+	}
+	if fileSecPtr != nil {
+		ext.SecurityBlocksObserved["symlink_blocked"] += fileSecPtr.SymlinkBlocked
+		ext.SecurityBlocksObserved["path_traversal_blocked"] += fileSecPtr.PathTraversalBlocked
+		ext.SecurityBlocksObserved["permission_denied"] += fileSecPtr.PermissionDenied
+		ext.SecurityBlocksObserved["size_limit_blocked"] += fileSecPtr.SizeLimitBlocked
+		ext.SecurityBlocksObserved["archive_rejected"] += fileSecPtr.ArchiveRejected
+	}
+	if snapshotsPtr != nil && snapshotsPtr.Available {
+		ext.SnapshotsAvailable = true
+		ext.SnapshotsTotal = snapshotsPtr.TotalCount
+		ext.SnapshotBytesTotal = snapshotsPtr.TotalArchiveBytes
+	}
+
 	meta := p.buildMetaLocked(now)
 	p.metrics.UpdateProjectionGauges(
 		meta.Freshness,
@@ -833,6 +1684,7 @@ func (p *Projection) rebuildAggregate(now time.Time, anyFailed bool) {
 		byCapKind,
 		qTotal,
 	)
+	p.metrics.UpdateExtendedGauges(ext)
 }
 
 func (p *Projection) pruneTombstonesLocked(now time.Time) {

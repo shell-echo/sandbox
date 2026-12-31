@@ -25,7 +25,10 @@ const (
 	MaxInventoryBodyBytes  = 4 << 20 // 4 MiB
 	MaxControlBodyBytes    = 256 << 10
 	MaxWorkspacesPerPeer   = 2048
+	MaxInstancesPerPeer    = 2048
 	MaxSlotsPerWorkspace   = 64
+	MaxRecentJobsPerWS     = 8
+	MaxCatalogCapabilities = 128
 	MaxPeerControlLeaseSec = 60
 )
 
@@ -55,37 +58,116 @@ const (
 	ActionRecordingPlay      = "recording.play"
 )
 
+// PeerExecJobSummary is the sanitized federation wire DTO for one recent async exec job.
+type PeerExecJobSummary struct {
+	JobHandle      string     `json:"job_handle"`
+	SlotHandle     string     `json:"slot_handle,omitempty"`
+	CapabilityType string     `json:"capability_type,omitempty"`
+	State          string     `json:"state"`
+	ExitCode       *int       `json:"exit_code,omitempty"`
+	OutputBytes    int        `json:"output_bytes,omitempty"`
+	StartedAt      time.Time  `json:"started_at,omitempty"`
+	FinishedAt     *time.Time `json:"finished_at,omitempty"`
+}
+
+// PeerRuntimeSummary is the sanitized federation wire DTO for one peer runtime engine.
+type PeerRuntimeSummary struct {
+	RuntimeKind      string                 `json:"runtime_kind"`
+	IsolationProfile fleet.IsolationProfile `json:"isolation_profile"`
+	Healthy          bool                   `json:"healthy"`
+	Version          string                 `json:"version"`
+	Capabilities     []string               `json:"capabilities,omitempty"`
+	ObservedAt       time.Time              `json:"observed_at,omitempty"`
+}
+
+// PeerCatalogSummary is the sanitized federation wire DTO for one peer's capability catalog.
+type PeerCatalogSummary struct {
+	Available    bool                             `json:"available"`
+	Revision     uint64                           `json:"revision"`
+	LastReloadAt time.Time                        `json:"last_reload_at,omitempty"`
+	BuiltinTotal int                              `json:"builtin_total"`
+	PluginTotal  int                              `json:"plugin_total"`
+	EnabledTotal int                              `json:"enabled_total"`
+	Capabilities []fleet.CatalogCapabilitySummary `json:"capabilities,omitempty"`
+}
+
+// PeerInstance is the sanitized federation wire DTO for one standalone /instances sandbox.
+type PeerInstance struct {
+	InstanceHandle   string                       `json:"instance_handle"`
+	RuntimeKind      string                       `json:"runtime_kind"`
+	IsolationProfile fleet.IsolationProfile       `json:"isolation_profile"`
+	WorkloadType     string                       `json:"workload_type"`
+	State            string                       `json:"state"`
+	StorageBackend   string                       `json:"storage_backend,omitempty"`
+	NetworkMode      string                       `json:"network_mode,omitempty"`
+	ProjectedMount   *fleet.ProjectedMountSummary `json:"projected_mount,omitempty"`
+	Resources        *fleet.ResourceTelemetry     `json:"resources,omitempty"`
+	ActiveExecJobs   int                          `json:"active_exec_jobs,omitempty"`
+	RecentExecJobs   []PeerExecJobSummary         `json:"recent_exec_jobs,omitempty"`
+	FileSecurity     *fleet.FileSecuritySummary   `json:"file_security,omitempty"`
+	CreatedAt        time.Time                    `json:"created_at,omitempty"`
+	UpdatedAt        time.Time                    `json:"updated_at,omitempty"`
+}
+
 // PeerSlot is the sanitized federation wire DTO for one remote capability slot.
 type PeerSlot struct {
-	SlotHandle          string    `json:"slot_handle"`
-	CapabilityID        string    `json:"capability_id"`
-	SlotGeneration      uint64    `json:"slot_generation"`
-	AccessMode          string    `json:"access_mode"`
-	State               string    `json:"state"`
-	WarmHit             bool      `json:"warm_hit,omitempty"`
-	MemoryLimitBytes    int64     `json:"memory_limit_bytes,omitempty"`
-	EgressPolicyAlias   string    `json:"egress_policy_alias,omitempty"`
-	ErrorCategory       string    `json:"error_category,omitempty"`
-	CreatedAt           time.Time `json:"created_at,omitempty"`
-	UpdatedAt           time.Time `json:"updated_at,omitempty"`
-	LastActivity        time.Time `json:"last_activity,omitempty"`
-	LastActivityUnknown bool      `json:"last_activity_unknown,omitempty"`
-	Pinned              bool      `json:"pinned,omitempty"`
-	ActiveStream        bool      `json:"active_stream,omitempty"`
+	SlotHandle          string                       `json:"slot_handle"`
+	CapabilityID        string                       `json:"capability_id"`
+	CapabilitySource    string                       `json:"capability_source,omitempty"`
+	CapabilityVersion   string                       `json:"capability_version,omitempty"`
+	Category            string                       `json:"category,omitempty"`
+	AdapterKind         string                       `json:"adapter_kind,omitempty"`
+	WorkspaceMountMode  string                       `json:"workspace_mount_mode,omitempty"`
+	SpecDigestShort     string                       `json:"spec_digest_short,omitempty"`
+	SlotGeneration      uint64                       `json:"slot_generation"`
+	AccessMode          string                       `json:"access_mode"`
+	State               string                       `json:"state"`
+	WarmHit             bool                         `json:"warm_hit,omitempty"`
+	MemoryLimitBytes    int64                        `json:"memory_limit_bytes,omitempty"`
+	NanoCPUs            int64                        `json:"nano_cpus,omitempty"`
+	PidsLimit           int64                        `json:"pids_limit,omitempty"`
+	IdleTTLSeconds      int64                        `json:"idle_ttl_seconds,omitempty"`
+	MaxLifetimeSeconds  int64                        `json:"max_lifetime_seconds,omitempty"`
+	UptimeSeconds       int64                        `json:"uptime_seconds,omitempty"`
+	EgressPolicyAlias   string                       `json:"egress_policy_alias,omitempty"`
+	ErrorCategory       string                       `json:"error_category,omitempty"`
+	CreatedAt           time.Time                    `json:"created_at,omitempty"`
+	UpdatedAt           time.Time                    `json:"updated_at,omitempty"`
+	LastActivity        time.Time                    `json:"last_activity,omitempty"`
+	LastActivityUnknown bool                         `json:"last_activity_unknown,omitempty"`
+	Pinned              bool                         `json:"pinned,omitempty"`
+	ActiveStream        bool                         `json:"active_stream,omitempty"`
+	ProjectedMount      *fleet.ProjectedMountSummary `json:"projected_mount,omitempty"`
+	Resources           *fleet.ResourceTelemetry     `json:"resources,omitempty"`
+	ActiveExecJobs      int                          `json:"active_exec_jobs,omitempty"`
+	ActiveLiveConns     int                          `json:"active_live_conns,omitempty"`
+	ActiveGatewayConns  int                          `json:"active_gateway_conns,omitempty"`
+	ActiveRecordings    int                          `json:"active_recordings,omitempty"`
+	ControlLease        *fleet.SlotControlLease      `json:"control_lease,omitempty"`
 }
 
 // PeerWorkspace is the sanitized federation wire DTO for one remote workspace.
 type PeerWorkspace struct {
-	WorkspaceHandle   string                 `json:"workspace_handle"`
-	TenantHandle      string                 `json:"tenant_handle"`
-	Generation        uint64                 `json:"generation"`
-	State             string                 `json:"state"`
-	IsolationProfile  fleet.IsolationProfile `json:"isolation_profile"`
-	EgressPolicyAlias string                 `json:"egress_policy_alias,omitempty"`
-	Quarantined       bool                   `json:"quarantined,omitempty"`
-	CreatedAt         time.Time              `json:"created_at,omitempty"`
-	UpdatedAt         time.Time              `json:"updated_at,omitempty"`
-	Slots             []PeerSlot             `json:"slots"`
+	WorkspaceHandle   string                       `json:"workspace_handle"`
+	TenantHandle      string                       `json:"tenant_handle"`
+	Generation        uint64                       `json:"generation"`
+	State             string                       `json:"state"`
+	RuntimeKind       string                       `json:"runtime_kind,omitempty"`
+	IsolationProfile  fleet.IsolationProfile       `json:"isolation_profile"`
+	EgressPolicyAlias string                       `json:"egress_policy_alias,omitempty"`
+	Quarantined       bool                         `json:"quarantined,omitempty"`
+	CreatedAt         time.Time                    `json:"created_at,omitempty"`
+	UpdatedAt         time.Time                    `json:"updated_at,omitempty"`
+	Slots             []PeerSlot                   `json:"slots"`
+	Storage           *fleet.StorageSummary        `json:"storage,omitempty"`
+	Network           *fleet.NetworkSummary        `json:"network,omitempty"`
+	ProjectedMount    *fleet.ProjectedMountSummary `json:"projected_mount,omitempty"`
+	FileSecurity      *fleet.FileSecuritySummary   `json:"file_security,omitempty"`
+	ActiveExecJobs    int                          `json:"active_exec_jobs,omitempty"`
+	RecentExecJobs    []PeerExecJobSummary         `json:"recent_exec_jobs,omitempty"`
+	ActiveGrants      int                          `json:"active_grants,omitempty"`
+	ActiveLiveConns   int                          `json:"active_live_conns,omitempty"`
+	ActiveRecordings  int                          `json:"active_recordings,omitempty"`
 }
 
 // PeerQuarantined is the sanitized federation wire DTO for one quarantined slot.
@@ -99,16 +181,23 @@ type PeerQuarantined struct {
 
 // InventoryPayload is the dedicated /federation/v1/inventory response schema.
 type InventoryPayload struct {
-	ProtocolVersion string                   `json:"protocol_version"`
-	SourceEpoch     string                   `json:"source_epoch"`
-	ObservedAt      time.Time                `json:"observed_at"`
-	Degraded        bool                     `json:"degraded,omitempty"`
-	Workspaces      []PeerWorkspace          `json:"workspaces"`
-	Quarantined     []PeerQuarantined        `json:"quarantined,omitempty"`
-	WarmPool        fleet.WarmPoolSnapshot   `json:"warm_pool,omitempty"`
-	Quota           fleet.QuotaSummary       `json:"quota,omitempty"`
-	Hibernation     fleet.HibernationSummary `json:"hibernation,omitempty"`
-	Erasure         fleet.ErasureSummary     `json:"erasure,omitempty"`
+	ProtocolVersion string                        `json:"protocol_version"`
+	SourceEpoch     string                        `json:"source_epoch"`
+	ObservedAt      time.Time                     `json:"observed_at"`
+	Degraded        bool                          `json:"degraded,omitempty"`
+	Runtimes        []PeerRuntimeSummary          `json:"runtimes,omitempty"`
+	Workspaces      []PeerWorkspace               `json:"workspaces"`
+	Instances       []PeerInstance                `json:"instances,omitempty"`
+	Quarantined     []PeerQuarantined             `json:"quarantined,omitempty"`
+	WarmPool        fleet.WarmPoolSnapshot        `json:"warm_pool,omitempty"`
+	Quota           fleet.QuotaSummary            `json:"quota,omitempty"`
+	Hibernation     fleet.HibernationSummary      `json:"hibernation,omitempty"`
+	Erasure         fleet.ErasureSummary          `json:"erasure,omitempty"`
+	Catalog         *PeerCatalogSummary           `json:"catalog,omitempty"`
+	Sessions        *fleet.SessionActivitySummary `json:"sessions,omitempty"`
+	ExecJobs        *fleet.ExecJobsOverview       `json:"exec_jobs,omitempty"`
+	FileSecurity    *fleet.FileSecuritySummary    `json:"file_security,omitempty"`
+	Snapshots       *fleet.SnapshotOverview       `json:"snapshots,omitempty"`
 }
 
 // OpsActionRequest is sent from Hub to Peer for generation-fenced emergency ops.

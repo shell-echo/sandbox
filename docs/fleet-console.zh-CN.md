@@ -28,9 +28,10 @@ go build -tags nofleet -o sandbox .
 
 默认开启 `fleet.enabled = true`（且 `[fleet.capabilities.*]` 全部保持 `false`）时，Fleet Console 仅观测**通用的沙箱基础设施运行元数据**：
 
-- 工作区运行状态、隔离等级（`standard`、`hardened`、`microvm`、`unknown`）、健康态与脱敏出网策略别名；
-- 能力槽位分布、空闲时长、内存上限、Warm Hit / Pin / 活跃流标记与规范化错误分类；
-- Warm Pool 水位统计、四级配额水位、休眠/擦除状态与隔离/Quarantine 槽位计数；
+- 多运行时引擎态势（`docker`、`kubernetes`、`apple_container`、`fake`）、真实隔离等级（`standard`、`hardened`、`microvm`、`unknown`）、脱敏语义版本与闭合特性开关；
+- 工作区与独立 `/instances` 沙箱运行状态、健康态、存储后端与云同步状态（`docker_volume`、`posix`、`s3`、`pvc`、`ephemeral`）、投影挂载（`/mnt/projected`）态势（`disabled`、`ro`、`rw`）与闭合枚举出网决策计数（绝不暴露原始 Host、SNI 或 IP）；
+- 能力槽位分布、能力来源溯源（内置 `builtin` 与外部 `sandbox.capability/v1` `plugin`/`block`/`config`、版本、适配器、工作区挂载模式、短规格摘要）、实时资源占用（CPU %、内存使用/上限、PID 使用/上限）、运行时长、空闲时长/回收阈值、Warm Hit / Pin / 活跃流标记、活跃接管租约 `ControlLease`（HMAC 脱敏 `holder-<16-hex>`、围栏号、剩余 TTL）、最近脱敏异步执行任务（`job_<24-hex>`、状态、退出码、输出字节、耗时，零命令与输出正文）以及文件安全拦截计数（软链/路径越界/权限/超限/归档拒绝）；
+- 能力目录与 `SIGHUP` 热重载修订号、Warm Pool 水位统计、四级配额水位、快照总计、休眠/擦除状态与隔离/Quarantine 槽位计数；
 - 只读投影新鲜度、完整度与数据源覆盖率（`as_of`、`revision`、`freshness`、`completeness`、`coverage`）。
 
 **架构级明确排除**：
@@ -148,9 +149,12 @@ credentials_file = "/absolute/path/to/fleet-admins.json"
 | `POST /auth/session` | *（无）* | 校验 `Authorization: Bearer <fleet-admin-token>` 与精确 `Origin`，下发 `HttpOnly` 会话 Cookie 与 `csrf_token`。 |
 | `GET /auth/session` | *（无）* | 返回当前管理员主体信息、过期时间与 `csrf_token`。 |
 | `DELETE /auth/session` | *（无）* | 吊销当前会话（需精确 `Origin` 与 `X-CSRF-Token`）。 |
-| `GET /api/v1/overview` | *（无）* | 返回工作区/槽位/隔离等级/健康态/隔离槽位汇总、Warm Pool 水位及投影新鲜度与覆盖率。 |
-| `GET /api/v1/workspaces` | `cluster_alias`、`state`、`isolation_profile`、`capability`、`quarantined`、`anomaly`、`limit`（`1..200`）、`cursor` | 多维筛选与稳定游标分页的脱敏工作区列表（联邦模式下附带可读的所属集群标签 `cluster_alias`）。 |
-| `GET /api/v1/workspaces/{resource_ref}` | *（无）* | 单个工作区的脱敏详情，包含不透明 `slot_ref`、槽位状态、空闲时长、访问模式、出网别名与错误分类。 |
+| `GET /api/v1/overview` | *（无）* | 返回工作区、独立实例、槽位来源、运行时/存储态势、投影挂载（`/mnt/projected`）、异步任务、活跃会话、安全拦截、快照、隔离槽位与 Warm Pool 汇总及投影覆盖率。 |
+| `GET /api/v1/workspaces` | `cluster_alias`、`state`、`isolation_profile`、`runtime_kind`、`storage_backend`、`capability`、`quarantined`、`anomaly`、`limit`（`1..200`）、`cursor` | 多维筛选与稳定游标分页的脱敏工作区列表（含所属集群、运行时、存储、投影挂载、活跃任务与安全拦截标签）。 |
+| `GET /api/v1/workspaces/{resource_ref}` | *（无）* | 单个工作区的脱敏详情，包含存储/云同步/快照、投影挂载（`/mnt/projected`）、闭合枚举出网统计、文件安全计数、最近脱敏异步执行任务（最多 8 条）及每槽位来源溯源、实时资源遥测与 `ControlLease` 状态。 |
+| `GET /api/v1/instances` | `cluster_alias`、`runtime_kind`、`state`、`isolation_profile`、`storage_backend`、`limit`（`1..200`）、`cursor` | 多维筛选与稳定游标分页的独立 `/instances` 脱敏沙箱列表（`inst_<32-hex>`）。 |
+| `GET /api/v1/instances/{instance_ref}` | *（无）* | 单个独立实例的脱敏详情，包含实时资源遥测、投影挂载（`/mnt/projected`）、文件安全计数与最近脱敏异步执行任务（最多 8 条）。 |
+| `GET /api/v1/runtimes` | *（无）* | 返回各数据源脱敏运行时健康/版本/特性列表，以及编译后的能力目录与 `SIGHUP` 热重载修订号。 |
 | `GET /api/v1/capabilities` | *（无）* | 返回服务端启用状态、运行时可用性与当前管理员 Scope 的有效交集。 |
 | `GET /api/v1/operations` | `limit`（`1..200`） | 按最新优先返回脱敏后的应急操作与 Break-Glass 审计账本。 |
 
@@ -203,7 +207,7 @@ credentials_file = "/absolute/path/to/fleet-admins.json"
 - **独立 Enterprise 只读数据源（`[fleet.enterprise_source]`）**：对接脱敏 Kubernetes 集群观测源（`kubernetes_enabled = true`，ADR 0063）或外部 Enterprise 只读投影源。
 - **防篡改持久化基础设施操作台账（`fleet.audit_log_file`）**：Enterprise 模式下开启任意可选能力时必填；每条记录携带单调 `sequence` 与 SHA-256 哈希链（`prev_hash` -> `entry_hash`），逐条 `fsync` 落盘，并在启动时全链校验防篡改。
 - **加密双人审批 Break-Glass（`[fleet.breakglass]`）**：Enterprise 模式下开启任意敏感能力（`frame_preview` / `live` / `playback`）时强制启用；支持内置 Ed25519 双签校验（`ed25519_dual_approval`，强制申请者 ≠ 审批者职责分离与 `fsync` 单次消费防重放账本），并支持在装配根通过 `cmd.NewADR0054BreakGlassAdapter` 桥接 ADR 0054 独立运维掌控的 `break-glass-controller`。
-- **独立低基数 Prometheus 指标监听器（`[fleet.metrics]`）**：可选独立 `GET`/`HEAD /metrics` 端点，仅输出闭合枚举标签指标（零租户/工作区/槽位/IP/UID 标签）。
+- **独立低基数 Prometheus 指标监听器（`[fleet.metrics]`）**：可选独立 `GET`/`HEAD /metrics` 端点，仅输出闭合枚举标签指标（覆盖多运行时健康态、独立实例、槽位来源、存储/同步态势、投影挂载（`sandbox_fleet_projected_mounts`）与投影同步（`sandbox_projected_sync_total`）、活跃异步任务、活跃会话、安全拦截观测、快照总计及可选 `ExtraWriters` 组合输出；零租户/工作区/实例/槽位/任务/IP/UID 标签）。Local API `GET /metrics` 同样支持通过 `api.WithExtraMetrics(...)` 组合多个低基数 `telemetry.PrometheusWriter`。
 
 完整生产级约束详见 [ADR 0064](adr/0064-enterprise-production-fleet-console.md)。
 

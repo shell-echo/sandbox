@@ -114,6 +114,92 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request, sess SessionR
 		s.observeOutcome("ok")
 		writeJSONOrHead(w, r.Method, http.StatusOK, resp)
 
+	case path == "/api/v1/runtimes":
+		if r.URL.RawQuery != "" {
+			s.observeOutcome("bad_request")
+			writeJSONErrorForMethod(w, r.Method, http.StatusBadRequest, "FLEET_INVALID_QUERY", "runtimes accepts no query parameters")
+			return
+		}
+		var resp fleetcore.RuntimesResponse
+		if ext, ok := s.projection.(ExtendedInventoryReader); ok {
+			resp = ext.Runtimes()
+		} else {
+			ov := s.projection.Overview()
+			resp = fleetcore.RuntimesResponse{
+				Projection: ov.Projection,
+				Runtimes:   ov.Runtimes,
+				Catalog:    ov.Catalog,
+			}
+			if resp.Runtimes == nil {
+				resp.Runtimes = []fleetcore.RuntimeSummary{}
+			}
+		}
+		s.observeOutcome("ok")
+		writeJSONOrHead(w, r.Method, http.StatusOK, resp)
+
+	case path == "/api/v1/instances":
+		q, err := parseStrictRawQuery(r.URL.RawQuery)
+		if err != nil {
+			s.observeOutcome("bad_request")
+			writeJSONErrorForMethod(w, r.Method, http.StatusBadRequest, "FLEET_INVALID_QUERY", "malformed query string")
+			return
+		}
+		filter, err := parseInstanceFilter(q)
+		if err != nil {
+			s.observeOutcome("bad_request")
+			writeJSONErrorForMethod(w, r.Method, http.StatusBadRequest, "FLEET_INVALID_QUERY", "invalid instance query parameter")
+			return
+		}
+		var resp fleetcore.InstanceListResponse
+		if ext, ok := s.projection.(ExtendedInventoryReader); ok {
+			resp, err = ext.ListInstances(filter)
+			if err != nil {
+				s.observeOutcome("bad_request")
+				writeJSONErrorForMethod(w, r.Method, http.StatusBadRequest, "FLEET_INVALID_QUERY", "invalid instance filter or cursor")
+				return
+			}
+		} else {
+			ov := s.projection.Overview()
+			resp = fleetcore.InstanceListResponse{
+				Projection: ov.Projection,
+				Items:      []fleetcore.InstanceSummary{},
+			}
+		}
+		s.observeOutcome("ok")
+		writeJSONOrHead(w, r.Method, http.StatusOK, resp)
+
+	case strings.HasPrefix(path, "/api/v1/instances/"):
+		if r.URL.RawQuery != "" {
+			s.observeOutcome("bad_request")
+			writeJSONErrorForMethod(w, r.Method, http.StatusBadRequest, "FLEET_INVALID_QUERY", "instance detail accepts no query parameters")
+			return
+		}
+		ref := strings.TrimPrefix(path, "/api/v1/instances/")
+		if strings.Contains(ref, "/") || !fleetcore.IsValidInstanceRef(ref) {
+			s.observeOutcome("bad_request")
+			writeJSONErrorForMethod(w, r.Method, http.StatusBadRequest, "FLEET_INVALID_REF", "invalid opaque instance_ref")
+			return
+		}
+		ext, ok := s.projection.(ExtendedInventoryReader)
+		if !ok {
+			s.observeOutcome("not_found")
+			writeJSONErrorForMethod(w, r.Method, http.StatusNotFound, "FLEET_NOT_FOUND", "instance not found in current projection")
+			return
+		}
+		resp, err := ext.GetInstance(ref)
+		if err != nil {
+			if errors.Is(err, fleetcore.ErrNotFound) {
+				s.observeOutcome("not_found")
+				writeJSONErrorForMethod(w, r.Method, http.StatusNotFound, "FLEET_NOT_FOUND", "instance not found in current projection")
+				return
+			}
+			s.observeOutcome("bad_request")
+			writeJSONErrorForMethod(w, r.Method, http.StatusBadRequest, "FLEET_INVALID_REF", "invalid instance request")
+			return
+		}
+		s.observeOutcome("ok")
+		writeJSONOrHead(w, r.Method, http.StatusOK, resp)
+
 	default:
 		s.observeOutcome("not_found")
 		writeJSONErrorForMethod(w, r.Method, http.StatusNotFound, "FLEET_NOT_FOUND", "resource not found")
@@ -136,7 +222,7 @@ func parseStrictRawQuery(raw string) (url.Values, error) {
 }
 
 func parseWorkspaceFilter(q url.Values) (fleetcore.WorkspaceFilter, error) {
-	if !onlyQueryParams(q, "state", "isolation_profile", "cluster_alias", "capability", "quarantined", "anomaly", "limit", "cursor") {
+	if !onlyQueryParams(q, "state", "isolation_profile", "runtime_kind", "storage_backend", "cluster_alias", "capability", "quarantined", "anomaly", "limit", "cursor") {
 		return fleetcore.WorkspaceFilter{}, fleetcore.ErrInvalidFilter
 	}
 	var f fleetcore.WorkspaceFilter
@@ -155,6 +241,22 @@ func parseWorkspaceFilter(q url.Values) (fleetcore.WorkspaceFilter, error) {
 			return fleetcore.WorkspaceFilter{}, fleetcore.ErrInvalidFilter
 		}
 		f.IsolationProfile = iso
+	}
+	if q.Has("runtime_kind") {
+		raw := q.Get("runtime_kind")
+		rk := fleetcore.RuntimeKind(raw)
+		if raw == "" || !fleetcore.IsValidRuntimeKind(rk) {
+			return fleetcore.WorkspaceFilter{}, fleetcore.ErrInvalidFilter
+		}
+		f.RuntimeKind = rk
+	}
+	if q.Has("storage_backend") {
+		raw := q.Get("storage_backend")
+		sb := fleetcore.StorageBackend(raw)
+		if raw == "" || !fleetcore.IsValidStorageBackend(sb) {
+			return fleetcore.WorkspaceFilter{}, fleetcore.ErrInvalidFilter
+		}
+		f.StorageBackend = sb
 	}
 	if q.Has("cluster_alias") {
 		raw := q.Get("cluster_alias")
@@ -196,6 +298,68 @@ func parseWorkspaceFilter(q url.Values) (fleetcore.WorkspaceFilter, error) {
 		raw := q.Get("cursor")
 		if raw == "" {
 			return fleetcore.WorkspaceFilter{}, fleetcore.ErrInvalidFilter
+		}
+		f.Cursor = raw
+	}
+	return f, nil
+}
+
+func parseInstanceFilter(q url.Values) (fleetcore.InstanceFilter, error) {
+	if !onlyQueryParams(q, "cluster_alias", "runtime_kind", "state", "isolation_profile", "storage_backend", "limit", "cursor") {
+		return fleetcore.InstanceFilter{}, fleetcore.ErrInvalidFilter
+	}
+	var f fleetcore.InstanceFilter
+	if q.Has("cluster_alias") {
+		raw := q.Get("cluster_alias")
+		if !fleetcore.IsValidClusterAlias(raw) {
+			return fleetcore.InstanceFilter{}, fleetcore.ErrInvalidFilter
+		}
+		f.ClusterAlias = raw
+	}
+	if q.Has("runtime_kind") {
+		raw := q.Get("runtime_kind")
+		rk := fleetcore.RuntimeKind(raw)
+		if raw == "" || !fleetcore.IsValidRuntimeKind(rk) {
+			return fleetcore.InstanceFilter{}, fleetcore.ErrInvalidFilter
+		}
+		f.RuntimeKind = rk
+	}
+	if q.Has("state") {
+		raw := q.Get("state")
+		st := fleetcore.InstanceState(raw)
+		if raw == "" || !fleetcore.IsValidInstanceState(st) {
+			return fleetcore.InstanceFilter{}, fleetcore.ErrInvalidFilter
+		}
+		f.State = st
+	}
+	if q.Has("isolation_profile") {
+		raw := q.Get("isolation_profile")
+		iso := fleetcore.IsolationProfile(raw)
+		if raw == "" || !fleetcore.IsValidIsolationProfile(iso) {
+			return fleetcore.InstanceFilter{}, fleetcore.ErrInvalidFilter
+		}
+		f.IsolationProfile = iso
+	}
+	if q.Has("storage_backend") {
+		raw := q.Get("storage_backend")
+		sb := fleetcore.StorageBackend(raw)
+		if raw == "" || !fleetcore.IsValidStorageBackend(sb) {
+			return fleetcore.InstanceFilter{}, fleetcore.ErrInvalidFilter
+		}
+		f.StorageBackend = sb
+	}
+	if q.Has("limit") {
+		raw := q.Get("limit")
+		n, err := strconv.Atoi(raw)
+		if raw == "" || err != nil || n < 1 || n > fleetcore.MaxPageLimit {
+			return fleetcore.InstanceFilter{}, fleetcore.ErrInvalidFilter
+		}
+		f.Limit = n
+	}
+	if q.Has("cursor") {
+		raw := q.Get("cursor")
+		if raw == "" {
+			return fleetcore.InstanceFilter{}, fleetcore.ErrInvalidFilter
 		}
 		f.Cursor = raw
 	}

@@ -28,9 +28,10 @@ If a `-tags nofleet` binary is started with `fleet.enabled = false` (default), i
 
 By default (when `fleet.enabled = true` and all `[fleet.capabilities.*]` toggles remain `false`), Fleet Console observes **generic sandbox infrastructure metadata only**:
 
-- Workspace operational states, isolation profiles (`standard`, `hardened`, `microvm`, `unknown`), health posture, and sanitized egress policy aliases;
-- Capability slot distribution, slot idle durations, memory limits, warm-hit/pinned/active-stream flags, and closed error categories;
-- Warm Pool watermarks (when enabled), quota utilization, hibernation/erasure posture, and quarantined runtime slot counts;
+- Multi-runtime engine posture (`docker`, `kubernetes`, `apple_container`, `fake`), honest isolation profiles (`standard`, `hardened`, `microvm`, `unknown`), sanitized semantic versions, and closed feature flags;
+- Workspace and standalone `/instances` operational states, health posture, storage backend/cloud-sync state (`docker_volume`, `posix`, `s3`, `pvc`, `ephemeral`), projected mount (`/mnt/projected`) posture (`disabled`, `ro`, `rw`), and sanitized egress decision counts (closed-enum reasons only — never raw hosts, SNIs, or IPs);
+- Capability slot distribution, capability provenance (`builtin` vs external `sandbox.capability/v1` `plugin`/`block`/`config`, version, adapter, workspace mount mode, short spec digest), live resource utilization (CPU %, memory used/limit, PIDs used/limit), uptime, idle duration/TTL, warm-hit/pinned/active-stream flags, active `ControlLease` status (HMAC-redacted `holder-<16-hex>`, fence, TTL), recent sanitized async exec jobs (`job_<24-hex>`, state, exit code, output bytes, duration — zero command/output text), and file-security block counters (`symlink_blocked`, `path_traversal_blocked`, `permission_denied`, `size_limit_blocked`, `archive_rejected`);
+- Capability catalog & SIGHUP reload revision tracking, Warm Pool watermarks, quota utilization, snapshot totals, hibernation/erasure posture, and quarantined runtime slot counts;
 - Projection freshness, completeness, and source coverage (`as_of`, `revision`, `freshness`, `completeness`, `coverage`).
 
 **Strictly excluded by architecture**:
@@ -148,9 +149,12 @@ Baseline metadata routes below accept **`GET` and `HEAD` only** and require an a
 | `POST /auth/session` | *(none)* | Exchange `Authorization: Bearer <fleet-admin-token>` + exact `Origin` for an `HttpOnly` session cookie + `csrf_token`. |
 | `GET /auth/session` | *(none)* | Return authenticated admin principal metadata, session expiry, and `csrf_token`. |
 | `DELETE /auth/session` | *(none)* | Revoke active session (requires exact `Origin` + `X-CSRF-Token`). |
-| `GET /api/v1/overview` | *(none)* | Aggregated workspace/slot/isolation/health/quarantine counts, warm-pool watermarks, and projection freshness/coverage. |
-| `GET /api/v1/workspaces` | `cluster_alias`, `state`, `isolation_profile`, `capability`, `quarantined`, `anomaly`, `limit` (`1..200`), `cursor` | Filtered, cursor-paginated list of sanitized workspace summaries (with optional `cluster_alias` badge when federated). |
-| `GET /api/v1/workspaces/{resource_ref}` | *(none)* | Sanitized single-workspace detail with opaque `slot_ref`, slot state, idle duration, access mode, egress alias, and error category. |
+| `GET /api/v1/overview` | *(none)* | Aggregated workspace, standalone instance, slot provenance, runtime/storage posture, projected mount (`/mnt/projected`), exec job, active session, security block, snapshot, quarantine, and warm-pool metrics plus projection freshness/coverage. |
+| `GET /api/v1/workspaces` | `cluster_alias`, `state`, `isolation_profile`, `runtime_kind`, `storage_backend`, `capability`, `quarantined`, `anomaly`, `limit` (`1..200`), `cursor` | Filtered, cursor-paginated list of sanitized workspace summaries (with optional `cluster_alias`, runtime, storage, projected-mount, active exec, and security-block indicators). |
+| `GET /api/v1/workspaces/{resource_ref}` | *(none)* | Sanitized single-workspace detail including storage/cloud-sync/snapshots, projected mount (`/mnt/projected`), closed-enum egress counts, file-security counters, recent sanitized async exec jobs (<= 8), and per-slot provenance, live resource telemetry, and `ControlLease` status. |
+| `GET /api/v1/instances` | `cluster_alias`, `runtime_kind`, `state`, `isolation_profile`, `storage_backend`, `limit` (`1..200`), `cursor` | Filtered, cursor-paginated list of sanitized standalone `/instances` sandboxes (`inst_<32-hex>`). |
+| `GET /api/v1/instances/{instance_ref}` | *(none)* | Sanitized single standalone instance detail with live resource telemetry, projected mount (`/mnt/projected`), file-security counters, and recent sanitized async exec jobs (<= 8). |
+| `GET /api/v1/runtimes` | *(none)* | Sanitized runtime engine health/version/feature summaries across all sources plus the compiled Capability Catalog & SIGHUP reload revision. |
 | `GET /api/v1/capabilities` | *(none)* | Effective intersection of enabled server capabilities, runtime availability, and authenticated admin scopes. |
 | `GET /api/v1/operations` | `limit` (`1..200`) | Newest-first sanitized Operations & Break-Glass Audit Ledger. |
 
@@ -203,7 +207,7 @@ Under `application.mode = "production"`, Local Solo Fleet (`fleet.mode = ""` or 
 - **Independent Enterprise Read-Only Sources (`[fleet.enterprise_source]`)**: wires sanitized Kubernetes cluster observation (`kubernetes_enabled = true`, ADR 0063) or custom Enterprise sources.
 - **Tamper-Evident Durable Operation Ledger (`fleet.audit_log_file`)**: mandatory when any optional capability is enabled in Enterprise mode; every record carries a monotonic `sequence` and SHA-256 hash chain (`prev_hash` -> `entry_hash`) flushed with `fsync` and verified end-to-end on startup.
 - **Cryptographic Dual-Approval Break-Glass (`[fleet.breakglass]`)**: mandatory whenever any sensitive capability (`frame_preview`, `live`, `playback`) is enabled in Enterprise mode; supports built-in Ed25519 dual-approval verification (`ed25519_dual_approval`, strict requester != approver separation of duties + fsynced single-use replay ledger) as well as composition-root integration with ADR 0054's operator-owned `break-glass-controller` (`cmd.NewADR0054BreakGlassAdapter`).
-- **Dedicated Low-Cardinality Prometheus Listener (`[fleet.metrics]`)**: optional standalone `GET`/`HEAD /metrics` listener emitting strictly closed-enum operational gauges and counters (zero tenant, workspace, slot, IP, or UID labels).
+- **Dedicated Low-Cardinality Prometheus Listener (`[fleet.metrics]`)**: optional standalone `GET`/`HEAD /metrics` listener emitting strictly closed-enum operational gauges and counters (including multi-runtime health, standalone instances, slot provenance, storage/sync posture, projected mounts (`sandbox_fleet_projected_mounts`), projected syncs (`sandbox_projected_sync_total`), active exec jobs, active sessions, observed security blocks, snapshot totals, plus optional composed `ExtraWriters` — zero tenant, workspace, instance, slot, job, IP, or UID labels). Local API `GET /metrics` also supports composing extra `telemetry.PrometheusWriter` collectors via `api.WithExtraMetrics(...)`.
 
 See [ADR 0064](adr/0064-enterprise-production-fleet-console.md) for full Enterprise production invariants.
 

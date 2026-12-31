@@ -245,3 +245,111 @@ func TestSoloSourceBypassIsolationPreservesIdleReclamationAndSanitizes(t *testin
 		t.Fatalf("quarantined workspace JSON leaked raw key hash or slot ID: %s", string(rawQJSON))
 	}
 }
+
+type stubStandaloneObserver struct {
+	snap solosource.ObservedStandaloneSnapshot
+}
+
+func (s stubStandaloneObserver) ObserveStandaloneInstances(_ context.Context) (solosource.ObservedStandaloneSnapshot, error) {
+	return s.snap, nil
+}
+
+type stubRuntimeInfoObserver struct {
+	info solosource.ObservedRuntimeInfo
+}
+
+func (s stubRuntimeInfoObserver) ObserveRuntimeInfo(_ context.Context) (solosource.ObservedRuntimeInfo, error) {
+	return s.info, nil
+}
+
+func TestSoloSourceStandaloneInstancesOnlyMode(t *testing.T) {
+	now := time.Date(2026, 12, 31, 15, 0, 0, 0, time.UTC)
+	exitCode := 0
+	doneAt := now.Add(-5 * time.Second)
+	src, err := solosource.New(solosource.Options{
+		RuntimeDriver: "apple_container",
+		RuntimeInfo: stubRuntimeInfoObserver{
+			info: solosource.ObservedRuntimeInfo{
+				RuntimeKind:      "apple_container",
+				IsolationProfile: "microvm",
+				Healthy:          true,
+				Version:          "1.5.0",
+				Capabilities:     []string{"file_transfer", "projected_tmpfs", "exec_stream"},
+				ObservedAt:       now,
+			},
+		},
+		StandaloneInstances: stubStandaloneObserver{
+			snap: solosource.ObservedStandaloneSnapshot{
+				ObservedAt: now,
+				ExecJobs:   fleet.ExecJobsOverview{Active: 1, Exited: 2},
+				FileSecurity: solosource.ObservedStandaloneFileSecurity{
+					WriteOps:       3,
+					SymlinkBlocked: 1,
+				},
+				Instances: []solosource.ObservedStandaloneInstance{
+					{
+						ID:                  "inst-raw-secret-01",
+						State:               "running",
+						WorkloadType:        "coding-data",
+						RuntimeKind:         "apple_container",
+						IsolationProfile:    "microvm",
+						StorageBackend:      "posix",
+						ProjectedMountMode:  "ro",
+						ProjectedTmpfsBytes: 16 << 20,
+						NetworkMode:         "air_gapped",
+						CreatedAt:           now.Add(-2 * time.Minute),
+						StartedAt:           now.Add(-2 * time.Minute),
+						ActiveExecJobs:      1,
+						RecentExecJobs: []solosource.ObservedStandaloneExecJob{
+							{JobID: "job-raw-secret-1", State: "exited", ExitCode: &exitCode, OutputBytes: 128, StartedAt: now.Add(-10 * time.Second), CompletedAt: &doneAt},
+						},
+						FileSecurity: solosource.ObservedStandaloneFileSecurity{WriteOps: 3, SymlinkBlocked: 1},
+						ResourceStats: solosource.ObservedStandaloneResourceStats{
+							Available:        true,
+							CPUPercent:       15.0,
+							MemoryUsedBytes:  64 << 20,
+							MemoryLimitBytes: 512 << 20,
+							PIDsUsed:         4,
+							PIDsLimit:        128,
+							SampledAt:        now,
+						},
+					},
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("New standalone-only solosource: %v", err)
+	}
+	if src.Descriptor().Name != solosource.DefaultInstancesSourceName {
+		t.Fatalf("Descriptor.Name = %q, want %q", src.Descriptor().Name, solosource.DefaultInstancesSourceName)
+	}
+
+	proj, err := fleet.NewProjection(fleet.ProjectionConfig{
+		StaleAfter: time.Minute,
+		Clock:      func() time.Time { return now },
+	}, []fleet.InventorySource{src}, nil, fleet.NewMetrics())
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj.SyncOnce(context.Background())
+
+	ov := proj.Overview()
+	if ov.InstancesTotal != 1 || ov.WorkspacesTotal != 0 || len(ov.Runtimes) != 1 || ov.Runtimes[0].RuntimeKind != fleet.RuntimeKindAppleContainer {
+		t.Fatalf("unexpected standalone overview: %+v", ov)
+	}
+	list, err := proj.ListInstances(fleet.InstanceFilter{Limit: 10})
+	if err != nil || len(list.Items) != 1 {
+		t.Fatalf("ListInstances: %+v err=%v", list, err)
+	}
+	det, err := proj.GetInstance(list.Items[0].InstanceRef)
+	if err != nil {
+		t.Fatalf("GetInstance: %v", err)
+	}
+	raw, _ := json.Marshal(det)
+	for _, forbidden := range []string{"inst-raw-secret-01", "job-raw-secret-1"} {
+		if strings.Contains(string(raw), forbidden) {
+			t.Fatalf("standalone instance JSON leaked %q: %s", forbidden, string(raw))
+		}
+	}
+}
