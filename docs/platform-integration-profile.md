@@ -19,7 +19,7 @@ go vet ./...
 go run ./cmd/verify-contract -source-root .
 ```
 
-To run the clean VCS-built 71-case local Conformance Suite Runner (do **not** substitute `go run ./cmd/run-conformance`; Go 1.26.5 does not embed the required VCS settings):
+To run the clean VCS-built 71-case local Conformance Suite Runner (always compile with `-buildvcs=true` rather than invoking `./cmd/run-conformance` via `go run`, which does not embed the required VCS settings):
 
 ```bash
 runner_dir="$(mktemp -d)"

@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="README.zh-CN.md">简体中文</a> &nbsp;·&nbsp;
-  <a href="#why-sandbox">Why Sandbox</a> &nbsp;·&nbsp;
+  <a href="#why-shell-echosandbox">Why shell-echo/sandbox</a> &nbsp;·&nbsp;
   <a href="#quick-start">Quickstart</a> &nbsp;·&nbsp;
   <a href="#sdk-preview">SDK Preview</a> &nbsp;·&nbsp;
   <a href="examples/demo/README.md">Examples &amp; Workbench</a> &nbsp;·&nbsp;
@@ -33,11 +33,11 @@
 
 ---
 
-## Why Sandbox?
+## Why shell-echo/sandbox?
 
 Most AI agent sandboxes force a trade-off. Multi-gigabyte all-in-one containers waste memory while idle, whereas thin host-process wrappers lack browser/desktop isolation, egress controls, and clean revocation.
 
-`sandbox` solves both at the infrastructure boundary:
+`shell-echo/sandbox` solves both at the infrastructure boundary:
 
 - **`13 MiB` Composable Core, `0` Idle Footprint**
   Start from a hardened `13 MiB` `alpine:3.24` coding base (`169 ms` cold start, `0.63 MiB` avg Docker memory), or pick `coding-dev` (Alpine CLI) or `coding-data` (Debian `glibc` Python/data).
@@ -53,9 +53,9 @@ Most AI agent sandboxes force a trade-off. Multi-gigabyte all-in-one containers 
 - **Agent-Framework Ready Out of the Box**
   Ships a native MCP Server (`stdio` and `streamable-http`) with dynamic capability discovery, zero-dependency Python and TypeScript SDKs, seekable VP8 WebM recording, and a drop-in [DeerFlow](https://github.com/bytedance/deer-flow) `SandboxProvider`.
 
-### How Sandbox Compares
+### How shell-echo/sandbox Compares
 
-| Capability | **Sandbox** | **All-in-One Sandboxes** | **Streaming Desktops** | **OS Process Sandboxes** |
+| Capability | **shell-echo/sandbox** | **All-in-One Sandboxes** | **Streaming Desktops** | **OS Process Sandboxes** |
 | :--- | :--- | :--- | :--- | :--- |
 | **Idle Footprint & Modularity** | `13 MiB` base + on-demand slots (`browser`, `desktop`, `vscode`, `jupyter`, plugins); `0` idle cost | Multi-GB single image boots shell, browser & IDEs together | Browser/desktop container only; no composable slots | ~`0 ms` host wrap; no isolated browser, desktop, or IDE |
 | **Takeover & Revocation** | Unified WebRTC/RFB takeover, isolated IDE grants & instant WS/CDP revocation | Separate endpoints; revocation rarely fences live CDP/WS | Multi-user stream control; no API/workspace control plane | None |

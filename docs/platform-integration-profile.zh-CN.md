@@ -19,7 +19,7 @@ go vet ./...
 go run ./cmd/verify-contract -source-root .
 ```
 
-运行带干净 VCS 构建信息的 71 用例本地一致性 Runner（请勿用 `go run ./cmd/run-conformance` 替代）：
+运行带干净 VCS 构建信息的 71 用例本地一致性 Runner（必须先用 `-buildvcs=true` 编译二进制，请勿直接用 `go run` 执行 `./cmd/run-conformance`，后者不会嵌入所需的 VCS 构建信息）：
 
 ```bash
 runner_dir="$(mktemp -d)"

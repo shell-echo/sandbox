@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="README.md">English</a> &nbsp;·&nbsp;
-  <a href="#为什么选择-sandbox">为什么选择 Sandbox</a> &nbsp;·&nbsp;
+  <a href="#为什么选择-shell-echosandbox">为什么选择 shell-echo/sandbox</a> &nbsp;·&nbsp;
   <a href="#快速开始">快速开始</a> &nbsp;·&nbsp;
   <a href="#sdk-预览">SDK 预览</a> &nbsp;·&nbsp;
   <a href="examples/demo/README.zh-CN.md">示例与工作台</a> &nbsp;·&nbsp;
@@ -33,11 +33,11 @@
 
 ---
 
-## 为什么选择 Sandbox？
+## 为什么选择 shell-echo/sandbox？
 
 多数 AI Agent 沙箱都在两头妥协：巨型单镜像把 Shell、浏览器和 IDE 全部塞在一起，闲置时白白占掉数 GB 内存；而宿主机进程级受限封装又缺少浏览器/桌面隔离、统一出网治理与会话期即时吊销。
 
-`sandbox` 直接在基础设施边界解决这些问题：
+`shell-echo/sandbox` 直接在基础设施边界解决这些问题：
 
 - **`13 MiB` 极轻可组合底座，闲置槽位 `0` 常驻**
   每个工作区从加固 `13 MiB` `alpine:3.24` 代码底座起步（冷启 `169 ms`，平均 Docker 内存 `0.63 MiB`），也可选 `coding-dev`（Alpine CLI）或 `coding-data`（Debian `glibc` 数据/文档栈）。按需热插拔 `browser`、`desktop`、`vscode`、`jupyter` 或自定义 `sandbox.capability/v1` 插件并共享 `/mnt/user-data`，闲置槽位自动回收。
@@ -52,7 +52,7 @@
 
 ### 横向定位对比
 
-| 能力维度 | **Sandbox** | **全功能单镜像沙箱** | **纯流式桌面容器** | **OS 级进程沙箱** |
+| 能力维度 | **shell-echo/sandbox** | **全功能单镜像沙箱** | **纯流式桌面容器** | **OS 级进程沙箱** |
 | :--- | :--- | :--- | :--- | :--- |
 | **闲置开销与模块化** | `13 MiB` 底座 + 按需槽位（`browser`、`desktop`、`vscode`、`jupyter`、插件）；闲置 `0` 占用 | 数 GB 单镜像同时拉起 Shell、浏览器与 IDE | 仅含浏览器/桌面容器，无按需能力槽位 | ~`0 ms` 宿主机封装，无独立浏览器/桌面/IDE |
 | **人工接管与实时吊销** | 统一 WebRTC/RFB 接管、独立 Origin IDE 授权，吊销即切断活跃 WS/CDP | 独立工具端点，吊销通常不围栏活跃流 | 支持多用户画面协同，缺少工作区与 API 控制面 | 无 |

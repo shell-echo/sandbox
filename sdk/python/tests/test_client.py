@@ -894,6 +894,7 @@ class TestPythonSDK(unittest.TestCase):
             root = Path(tmpdir)
             ca_key = root / "ca.key"
             ca_crt = root / "ca.crt"
+            ca_cnf = root / "ca.cnf"
             srv_key = root / "srv.key"
             srv_csr = root / "srv.csr"
             srv_crt = root / "srv.crt"
@@ -903,23 +904,44 @@ class TestPythonSDK(unittest.TestCase):
             cli_crt = root / "cli.crt"
             cli_ext = root / "cli.ext"
 
+            # Emit RFC 5280 v3 CA + SKI/AKI extensions required by OpenSSL 3.x /
+            # Python 3.13+ default ssl.VERIFY_X509_STRICT verification.
+            ca_cnf.write_text(
+                "[req]\n"
+                "distinguished_name=dn\n"
+                "x509_extensions=v3_ca\n"
+                "prompt=no\n"
+                "[dn]\n"
+                "CN=test-ca\n"
+                "[v3_ca]\n"
+                "basicConstraints=critical,CA:TRUE\n"
+                "keyUsage=critical,keyCertSign,cRLSign\n"
+                "subjectKeyIdentifier=hash\n"
+                "authorityKeyIdentifier=keyid:always,issuer\n",
+                encoding="utf-8",
+            )
             srv_ext.write_text(
                 "basicConstraints=CA:FALSE\n"
-                "keyUsage=digitalSignature,keyEncipherment\n"
+                "keyUsage=critical,digitalSignature,keyEncipherment\n"
                 "extendedKeyUsage=serverAuth\n"
+                "subjectKeyIdentifier=hash\n"
+                "authorityKeyIdentifier=keyid,issuer\n"
                 "subjectAltName=IP:127.0.0.1,DNS:localhost\n",
                 encoding="utf-8",
             )
             cli_ext.write_text(
                 "basicConstraints=CA:FALSE\n"
-                "keyUsage=digitalSignature,keyEncipherment\n"
-                "extendedKeyUsage=clientAuth\n",
+                "keyUsage=critical,digitalSignature,keyEncipherment\n"
+                "extendedKeyUsage=clientAuth\n"
+                "subjectKeyIdentifier=hash\n"
+                "authorityKeyIdentifier=keyid,issuer\n",
                 encoding="utf-8",
             )
 
             subprocess.run(
                 [openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-                 "-keyout", str(ca_key), "-out", str(ca_crt), "-subj", "/CN=test-ca"],
+                 "-config", str(ca_cnf), "-extensions", "v3_ca",
+                 "-keyout", str(ca_key), "-out", str(ca_crt)],
                 check=True, capture_output=True,
             )
             subprocess.run(
