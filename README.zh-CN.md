@@ -1,32 +1,62 @@
 <p align="center">
-  <img src="docs/assets/logo.png" alt="Sandbox — 可组合 AI Agent 基础设施" width="116" />
+  <img src="docs/assets/logo.png" alt="Sandbox — 面向 AI Agent 的零信任可组合 Linux 沙箱" width="116" />
 </p>
 
 <h1 align="center">Sandbox</h1>
 
 <p align="center">
-  <strong>面向 AI Agent 的零信任 Linux 容器沙箱 — 按需运行代码、浏览器、交互式云桌面、VS Code 与 Jupyter。</strong><br/>
-  不用时 <code>0</code> 资源常驻 · 同屏随时人工接管与会话期实时吊销 · 严格解耦的生产契约 API
+  <strong>面向 AI Agent 的零信任可组合 Linux 沙箱 — 按需运行代码、云浏览器、交互式云桌面、VS Code 与 Jupyter。</strong><br/>
+  <code>13 MiB</code> 极轻代码底座 · 闲置槽位 <code>0</code> 资源常驻 · 同屏随时人工接管与会话期实时吊销 · 契约锁定的 Go / Python / TS / MCP 接口
 </p>
 
 <p align="center">
   <a href="https://github.com/shell-echo/sandbox/actions/workflows/ci.yml"><img src="https://github.com/shell-echo/sandbox/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.26+" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22C55E" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/Runtime-Docker%20%7C%20K8s%20%7C%20Apple%20Container-2496ED" alt="Runtime" />
   <img src="https://img.shields.io/badge/MCP-Native-7C3AED" alt="MCP Native" />
+  <img src="https://img.shields.io/badge/SDKs-Go%20%7C%20Python%20%7C%20TypeScript-18181B" alt="SDKs: Go, Python, TypeScript" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT License" /></a>
 </p>
 
 <p align="center">
   <a href="README.md">English</a> &nbsp;·&nbsp;
-  <a href="docs/quickstart.zh-CN.md">快速上手</a> &nbsp;·&nbsp;
+  <a href="#为什么选择-sandbox">为什么选择 Sandbox</a> &nbsp;·&nbsp;
+  <a href="#快速开始">快速开始</a> &nbsp;·&nbsp;
+  <a href="#sdk-预览">SDK 预览</a> &nbsp;·&nbsp;
   <a href="examples/demo/README.zh-CN.md">示例与工作台</a> &nbsp;·&nbsp;
   <a href="docs/benchmarks.zh-CN.md">性能基准</a> &nbsp;·&nbsp;
   <a href="docs/architecture.zh-CN.md">架构设计</a> &nbsp;·&nbsp;
-  <a href="docs/README.zh-CN.md">文档目录</a>
+  <a href="docs/security.zh-CN.md">安全模型</a> &nbsp;·&nbsp;
+  <a href="docs/README.zh-CN.md">文档目录</a> &nbsp;·&nbsp;
+  <a href="https://shell-echo.github.io/zh/sandbox/">在线文档</a>
 </p>
 
-<br/>
+---
+
+## 为什么选择 Sandbox？
+
+多数 AI Agent 沙箱往往陷入两难：要么将 Shell、浏览器和 IDE 全部打进数 GB 的巨型单镜像导致大量闲置内存浪费，要么仅做宿主机进程级受限封装，缺乏浏览器/桌面隔离、统一出网治理与会话期实时吊销。`sandbox` 在基础设施边界同时解决这些问题：
+
+- **`13 MiB` 极轻可组合底座，闲置槽位 `0` 常驻**：每个工作区从加固 `13 MiB` `alpine:3.24` 代码底座起步（冷启 `169 ms`，平均 Docker 内存 `0.63 MiB`），按需热插拔 `browser`、`desktop`、`vscode`、`jupyter` 或自定义 `sandbox.capability/v1` 插件，共享 `/mnt/user-data`；闲置槽位自动回收，未启用的 IDE 零资源占用。
+- **同屏实时人工接管与会话期即时吊销**：通过零依赖 WebRTC/RFB 播放器（`SandboxViewer`）实时观摩并接管 Agent 浏览器或云桌面，为 VS Code/Jupyter 签发独立 Origin 一次性授权，吊销后立即切断活跃 HTTP/WS/CDP 流。
+- **零信任纵深防御与无密钥容器出网**：默认非 root（`1000:1000` / `65532:65532`）、只读根文件系统、`--cap-drop ALL`、Seccomp 与 `O_NOFOLLOW` 目录约束；内置默认拒绝的 DNS/HTTP/TLS SNI 出网网关阻断私网与 IMDS，所有上游 API 密钥停留在容器外的中继层。
+- **本地开发与生产契约严格解耦**：快速本地开发面（`sandbox serve`）与契约锁定的生产多角色（`sandbox provider serve`、`sandbox product serve`、`sandbox gateway serve`、`sandbox guest serve`）通过 fail-closed 启动门禁、mTLS/Ed25519 内部 RPC 和编译期 `-tags nofleet` 裁剪严格隔离。
+- **Agent 生态开箱即用**：内置支持动态能力发现的原生 stdio MCP Server、零依赖 Python / TypeScript SDK、可拖拽 VP8 WebM 旁路录屏，以及免改源码接入的 [DeerFlow](https://github.com/bytedance/deer-flow) `SandboxProvider`。
+
+### 横向定位对比
+
+| 能力维度 | **Sandbox** | **全功能巨型单镜像沙箱** | **纯流式桌面容器** | **OS 级进程沙箱** |
+| :--- | :--- | :--- | :--- | :--- |
+| **闲置开销与模块化** | `13 MiB` 代码底座 + 按需槽位（`browser`、`desktop`、`vscode`、`jupyter`、插件）；闲置 `0` 占用 | 数 GB 单镜像同时拉起 Shell、浏览器与 IDE | 仅含浏览器/桌面容器，无按需代码/IDE 槽位 | ~`0 ms` 宿主机进程封装，无独立浏览器/桌面/IDE 隔离 |
+| **人工接管与实时吊销** | 统一 WebRTC/RFB 接管、独立 Origin IDE 授权，吊销即切断活跃 WS/CDP 流 | 独立工具端点，吊销通常不围栏活跃 CDP/WS | 支持多用户画面协同，缺少工作区与 API 控制面 | 无 |
+| **出网与密钥隔离** | 内置 DNS/HTTP/SNI 出网网关、阻断私网/IMDS 与容器外密钥注入中继 | 依赖外部云防火墙或容器内环境变量 | 仅依赖外部网络策略 | 共享宿主机网络或粗粒度防火墙 |
+| **生产级契约与治理** | 锁定 Provider/Product 契约、mTLS/Ed25519、fail-closed 生产门禁与 K8s `RuntimeClass` | 单层部署形态 | 单容器 / 房间模型 | 仅限本地宿主机权限收敛 |
+
+详细分层对比请参阅 [架构设计 — 参考项目与产品定位](docs/architecture.zh-CN.md#参考项目与产品定位)。
+
+---
+
+## 交互式实拍预览
 
 <p align="center">
   <img src="docs/assets/demos/workbench-demo.zh-CN.gif" alt="Sandbox 交互式工作台与按需 VS Code 6 场景演示" width="100%" />
@@ -48,7 +78,7 @@
 | :---: | :---: |
 | ![真实按需 JupyterLab UDS 隔离运行实拍](docs/assets/demos/jupyter-live.png) | ![零依赖 WebRTC 实时接管（SandboxViewer）](docs/assets/demos/webrtc-live-viewer.png) |
 
-`sandbox` 是一个用 Go 编写的容器沙箱服务，帮 AI Agent 在隔离环境中安全执行代码、操控浏览器和桌面。
+---
 
 ## 从这里开始：按场景选择接入面
 
@@ -64,15 +94,102 @@
 
 ---
 
+## 快速开始
+
+### 环境要求
+
+- **Go 1.26+**（参见 `go.mod`；CI 运行 `1.26.8`）
+- **Docker**（容器运行时与集成测试）或 **Apple Container CLI**（macOS 单机开发）
+- **Python 3.14+** / **Node.js 24 LTS+**（可选，用于零依赖 Python 与 TypeScript SDK）
+
+### 本地 10 秒快速体验
+
+```bash
+go build -o sandbox .
+./sandbox init --profile dev --out ./local-dev
+./sandbox doctor --config ./local-dev/config.toml
+./sandbox serve --config ./local-dev/config.toml
+```
+
+或一条命令启动 **交互式实时工作台**、零 Docker SDK 示例与 MCP 客户端演示（完整目录见 [`examples/README.zh-CN.md`](examples/README.zh-CN.md)）：
+
+```bash
+./examples/demo/run-workbench.sh                                          # 交互式实时工作台（桌面 + Chrome + PTY + 能力槽位，推荐）
+./examples/demo/run-real-demo.sh all                                      # 真实 Docker 四形态端到端演示：coding | browser | desktop | full
+./examples/fleet-console/run-solo-fleet-demo.sh                           # 可选只读脱敏 Solo Fleet Console 运维台演示（零 Docker）
+python3 examples/sdk-quickstart/python_quickstart.py --mock               # 零 Docker 跑通 Python SDK 极简上手
+node examples/composable/ts_composable_walkthrough.mjs --mock             # 零 Docker 跑通 TypeScript /composable/* 全链路
+python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend              # 真实 Go cmd/mcp-server stdio 动态能力发现演示
+```
+
+或一条命令启动全栈 Docker Compose：
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d
+./examples/curl-quickstart.sh
+```
+
+### SDK 预览
+
+零依赖 Python（`sdk/python/`）与 TypeScript（`sdk/typescript/`）SDK 共享一致的可组合工作区、乐观锁（`If-Match` / generation）与会话期即时吊销语义：
+
+**Python（`sdk/python/`）**：
+
+```python
+from sandbox import SandboxClient
+
+client = SandboxClient(endpoint="http://127.0.0.1:8080", api_token="<bearer-token>")
+ws = client.create_workspace("ws-agent-1", ["coding"])
+res = client.exec_in_workspace(ws.id, "python3 --version")          # 自动路由并复用槽位
+client.ensure_capability(ws.id, "browser", if_match=ws.etag)        # 幂等接入插件，共享 /mnt/user-data
+grant = client.issue_slot_grant(ws.id, "vscode", auto_attach=True)  # 懒挂载 + 独立回环 Origin 一次性授权
+client.revoke_grant(grant.grant_id)                                 # 吊销授权并关闭活跃 WebSocket / HTTP 流
+client.destroy_workspace(ws.id, if_match=ws.etag)
+```
+
+**TypeScript（`sdk/typescript/`）**：
+
+```ts
+import { SandboxClient } from "./sdk/typescript/dist/index.js";
+
+const client = new SandboxClient({ endpoint: "http://127.0.0.1:8080", apiToken: "<bearer-token>" });
+const ws = await client.createWorkspace({ id: "ws-agent-1", capabilities: ["coding"] });
+await client.execInWorkspace(ws.id, { command: "python3 --version", ifMatch: ws.etag });
+await client.ensureCapability(ws.id, "browser", { ifMatch: ws.etag });
+const grant = await client.issueSlotGrant(ws.id, "vscode", { autoAttach: true });
+await client.revokeGrant(grant.grant_id);
+await client.destroyWorkspace(ws.id, { ifMatch: ws.etag });
+```
+
+### 示例全景矩阵（Examples Gallery）
+
+| 示例目录 | 展示能力 | 一键体验命令 |
+| :--- | :--- | :--- |
+| [`demo`](examples/demo/README.zh-CN.md) | 交互式工作台（桌面 + Chrome + DevTools + PTY + 能力槽位）与真实 Docker 四形态演示 | `./examples/demo/run-workbench.sh` |
+| [`pod-runtime`](examples/pod-runtime/README.zh-CN.md) | 零 Docker 演示多容器 Pod 运行时、自定义扩展热安装与跨节点增量同步 | `go run ./examples/pod-runtime` |
+| [`sdk-quickstart`](examples/sdk-quickstart/README.zh-CN.md) | Python & TypeScript 零依赖上手（命令执行、文件读写与路径逃逸拦截） | `python3 examples/sdk-quickstart/python_quickstart.py --mock` |
+| [`composable`](examples/composable/README.zh-CN.md) | Python、TypeScript 与 `curl` 按需槽位编排、并发防冲突与授权会话期吊销 | `python3 examples/composable/python_composable_walkthrough.py --mock` |
+| [`agent-integrations`](examples/agent-integrations/README.zh-CN.md) | OpenAI Tool-Calling、LangChain 适配器与浏览器转 Markdown 流水线 | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |
+| [`streaming-viewer`](examples/streaming-viewer/README.zh-CN.md) | 零依赖 WebRTC 实时画面播放器（键鼠与中文接管、会话期吊销、`.webm` 回放） | `python3 examples/streaming-viewer/serve.py` |
+| [`mcp-client`](examples/mcp-client/README.zh-CN.md) | 原生 stdio MCP 客户端，演示动态发现已启用的沙箱能力 | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
+| [`fleet-console`](examples/fleet-console/README.zh-CN.md) | 可选 Solo / Enterprise Fleet 运维台（含实时画面接管、录屏回放与 `-tags nofleet` 裁剪） | `./examples/fleet-console/run-solo-fleet-demo.sh` |
+| [`production-coding`](examples/production-coding/README.zh-CN.md) | 生产四角色 Coding 开箱即用引导（`prod-coding`、角色感知 `doctor` 与 `--live` 端到端验证） | `./examples/production-coding/run.sh --check` |
+| [`deerflow`](examples/deerflow/) | DeerFlow 沙箱后端开箱配置模板（[接入指南](docs/deerflow-integration.zh-CN.md)） | 见 [接入指南](docs/deerflow-integration.zh-CN.md) |
+
+延伸阅读：
+- [5 分钟快速上手](docs/quickstart.zh-CN.md) — MCP Server、Python / TypeScript SDK 与完整入门步骤
+- [可组合能力层指南](docs/composable-capabilities.zh-CN.md) — 按需槽位编排、热重载与 [`examples/composable/`](examples/composable/) 脚本
+- [DeerFlow 沙箱接入指南](docs/deerflow-integration.zh-CN.md) — 开箱即用的 [`examples/deerflow/`](examples/deerflow/) 配置模板
+
+---
+
 ## 系统架构总览
 
 ![Sandbox 系统架构总览](docs/assets/architecture.zh-CN.svg)
 
 更完整的组件分层与动态热插拔时序图请参阅 [架构设计](docs/architecture.zh-CN.md)。
 
----
-
-## 核心能力
+### 核心能力
 
 | 能力领域 | 解决什么问题 | 详细文档 |
 | :--- | :--- | :--- |
@@ -92,63 +209,7 @@
 
 ---
 
-## 快速开始
-
-### 环境要求
-
-- Go 1.26+（参见 `go.mod`）
-- Docker（容器运行时与集成测试）或 Apple Container CLI（macOS 单机开发）
-
-### 本地 10 秒快速体验
-
-```bash
-go build -o sandbox .
-./sandbox init --profile dev --out ./local-dev
-./sandbox doctor --config ./local-dev/config.toml
-./sandbox serve --config ./local-dev/config.toml
-```
-
-或一条命令启动 **交互式实时工作台**、零依赖 SDK 示例与 MCP 客户端演示（完整目录见 [`examples/README.zh-CN.md`](examples/README.zh-CN.md)）：
-
-```bash
-./examples/demo/run-workbench.sh                                          # 交互式实时工作台（桌面 + Chrome + PTY + 能力槽位，推荐）
-./examples/demo/run-real-demo.sh all                                      # 真实 Docker 四形态端到端演示：coding | browser | desktop | full
-./examples/fleet-console/run-solo-fleet-demo.sh                           # 可选只读脱敏 Solo Fleet Console 运维台演示（零 Docker）
-python3 examples/sdk-quickstart/python_quickstart.py --mock               # 零 Docker 跑通 Python SDK 极简上手
-node examples/composable/ts_composable_walkthrough.mjs --mock             # 零 Docker 跑通 TypeScript /composable/* 全链路
-python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend              # 真实 Go cmd/mcp-server stdio 动态能力发现演示
-```
-
-#### 零依赖 SDK 极简预览（Python / TypeScript）
-
-```python
-from sandbox import SandboxClient
-
-client = SandboxClient(endpoint="http://127.0.0.1:8080", api_token="<bearer-token>")
-ws = client.create_workspace("ws-agent-1", ["coding"])
-res = client.exec_in_workspace(ws.id, "python3 --version")          # 自动路由并复用槽位
-client.ensure_capability(ws.id, "browser", if_match=ws.etag)        # 幂等接入插件，共享 /mnt/user-data
-grant = client.issue_slot_grant(ws.id, "vscode", auto_attach=True)  # 懒挂载 + 独立回环 Origin 一次性授权
-client.revoke_grant(grant.grant_id)                                 # 吊销授权并关闭活跃 WebSocket / HTTP 流
-client.destroy_workspace(ws.id, if_match=ws.etag)
-```
-
-#### 示例全景矩阵（Examples Gallery）
-
-| 示例目录 | 展示能力 | 一键体验命令 |
-| :--- | :--- | :--- |
-| [`demo`](examples/demo/README.zh-CN.md) | 交互式工作台（桌面 + Chrome + DevTools + PTY + 能力槽位）与真实 Docker 四形态演示 | `./examples/demo/run-workbench.sh` |
-| [`pod-runtime`](examples/pod-runtime/README.zh-CN.md) | 零 Docker 演示多容器 Pod 运行时、自定义扩展热安装与跨节点增量同步 | `go run ./examples/pod-runtime` |
-| [`sdk-quickstart`](examples/sdk-quickstart/README.zh-CN.md) | Python & TypeScript 零依赖上手（命令执行、文件读写与路径逃逸拦截） | `python3 examples/sdk-quickstart/python_quickstart.py --mock` |
-| [`composable`](examples/composable/README.zh-CN.md) | Python、TypeScript 与 `curl` 按需槽位编排、并发防冲突与授权会话期吊销 | `python3 examples/composable/python_composable_walkthrough.py --mock` |
-| [`agent-integrations`](examples/agent-integrations/README.zh-CN.md) | OpenAI Tool-Calling、LangChain 适配器与浏览器转 Markdown 流水线 | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |
-| [`streaming-viewer`](examples/streaming-viewer/README.zh-CN.md) | 零依赖 WebRTC 实时画面播放器（键鼠与中文接管、会话期吊销、`.webm` 回放） | `python3 examples/streaming-viewer/serve.py` |
-| [`mcp-client`](examples/mcp-client/README.zh-CN.md) | 原生 stdio MCP 客户端，演示动态发现已启用的沙箱能力 | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
-| [`fleet-console`](examples/fleet-console/README.zh-CN.md) | 可选 Solo / Enterprise Fleet 运维台（含实时画面接管、录屏回放与 `-tags nofleet` 裁剪） | `./examples/fleet-console/run-solo-fleet-demo.sh` |
-| [`production-coding`](examples/production-coding/README.zh-CN.md) | 生产四角色 Coding 开箱即用引导（`prod-coding`、角色感知 `doctor` 与 `--live` 端到端验证） | `./examples/production-coding/run.sh --check` |
-| [`deerflow`](examples/deerflow/) | DeerFlow 沙箱后端开箱配置模板（[接入指南](docs/deerflow-integration.zh-CN.md)） | 见 [接入指南](docs/deerflow-integration.zh-CN.md) |
-
-#### 基础设施参考基线（历史 Linux 云主机实测摘要）
+## 基础设施参考基线（历史 Linux 云主机实测摘要）
 
 一键可复现压测套件（[`./benchmarks/run-benchmark.sh`](benchmarks/README.zh-CN.md) · [`./benchmarks/run-deerflow-benchmark.sh`](benchmarks/README.zh-CN.md) · [`./benchmarks/run-peer-benchmark.sh`](benchmarks/run-peer-benchmark.sh) · [完整报告与评测边界](docs/benchmarks.zh-CN.md)）。
 
@@ -164,18 +225,6 @@ client.destroy_workspace(ws.id, if_match=ws.etag)
 *\*`39 ms` 为已启动 `/instances` 容器的首次 `/exec` 延迟（并非服务端 Warm Pool 领取）；真实服务端 Composable Warm Pool 压测请运行 `./benchmarks/run-deerflow-benchmark.sh`。*
 
 完整评测边界与同机层级 C 对比（含 `agent-infra/sandbox`（内置 VS Code + Jupyter）与 `m1k1o/neko`（WebRTC Chromium）实测数据）请参阅 [性能基准与同机对比报告](docs/benchmarks.zh-CN.md)。
-
-或一条命令启动全栈 Docker Compose：
-
-```bash
-docker compose -f deploy/docker-compose.yml up -d
-./examples/curl-quickstart.sh
-```
-
-延伸阅读：
-- [5 分钟快速上手](docs/quickstart.zh-CN.md) — MCP Server、Python / TypeScript SDK 与完整入门步骤
-- [可组合能力层指南](docs/composable-capabilities.zh-CN.md) — 按需槽位编排、热重载与 [`examples/composable/`](examples/composable/) 脚本
-- [DeerFlow 沙箱接入指南](docs/deerflow-integration.zh-CN.md) — 开箱即用的 [`examples/deerflow/`](examples/deerflow/) 配置模板
 
 ---
 
@@ -246,8 +295,10 @@ docker compose -f deploy/docker-compose.yml up -d
 ```bash
 go test -race -shuffle=on -count=1 ./...
 go vet ./...
+go build -tags nofleet -o /dev/null .
 go run ./cmd/verify-contract
 go run ./cmd/verify-product-contract
+go run ./cmd/verify-posture -root .
 ```
 
 集成测试（Docker、PostgreSQL、Valkey 与 E2E）请查阅 [开发指南](docs/development.zh-CN.md)。
@@ -268,3 +319,10 @@ go run ./cmd/verify-product-contract
 
 - **[Microsoft Playwright](https://github.com/microsoft/playwright)**：`profiles/browser/image/chromium-seccomp.json` 基于 Playwright 的 Chromium Docker seccomp 配置按 Apache-2.0 协议派生调整（详见 `profiles/browser/image/NOTICE.chromium-seccomp` 与 `LICENSE.chromium-seccomp`）。
 
+---
+
+## 安全、贡献与许可证
+
+- **安全策略**：发现未修复安全漏洞请遵循 [SECURITY.md](SECURITY.md) 私密上报；完整零信任威胁模型与 L1–L4 验证矩阵见 [docs/security.zh-CN.md](docs/security.zh-CN.md)。
+- **参与贡献**：提交 Pull Request 前请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [AGENTS.md](AGENTS.md)。
+- **开源协议**：本项目基于 [MIT License](LICENSE) 开源。

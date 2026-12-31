@@ -1,32 +1,62 @@
 <p align="center">
-  <img src="docs/assets/logo.png" alt="Sandbox — Composable AI Agent Infrastructure" width="116" />
+  <img src="docs/assets/logo.png" alt="Sandbox — Zero-Trust Composable Linux Sandboxes for AI Agents" width="116" />
 </p>
 
 <h1 align="center">Sandbox</h1>
 
 <p align="center">
-  <strong>Zero-trust Linux container sandboxes for AI Agents — run code, browsers, interactive cloud desktops, VS Code, and Jupyter on demand.</strong><br/>
-  <code>0</code> idle footprint · Same-screen human takeover &amp; mid-session revocation · Contract-locked production APIs
+  <strong>Zero-trust composable Linux sandboxes for AI Agents — run code, cloud browsers, interactive desktops, VS Code, and Jupyter on demand.</strong><br/>
+  <code>13 MiB</code> coding base · <code>0</code> idle slot footprint · Same-screen human takeover &amp; mid-session revocation · Contract-locked Go / Python / TS / MCP surfaces
 </p>
 
 <p align="center">
   <a href="https://github.com/shell-echo/sandbox/actions/workflows/ci.yml"><img src="https://github.com/shell-echo/sandbox/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.26+" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22C55E" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/Runtime-Docker%20%7C%20K8s%20%7C%20Apple%20Container-2496ED" alt="Runtime" />
   <img src="https://img.shields.io/badge/MCP-Native-7C3AED" alt="MCP Native" />
+  <img src="https://img.shields.io/badge/SDKs-Go%20%7C%20Python%20%7C%20TypeScript-18181B" alt="SDKs: Go, Python, TypeScript" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT" /></a>
 </p>
 
 <p align="center">
   <a href="README.zh-CN.md">简体中文</a> &nbsp;·&nbsp;
-  <a href="docs/quickstart.md">Quickstart</a> &nbsp;·&nbsp;
+  <a href="#why-sandbox">Why Sandbox</a> &nbsp;·&nbsp;
+  <a href="#quick-start">Quickstart</a> &nbsp;·&nbsp;
+  <a href="#sdk-preview">SDK Preview</a> &nbsp;·&nbsp;
   <a href="examples/demo/README.md">Examples &amp; Workbench</a> &nbsp;·&nbsp;
   <a href="docs/benchmarks.md">Benchmarks</a> &nbsp;·&nbsp;
   <a href="docs/architecture.md">Architecture</a> &nbsp;·&nbsp;
-  <a href="docs/README.md">Docs</a>
+  <a href="docs/security.md">Security</a> &nbsp;·&nbsp;
+  <a href="docs/README.md">Docs</a> &nbsp;·&nbsp;
+  <a href="https://shell-echo.github.io/sandbox">Docs Site</a>
 </p>
 
-<br/>
+---
+
+## Why Sandbox?
+
+Most AI agent sandboxes force a trade-off between heavyweight multi-gigabyte all-in-one containers that waste memory while idle, or thin host-process wrappers that lack browser/desktop isolation, egress governance, and clean revocation. `sandbox` solves both at the infrastructure boundary:
+
+- **`13 MiB` Composable Core, `0` Idle Footprint**: Start every agent workspace from a `13 MiB` hardened `alpine:3.24` coding base (`169 ms` cold start, `0.63 MiB` avg Docker memory), then plug in `browser`, `desktop`, `vscode`, `jupyter`, or custom `sandbox.capability/v1` plugins on demand sharing `/mnt/user-data` — idle slots auto-reclaim and disabled IDEs consume zero RAM.
+- **Same-Screen Human Takeover & Mid-Session Revocation**: Watch and take over live agent browsers or desktops via zero-dependency WebRTC/RFB (`SandboxViewer`), issue isolated-origin single-use grants for VS Code/Jupyter, and revoke active grants mid-session to drop live HTTP/WS/CDP streams immediately.
+- **Zero-Trust Defense in Depth & Secretless Egress**: Non-root (`1000:1000` / `65532:65532`), read-only rootfs, `--cap-drop ALL`, Seccomp, `O_NOFOLLOW` file confinement, default-deny DNS/HTTP/TLS SNI egress gateway blocking private/IMDS IPs, and out-of-container secret relays so upstream API keys never enter sandbox containers.
+- **Strict Local-vs-Production Contract Separation**: Fast local iteration (`sandbox serve`) stays strictly walled off from contract-locked production roles (`sandbox provider serve`, `sandbox product serve`, `sandbox gateway serve`, `sandbox guest serve`) with fail-closed production gates, mTLS / Ed25519 RPC, and compile-time `-tags nofleet` core stripping.
+- **Agent-Framework Ready Out of the Box**: Ships a native stdio MCP Server with dynamic capability discovery, zero-dependency Python and TypeScript SDKs, seekable VP8 WebM recording, and a drop-in [DeerFlow](https://github.com/bytedance/deer-flow) `SandboxProvider`.
+
+### How Sandbox Compares
+
+| Capability | **Sandbox** | **Monolithic All-in-One Sandboxes** | **Streaming-Only Desktops** | **OS-Level Process Sandboxes** |
+| :--- | :--- | :--- | :--- | :--- |
+| **Idle Footprint & Modularity** | `13 MiB` coding base + on-demand slots (`browser`, `desktop`, `vscode`, `jupyter`, plugins); `0` idle slot cost | Multi-GB single image boots shell, browser & IDEs together | Browser/desktop container only; no composable coding/IDE slots | ~`0 ms` host process wrap; no isolated browser, desktop, or IDE |
+| **Human Takeover & Revocation** | Unified WebRTC/RFB takeover, isolated-origin IDE grants & instant mid-session WS/CDP revocation | Separate tool endpoints; revocation rarely fences live CDP/WS | Multi-user browser/desktop control; no workspace/API control plane | None |
+| **Egress & Secret Isolation** | Built-in DNS/HTTP/SNI egress gateway, IMDS/private IP block & secret-injecting relay | Relies on external cloud firewall / container env vars | External network policy only | Host network or coarse firewall |
+| **Production Governance** | Contract-locked Provider/Product APIs, mTLS/Ed25519, fail-closed prod gates, K8s `RuntimeClass` | Single-tier deployment model | Single-container / room model | Local host confinement only |
+
+See [Architecture — Referenced Projects & Positioning](docs/architecture.md#referenced-projects--positioning) for the detailed layer comparison.
+
+---
+
+## Live Interactive Preview
 
 <p align="center">
   <img src="docs/assets/demos/workbench-demo.gif" alt="Sandbox 6-Scene Interactive Workbench & On-Demand VS Code Walkthrough" width="100%" />
@@ -48,7 +78,7 @@
 | :---: | :---: |
 | ![Real On-Demand JupyterLab over Isolated UDS](docs/assets/demos/jupyter-live.png) | ![Zero-Dependency WebRTC Live Control (SandboxViewer)](docs/assets/demos/webrtc-live-viewer.png) |
 
-`sandbox` is a Go service that gives AI Agents isolated Linux environments for running code, driving browsers, and operating desktops safely.
+---
 
 ## Start Here: Choose Your Adoption Path
 
@@ -64,15 +94,102 @@ Pick the surface that matches your deployment stage—do **not** assume Local de
 
 ---
 
+## Quick Start
+
+### Prerequisites
+
+- **Go 1.26+** (see `go.mod`; CI runs `1.26.8`)
+- **Docker** (for container runtime and integration tests) or **Apple Container CLI** (macOS single-host development)
+- **Python 3.14+** / **Node.js 24 LTS+** (optional, for the zero-dependency Python and TypeScript SDKs)
+
+### Run Locally (10-Second Quickstart)
+
+```bash
+go build -o sandbox .
+./sandbox init --profile dev --out ./local-dev
+./sandbox doctor --config ./local-dev/config.toml
+./sandbox serve --config ./local-dev/config.toml
+```
+
+Or launch the **interactive desktop workbench**, zero-Docker SDK walkthroughs, or Docker Compose stack (full gallery in [`examples/README.md`](examples/README.md)):
+
+```bash
+./examples/demo/run-workbench.sh                                          # Live interactive Web UI (Desktop + Chrome + PTY + Capability Slots)
+./examples/demo/run-real-demo.sh all                                      # Real Docker 4-profile demo: coding | browser | desktop | full
+./examples/fleet-console/run-solo-fleet-demo.sh                           # Optional read-only sanitized Solo Fleet Console (zero-Docker demo)
+python3 examples/sdk-quickstart/python_quickstart.py --mock               # Zero-Docker Python SDK quickstart
+node examples/composable/ts_composable_walkthrough.mjs --mock             # Zero-Docker TypeScript /composable/* walkthrough
+python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend              # Real Go cmd/mcp-server stdio discovery demo
+```
+
+Or start the full Docker Compose stack:
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d
+./examples/curl-quickstart.sh
+```
+
+### SDK Preview
+
+Zero-dependency Python (`sdk/python/`) and TypeScript (`sdk/typescript/`) SDKs share identical composable workspace, optimistic-locking (`If-Match` / generation), and mid-session grant revocation semantics:
+
+**Python (`sdk/python/`)**:
+
+```python
+from sandbox import SandboxClient
+
+client = SandboxClient(endpoint="http://127.0.0.1:8080", api_token="<bearer-token>")
+ws = client.create_workspace("ws-agent-1", ["coding"])
+res = client.exec_in_workspace(ws.id, "python3 --version")          # auto-routes / reuses slot
+client.ensure_capability(ws.id, "browser", if_match=ws.etag)        # idempotent plug-in on shared /mnt/user-data
+grant = client.issue_slot_grant(ws.id, "vscode", auto_attach=True)  # lazy-attach + isolated loopback origin
+client.revoke_grant(grant.grant_id)                                 # revokes grant and closes active WS/HTTP streams
+client.destroy_workspace(ws.id, if_match=ws.etag)
+```
+
+**TypeScript (`sdk/typescript/`)**:
+
+```ts
+import { SandboxClient } from "./sdk/typescript/dist/index.js";
+
+const client = new SandboxClient({ endpoint: "http://127.0.0.1:8080", apiToken: "<bearer-token>" });
+const ws = await client.createWorkspace({ id: "ws-agent-1", capabilities: ["coding"] });
+await client.execInWorkspace(ws.id, { command: "python3 --version", ifMatch: ws.etag });
+await client.ensureCapability(ws.id, "browser", { ifMatch: ws.etag });
+const grant = await client.issueSlotGrant(ws.id, "vscode", { autoAttach: true });
+await client.revokeGrant(grant.grant_id);
+await client.destroyWorkspace(ws.id, { ifMatch: ws.etag });
+```
+
+### Examples Gallery
+
+| Example | What It Showcases | Quick Command |
+| :--- | :--- | :--- |
+| [`demo`](examples/demo/README.md) | Interactive Workbench (Desktop + Chrome + DevTools + PTY + Slots) & 4-profile Docker demo | `./examples/demo/run-workbench.sh` |
+| [`pod-runtime`](examples/pod-runtime/README.md) | Zero-Docker Go walkthrough of multi-container Pod runtime, hot extensions & cross-node sync | `go run ./examples/pod-runtime` |
+| [`sdk-quickstart`](examples/sdk-quickstart/README.md) | Minimal Python & TypeScript SDK quickstarts (exec, file I/O & path-escape guard) | `python3 examples/sdk-quickstart/python_quickstart.py --mock` |
+| [`composable`](examples/composable/README.md) | Python, TypeScript & `curl` on-demand slot orchestration, conflict fencing & mid-session revocation | `python3 examples/composable/python_composable_walkthrough.py --mock` |
+| [`agent-integrations`](examples/agent-integrations/README.md) | OpenAI tool-calling agent, LangChain adapter & browser-to-Markdown pipeline | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |
+| [`streaming-viewer`](examples/streaming-viewer/README.md) | Zero-dependency WebRTC live player (keyboard/mouse & UTF-8 takeover, mid-session revocation, `.webm` playback) | `python3 examples/streaming-viewer/serve.py` |
+| [`mcp-client`](examples/mcp-client/README.md) | Native stdio MCP client demonstrating dynamic discovery of enabled capabilities | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
+| [`fleet-console`](examples/fleet-console/README.md) | Optional Solo / Enterprise Fleet Console (live takeover, playback & `-tags nofleet` stripping) | `./examples/fleet-console/run-solo-fleet-demo.sh` |
+| [`production-coding`](examples/production-coding/README.md) | Turnkey 4-role production Coding onboarding (`prod-coding`, role-aware `doctor` & `--live` E2E) | `./examples/production-coding/run.sh --check` |
+| [`deerflow`](examples/deerflow/) | Drop-in DeerFlow `SandboxProvider` starter configs ([Guide](docs/deerflow-integration.md)) | See [Guide](docs/deerflow-integration.md) |
+
+Further reading:
+- [5-Minute Quickstart](docs/quickstart.md) — MCP Server, Python / TypeScript SDKs, and full setup steps
+- [Composable Capabilities Guide](docs/composable-capabilities.md) — on-demand slot orchestration, hot reload, and [`examples/composable/`](examples/composable/) scripts
+- [DeerFlow Sandbox Integration Guide](docs/deerflow-integration.md) — ready-to-run configs under [`examples/deerflow/`](examples/deerflow/)
+
+---
+
 ## Architecture Overview
 
 ![Sandbox System Architecture](docs/assets/architecture.svg)
 
 See [Architecture](docs/architecture.md) for the detailed component and lifecycle diagrams.
 
----
-
-## Key Capabilities
+### Key Capabilities
 
 | Area | What It Gives You | Docs |
 | :--- | :--- | :--- |
@@ -92,63 +209,7 @@ See [Architecture](docs/architecture.md) for the detailed component and lifecycl
 
 ---
 
-## Quick Start
-
-### Prerequisites
-
-- Go 1.26+ (see `go.mod`)
-- Docker (for container runtime and integration tests) or Apple Container CLI (macOS single-host development)
-
-### Run Locally (10-Second Quickstart)
-
-```bash
-go build -o sandbox .
-./sandbox init --profile dev --out ./local-dev
-./sandbox doctor --config ./local-dev/config.toml
-./sandbox serve --config ./local-dev/config.toml
-```
-
-Or launch the **interactive desktop workbench** or real 4-profile Docker demo (full gallery in [`examples/README.md`](examples/README.md)):
-
-```bash
-./examples/demo/run-workbench.sh                                          # Live interactive Web UI (Desktop + Chrome + PTY + Capability Slots)
-./examples/demo/run-real-demo.sh all                                      # Real Docker 4-profile demo: coding | browser | desktop | full
-./examples/fleet-console/run-solo-fleet-demo.sh                           # Optional read-only sanitized Solo Fleet Console (zero-Docker demo)
-python3 examples/sdk-quickstart/python_quickstart.py --mock               # Zero-Docker Python SDK quickstart
-node examples/composable/ts_composable_walkthrough.mjs --mock             # Zero-Docker TypeScript /composable/* walkthrough
-python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend              # Real Go cmd/mcp-server stdio discovery demo
-```
-
-#### Zero-Dependency SDK Preview (Python & TypeScript)
-
-```python
-from sandbox import SandboxClient
-
-client = SandboxClient(endpoint="http://127.0.0.1:8080", api_token="<bearer-token>")
-ws = client.create_workspace("ws-agent-1", ["coding"])
-res = client.exec_in_workspace(ws.id, "python3 --version")          # auto-routes / reuses slot
-client.ensure_capability(ws.id, "browser", if_match=ws.etag)        # idempotent plug-in on shared /mnt/user-data
-grant = client.issue_slot_grant(ws.id, "vscode", auto_attach=True)  # lazy-attach + isolated loopback origin
-client.revoke_grant(grant.grant_id)                                 # revokes grant and closes active WS/HTTP streams
-client.destroy_workspace(ws.id, if_match=ws.etag)
-```
-
-#### Examples Gallery
-
-| Example | What It Showcases | Quick Command |
-| :--- | :--- | :--- |
-| [`demo`](examples/demo/README.md) | Interactive Workbench (Desktop + Chrome + DevTools + PTY + Slots) & 4-profile Docker demo | `./examples/demo/run-workbench.sh` |
-| [`pod-runtime`](examples/pod-runtime/README.md) | Zero-Docker Go walkthrough of multi-container Pod runtime, hot extensions & cross-node sync | `go run ./examples/pod-runtime` |
-| [`sdk-quickstart`](examples/sdk-quickstart/README.md) | Minimal Python & TypeScript SDK quickstarts (exec, file I/O & path-escape guard) | `python3 examples/sdk-quickstart/python_quickstart.py --mock` |
-| [`composable`](examples/composable/README.md) | Python, TypeScript & `curl` on-demand slot orchestration, conflict fencing & mid-session revocation | `python3 examples/composable/python_composable_walkthrough.py --mock` |
-| [`agent-integrations`](examples/agent-integrations/README.md) | OpenAI tool-calling agent, LangChain adapter & browser-to-Markdown pipeline | `python3 examples/agent-integrations/openai_tool_agent.py --demo` |
-| [`streaming-viewer`](examples/streaming-viewer/README.md) | Zero-dependency WebRTC live player (keyboard/mouse & UTF-8 takeover, mid-session revocation, `.webm` playback) | `python3 examples/streaming-viewer/serve.py` |
-| [`mcp-client`](examples/mcp-client/README.md) | Native stdio MCP client demonstrating dynamic discovery of enabled capabilities | `python3 examples/mcp-client/mcp_stdio_demo.py --mock-backend` |
-| [`fleet-console`](examples/fleet-console/README.md) | Optional Solo / Enterprise Fleet Console (live takeover, playback & `-tags nofleet` stripping) | `./examples/fleet-console/run-solo-fleet-demo.sh` |
-| [`production-coding`](examples/production-coding/README.md) | Turnkey 4-role production Coding onboarding (`prod-coding`, role-aware `doctor` & `--live` E2E) | `./examples/production-coding/run.sh --check` |
-| [`deerflow`](examples/deerflow/) | Drop-in DeerFlow `SandboxProvider` starter configs ([Guide](docs/deerflow-integration.md)) | See [Guide](docs/deerflow-integration.md) |
-
-#### Measured Infrastructure Reference (Historical Cloud Linux Summary)
+## Measured Infrastructure Reference
 
 Reproducible benchmarks ([`./benchmarks/run-benchmark.sh`](benchmarks/README.md) · [`./benchmarks/run-deerflow-benchmark.sh`](benchmarks/README.md) · [`./benchmarks/run-peer-benchmark.sh`](benchmarks/run-peer-benchmark.sh) · [Full Report & Methodology Limits](docs/benchmarks.md)).
 
@@ -164,18 +225,6 @@ Reproducible benchmarks ([`./benchmarks/run-benchmark.sh`](benchmarks/README.md)
 *\*`39 ms` measures first `/exec` against an already-running `/instances` container (not server-side Warm Pool checkout); see `./benchmarks/run-deerflow-benchmark.sh` for real server-side Composable Warm Pool measurements.*
 
 See [Benchmarks & Same-Host Comparison](docs/benchmarks.md) for methodology limits and same-host Tier C comparison against `agent-infra/sandbox` (All-in-One with VS Code + Jupyter) and `m1k1o/neko` (WebRTC Chromium).
-
-Or launch the full stack with Docker Compose:
-
-```bash
-docker compose -f deploy/docker-compose.yml up -d
-./examples/curl-quickstart.sh
-```
-
-Further reading:
-- [5-Minute Quickstart](docs/quickstart.md) — MCP Server, Python / TypeScript SDKs, and full setup steps
-- [Composable Capabilities Guide](docs/composable-capabilities.md) — on-demand slot orchestration, hot reload, and [`examples/composable/`](examples/composable/) scripts
-- [DeerFlow Sandbox Integration Guide](docs/deerflow-integration.md) — ready-to-run configs under [`examples/deerflow/`](examples/deerflow/)
 
 ---
 
@@ -246,8 +295,10 @@ Disabled by default (`fleet.enabled = true` to enable). Run `./examples/fleet-co
 ```bash
 go test -race -shuffle=on -count=1 ./...
 go vet ./...
+go build -tags nofleet -o /dev/null .
 go run ./cmd/verify-contract
 go run ./cmd/verify-product-contract
+go run ./cmd/verify-posture -root .
 ```
 
 See [Development Guide](docs/development.md) for tagged Docker, PostgreSQL, Valkey, and E2E test commands.
@@ -268,3 +319,10 @@ See [Architecture](docs/architecture.md#referenced-projects--positioning) for th
 
 - **[Microsoft Playwright](https://github.com/microsoft/playwright)** — `profiles/browser/image/chromium-seccomp.json` is derived from Playwright's Chromium Docker seccomp profile under the Apache License 2.0 (see `profiles/browser/image/NOTICE.chromium-seccomp` and `profiles/browser/image/LICENSE.chromium-seccomp`).
 
+---
+
+## Security, Contributing & License
+
+- **Security Policy**: Report vulnerabilities privately per [SECURITY.md](SECURITY.md) — see [docs/security.md](docs/security.md) for the full zero-trust threat model and L1–L4 verification matrix.
+- **Contributing**: Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) before opening a pull request.
+- **License**: Released under the [MIT License](LICENSE).
