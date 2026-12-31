@@ -52,10 +52,10 @@ Core invariants:
 2. **Resource Classification Isolation**:
    - Managed Docker containers carry `io.github.shell-echo.sandbox.resource-kind = instance | warm-idle | composable-slot`.
    - `/instances` listing, inspection, execution, and startup recovery strictly ignore `warm-idle` and `composable-slot` containers.
-3. **Native Linux Local Docker UDS Boundary**:
-   - `vscode` and `jupyter` run with `NetworkMode=none`, read-only rootfs, `--cap-drop ALL`, `no-new-privileges:true`, Docker's default seccomp profile, and a per-slot-generation host UDS directory mounted at `/run/sandbox-cap`.
-   - Phase 1 Web IDE UDS support is restricted to **native Linux with a local `unix://` Docker Engine** (macOS/Windows Docker Desktop, remote daemons, and unverified rootless/userns-remap engines fail closed at startup).
-   - Host dialing uses `openat(O_DIRECTORY|O_NOFOLLOW)` + `openat(O_PATH|O_NOFOLLOW)` + `fstat(S_IFSOCK, uid)` + `SO_PEERCRED` + container PID-namespace verification to defeat symlink swaps and TOCTOU races.
+3. **Web IDE / `web-http` Transport Boundary (`linux_uds` vs `docker_exec_mux`)**:
+   - `vscode` and `jupyter` run with `NetworkMode=none`, read-only rootfs, `--cap-drop ALL`, `no-new-privileges:true`, Docker's default seccomp profile, and a per-slot-generation Unix domain socket at `/run/sandbox-cap/cap.sock`.
+   - The default `linux_uds` transport requires **native Linux with a local `unix://` Docker Engine** (macOS/Windows Docker Desktop, remote daemons, and unverified rootless/userns-remap engines fail closed when `linux_uds` is selected). Host dialing uses `openat(O_DIRECTORY|O_NOFOLLOW)` + `openat(O_PATH|O_NOFOLLOW)` + `fstat(S_IFSOCK, uid)` + `SO_PEERCRED` + container PID-namespace verification to defeat symlink swaps and TOCTOU races.
+   - For **macOS Docker Desktop**, remote Docker daemons, gVisor, or Kata (cross-kernel environments), configure `[composable.gateway] transport = "docker_exec_mux"` with a static Linux `sandbox-slot-shim` binary (`slot_shim_binary`, ADR 0066; see [`docs/capability-plugin-standard.md`](capability-plugin-standard.md#92-web-transport-comparison)) to tunnel Web IDE HTTP/WebSocket traffic over Docker `ExecAttach` without publishing container TCP ports.
 4. **Origin-Isolated Web Gateway & Real-Time WebSocket / HTTP Stream Revocation**:
    - Browser traffic is served on a dedicated listener (`[composable.gateway]`, default `127.0.0.1:8085`) using per-slot loopback origins (`http://<slot-alias>.localhost:8085`), isolating both Origin and host-only `HttpOnly` cookies from the management API and sibling slots.
    - Control plane `POST /composable/workspaces/:id/slots/:slot/grants` mints a short-lived one-time Grant (only its SHA-256 hash is stored); the browser redeems it once at `POST /_sandbox/redeem` (which rejects `Origin: null` and `Sec-Fetch-Site: cross-site`). Grant ID revocation mappings are retained for the full lifetime of any minted browser session.
@@ -138,6 +138,10 @@ enabled = false
 | `POST` | `/composable/workspaces/:id/slots` | `composable:rw` | On-demand attach a capability slot |
 | `POST` | `/composable/workspaces/:id/capabilities/:capability/ensure` | `composable:rw` | Idempotent plug-and-play ensure (reuses direct or composite slot, or hot-attaches on demand) |
 | `POST` | `/composable/workspaces/:id/exec` | `composable:rw` | Execute bounded command in Workspace (auto-attaching required capability slot if absent) |
+| `POST` / `GET` | `/composable/workspaces/:id/exec/jobs` | `composable:rw` / `composable:read` | Start or look up async cancellable exec jobs in Workspace (pins slot until terminal state; supports `client_call_id`) |
+| `GET` / `POST` | `/composable/workspaces/:id/exec/jobs/:job_id` (`/stream`, `/cancel`) | `composable:read` / `composable:rw` | Poll, SSE-stream, or actively cancel an async Workspace exec job (reaps tagged process tree per ADR 0058) |
+| `GET` / `PUT` / `DELETE` | `/composable/workspaces/:id/files` | `composable:read` / `composable:rw` | Native binary single-file read, atomic `O_NOFOLLOW` write/append, or regular-file delete under `/mnt/user-data` or `/mnt/projected` (or configured `projected_mount_path`, up to `64 MiB`) |
+| `PUT` / `GET` | `/composable/workspaces/:id/files/archive` | `composable:rw` / `composable:read` | Native host-sanitized tar/gzip upload (with atomic `replace=` & `read_only=true`) or sanitized tar export under `/mnt/user-data` or `/mnt/projected` (or configured `projected_mount_path`) |
 | `POST` | `/composable/workspaces/:id/code/contexts` | `composable:rw` | Start persistent sub-5ms stateful Python kernel inside Workspace (auto-attaching slot if absent) |
 | `GET` | `/composable/workspaces/:id/code/contexts` | `composable:read` | List active stateful Python contexts for a Workspace |
 | `POST` | `/composable/workspaces/:id/code/contexts/:context_id/execute` | `composable:rw` | Run Python code cell in persistent kernel (preserving variables/imports & rich display data) |
@@ -177,7 +181,7 @@ Workspace creation and inspection return a monotonic `generation` field and matc
 
 > **Important**: `DELETE` handlers do **not** read a JSON request body. Always pass `If-Match` and/or `?expected_generation=<n>` on `DELETE` requests so generation preconditions are enforced.
 
-The stdio MCP server (`cmd/mcp-server`) automatically discovers enabled capabilities via `GET /composable/capabilities` and exposes 17 parameterized composable tools (`sandbox_capabilities_list`, `sandbox_network_policies_list`, `sandbox_workspace_egress_events`, `sandbox_workspace_create`, `sandbox_workspace_inspect`, `sandbox_slot_attach`, `sandbox_capability_ensure`, `sandbox_workspace_exec`, `sandbox_workspace_code_context_create`, `sandbox_workspace_code_run`, `sandbox_workspace_code_context_reset`, `sandbox_workspace_code_context_delete`, `sandbox_slot_detach`, `sandbox_snapshot_create`, `sandbox_snapshot_list`, `sandbox_snapshot_restore`, `sandbox_snapshot_delete`) alongside the core instance exec/streaming/stateful-code-interpreter tools. If discovery fails or Composable is disabled, the composable tools are hidden and rejected at call time (fail closed), and backend errors are mapped through a strict allowlist. MCP never exposes long-lived credentials or browser grant issuance.
+The stdio MCP server (`cmd/mcp-server`) automatically discovers enabled capabilities via `GET /composable/capabilities` and exposes 21 parameterized composable tools (`sandbox_capabilities_list`, `sandbox_network_policies_list`, `sandbox_workspace_egress_events`, `sandbox_workspace_create`, `sandbox_workspace_inspect`, `sandbox_slot_attach`, `sandbox_capability_ensure`, `sandbox_workspace_exec`, `sandbox_workspace_code_context_create`, `sandbox_workspace_code_run`, `sandbox_workspace_code_context_reset`, `sandbox_workspace_code_context_delete`, `sandbox_slot_detach`, `sandbox_snapshot_create`, `sandbox_snapshot_list`, `sandbox_snapshot_restore`, `sandbox_snapshot_delete`, `sandbox_workspace_changes`, `sandbox_workspace_file_read`, `sandbox_workspace_file_grep`, `sandbox_workspace_file_write`) alongside the 16 core instance exec/lookup/streaming/stateful-code-interpreter tools (37 MCP tools total). If discovery fails or Composable is disabled, the composable tools are hidden and rejected at call time (fail closed), and backend errors are mapped through a strict allowlist. MCP never exposes long-lived credentials or browser grant issuance.
 
 ---
 
@@ -240,7 +244,7 @@ inject_readonly_banner = true
 }
 ```
 
-- Fake/in-memory drivers, non-graphical capabilities (`coding`, `coding-dev`, `vscode`, `jupyter`), and `full` slots with both `FULL_ENABLE_X11` and `FULL_ENABLE_CDP` disabled all report `frame_capture: false`.
+- Fake/in-memory drivers, non-graphical capabilities (`coding`, `coding-dev`, `coding-data`, `vscode`, `jupyter`), and `full` slots with both `FULL_ENABLE_X11` and `FULL_ENABLE_CDP` disabled all report `frame_capture: false`.
 - For the optional `full` composite capability, `observation_features.frame_capture` and `frame_surfaces` map strictly to the enabled services (`FULL_ENABLE_X11=1` enables `desktop_display`; `FULL_ENABLE_CDP=1` enables `browser_page`; enabling both exposes `["desktop_display", "browser_page"]`). Calling `/frame` against a disabled surface fails closed with `422 slot_not_observable`.
 - Graphical slots with declared surfaces (`desktop`, `browser`, and X11/CDP-enabled `full`) run a bounded startup readiness probe before transitioning to `Ready`, preventing premature `503 frame_surface_unavailable` responses during container boot.
 - Every slot in `GET /composable/workspaces/:id` also exposes its monotonic `slot_generation` so callers can guard reads against slot replacement (`?expected_slot_generation=<n>`).

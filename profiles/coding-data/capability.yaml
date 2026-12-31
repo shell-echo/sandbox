@@ -1,0 +1,34 @@
+apiVersion: sandbox.capability/v1
+kind: Capability
+metadata:
+  id: coding-data
+  version: 1.0.0
+  description: "Lean Debian/glibc developer, data, and document toolchain slot"
+  category: toolchain
+  tags:
+    - glibc
+    - python
+    - node
+    - data
+    - documents
+  maintainer: sandbox
+spec:
+  adapter: exec
+  default_enabled: false
+  runtime:
+    image: "sandbox/coding-data:local"
+    command:
+      - "/bin/sh"
+      - "-c"
+      - "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"
+    working_directory: "/mnt/user-data"
+    tmpfs:
+      "/tmp": "rw,nosuid,nodev,size=256m,mode=1777"
+      "/home/sandbox/.cache": "rw,nosuid,nodev,size=256m,mode=0700"
+      "/mnt/projected": "rw,nosuid,nodev,size=64m,mode=0755"
+  resources:
+    memory_bytes: 2147483648
+    nano_cpus: 2000000000
+    pids_limit: 512
+  workspace:
+    mount_mode: rw

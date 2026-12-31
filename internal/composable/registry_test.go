@@ -502,3 +502,84 @@ func TestCompileUnifiedAccessModesAndWebHTTPExtensionPolicy(t *testing.T) {
 		t.Fatalf("expected ErrPolicyCeilingExceeds for ro capability allowing control, got %v", err)
 	}
 }
+
+func TestRegistryAllowsProjectedTmpfsAndRejectsUnapprovedTmpfs(t *testing.T) {
+	policy := DefaultRuntimePolicy()
+	if _, ok := policy.AllowedTmpfsPaths["/mnt/projected"]; !ok {
+		t.Fatal("expected /mnt/projected in DefaultRuntimePolicy().AllowedTmpfsPaths")
+	}
+
+	reg, err := Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"projected-cap": {
+				Enabled: boolPtr(true),
+				Adapter: "exec",
+				Image:   "alpine:3.24",
+				Command: []string{"/bin/sh", "-c", "sleep 3600"},
+				Tmpfs: map[string]string{
+					"/tmp":           "rw,noexec,nosuid,nodev,size=64m,mode=1777",
+					"/mnt/projected": "rw,nosuid,nodev,size=64m,mode=0755",
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile with /mnt/projected tmpfs: %v", err)
+	}
+	spec, err := reg.GetEnabled("projected-cap")
+	if err != nil || spec.Tmpfs["/mnt/projected"] == "" {
+		t.Fatalf("projected-cap spec = (%+v, %v)", spec, err)
+	}
+
+	// Custom operator-configured projected mount path via AllowProjectedMountPath.
+	customPolicy := DefaultRuntimePolicy()
+	customPolicy.AllowProjectedMountPath("/mnt/assets")
+	customPolicy.AllowProjectedMountPath("/etc")           // invalid, must be ignored
+	customPolicy.AllowProjectedMountPath("/mnt/user-data") // reserved, must be ignored
+	if _, ok := customPolicy.AllowedTmpfsPaths["/mnt/assets"]; !ok {
+		t.Fatal("expected /mnt/assets added by AllowProjectedMountPath")
+	}
+	if _, ok := customPolicy.AllowedTmpfsPaths["/etc"]; ok {
+		t.Fatal("invalid /etc must not be added by AllowProjectedMountPath")
+	}
+	if _, ok := customPolicy.AllowedTmpfsPaths["/mnt/user-data"]; ok {
+		t.Fatal("reserved /mnt/user-data must not be added by AllowProjectedMountPath")
+	}
+	customReg, err := Compile(CompileInput{
+		Policy: customPolicy,
+		Overrides: map[string]config.CapabilityConfig{
+			"assets-cap": {
+				Enabled: boolPtr(true),
+				Adapter: "exec",
+				Image:   "alpine:3.24",
+				Command: []string{"/bin/sh", "-c", "sleep 3600"},
+				Tmpfs: map[string]string{
+					"/tmp":        "rw,noexec,nosuid,nodev,size=64m,mode=1777",
+					"/mnt/assets": "rw,nosuid,nodev,size=32m,mode=0755",
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile with custom /mnt/assets tmpfs: %v", err)
+	}
+	if aSpec, err := customReg.GetEnabled("assets-cap"); err != nil || aSpec.Tmpfs["/mnt/assets"] == "" {
+		t.Fatalf("assets-cap spec = (%+v, %v)", aSpec, err)
+	}
+
+	if _, err := Compile(CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"bad-tmpfs": {
+				Enabled: boolPtr(true),
+				Adapter: "exec",
+				Image:   "alpine:3.24",
+				Command: []string{"/bin/sh", "-c", "sleep 3600"},
+				Tmpfs: map[string]string{
+					"/etc": "rw,nosuid,nodev,size=16m",
+				},
+			},
+		},
+	}); !errors.Is(err, ErrPolicyCeilingExceeds) {
+		t.Fatalf("expected ErrPolicyCeilingExceeds for /etc tmpfs, got %v", err)
+	}
+}

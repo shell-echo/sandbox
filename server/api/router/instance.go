@@ -384,9 +384,25 @@ func instanceResult(inst *instance.Instance, err error) any {
 }
 
 func mapInstanceError(err error) error {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return internal.ErrPayloadTooLarge.Wrap(err)
+	}
 	switch {
-	case errors.Is(err, instance.ErrInvalidSpec):
+	case errors.Is(err, instance.ErrInvalidSpec),
+		errors.Is(err, instance.ErrFilePathInvalid),
+		errors.Is(err, instance.ErrArchiveInvalid):
 		return internal.ErrInstanceInvalidSpec.Wrap(err)
+	case errors.Is(err, instance.ErrFileNotFound):
+		return internal.ErrFileNotFound.Wrap(err)
+	case errors.Is(err, instance.ErrFileIsDirectory):
+		return internal.ErrFileIsDirectory.Wrap(err)
+	case errors.Is(err, instance.ErrFilePermissionDenied):
+		return internal.ErrFilePermissionDenied.Wrap(err)
+	case errors.Is(err, instance.ErrFileSymlinkBlocked):
+		return internal.ErrFileSymlinkBlocked.Wrap(err)
+	case errors.Is(err, instance.ErrFileTooLarge):
+		return internal.ErrPayloadTooLarge.Wrap(err)
 	case errors.Is(err, instance.ErrNotFound):
 		return internal.ErrInstanceNotFound.Wrap(err)
 	case errors.Is(err, instance.ErrAlreadyExists):
@@ -399,7 +415,9 @@ func mapInstanceError(err error) error {
 		return internal.ErrInstanceWorkspaceBusy.Wrap(err)
 	case errors.Is(err, instance.ErrWorkspaceProtected):
 		return internal.ErrInstanceWorkspaceProtected.Wrap(err)
-	case errors.Is(err, instance.ErrCodeInterpreterUnsupported):
+	case errors.Is(err, instance.ErrCodeInterpreterUnsupported),
+		errors.Is(err, instance.ErrFileTransferUnsupported),
+		errors.Is(err, instance.ErrExecUnsupported):
 		return internal.ErrInstanceUnsupported.Wrap(err)
 	default:
 		return internal.ErrSystem.Wrap(err)

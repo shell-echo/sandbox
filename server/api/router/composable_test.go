@@ -1,12 +1,14 @@
 package router
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -557,5 +559,288 @@ func TestDecodeStrictComposableJSONFieldCapAndCanonicalFoldKey(t *testing.T) {
 	err65 := decodeStrictComposableJSON(&gonic.Context{Context: gc65}, &dto, false)
 	if err65 == nil || !strings.Contains(err65.Error(), "too many JSON fields") {
 		t.Fatalf("65 fields must fail with field-cap error, got %v", err65)
+	}
+}
+
+type fakeVFSAllocator struct {
+	vfs *fake.Driver
+}
+
+func (a *fakeVFSAllocator) Allocate(ctx context.Context, req composable.AllocationRequest) (composable.AllocationResult, error) {
+	_ = a.vfs.Remove(ctx, req.SlotID)
+	if err := a.vfs.Create(ctx, req.SlotID, instance.Spec{Name: req.Spec.ID, Workload: instance.WorkloadShell}); err != nil {
+		return composable.AllocationResult{}, err
+	}
+	if err := a.vfs.Start(ctx, req.SlotID); err != nil {
+		return composable.AllocationResult{}, err
+	}
+	return composable.AllocationResult{SlotID: req.SlotID, ResourceKind: composable.ResourceKindComposableSlot}, nil
+}
+
+func (a *fakeVFSAllocator) DestroySlot(ctx context.Context, slotID string, _ composable.DestroySlotRequest) error {
+	return a.vfs.Remove(ctx, slotID)
+}
+
+type routerStreamExecStub struct {
+	started  chan struct{}
+	canceled chan struct{}
+}
+
+func (s *routerStreamExecStub) ExecStreamInSlot(ctx context.Context, _, _ string, req instance.ExecRequest, stdout, stderr io.Writer) (int, error) {
+	if req.Command == "fast-stream" {
+		_, _ = io.WriteString(stdout, "hello-sse\n")
+		_, _ = io.WriteString(stderr, "warn-sse\n")
+		return 0, nil
+	}
+	_, _ = io.WriteString(stdout, "blocking\n")
+	if s.started != nil {
+		select {
+		case <-s.started:
+		default:
+			close(s.started)
+		}
+	}
+	<-ctx.Done()
+	if s.canceled != nil {
+		select {
+		case <-s.canceled:
+		default:
+			close(s.canceled)
+		}
+	}
+	return 0, ctx.Err()
+}
+
+func TestComposableRouterFilesArchiveAndAsyncExecJobs(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	enabled := true
+	reg, err := composable.Compile(composable.CompileInput{
+		Overrides: map[string]config.CapabilityConfig{
+			"coding-dev": {Enabled: &enabled, Image: "sandbox/coding-dev:local"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakeVFS := fake.NewDriver()
+	streamStub := &routerStreamExecStub{
+		started:  make(chan struct{}),
+		canceled: make(chan struct{}),
+	}
+	mgr, err := composable.NewManager(
+		nil,
+		composable.WithRegistry(reg),
+		composable.WithRichAllocator(&fakeVFSAllocator{vfs: fakeVFS}),
+		composable.WithSlotFileTransfer(fakeVFS),
+		composable.WithSlotStreamExecutor(streamStub),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tokRW := "tok-rw"
+	tokRD := "tok-rd"
+	tokOther := "tok-other"
+	credJSON, _ := json.Marshal(map[string]any{
+		"version": 1,
+		"principals": []map[string]any{
+			{
+				"subject":      "alice",
+				"tenant_id":    "tenant-a",
+				"token_sha256": shaHex(tokRW),
+				"scopes":       []string{middleware.ScopeComposableRd, middleware.ScopeComposableRW},
+			},
+			{
+				"subject":      "alice-ro",
+				"tenant_id":    "tenant-a",
+				"token_sha256": shaHex(tokRD),
+				"scopes":       []string{middleware.ScopeComposableRd},
+			},
+			{
+				"subject":      "bob",
+				"tenant_id":    "tenant-b",
+				"token_sha256": shaHex(tokOther),
+				"scopes":       []string{middleware.ScopeComposableRd, middleware.ScopeComposableRW},
+			},
+		},
+	})
+	auth, err := middleware.ParseLocalAuthenticator(credJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instSvc, err := instance.NewService(memory.NewRepository(), fake.NewDriver())
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := gonic.New()
+	engine.Use(middleware.BodyLimitWithOverrides(
+		64<<10,
+		middleware.RouteBodyLimit{Method: http.MethodPut, FullPath: "/composable/workspaces/:id/files", MaxBytes: instance.MaxFileTransferBytes},
+		middleware.RouteBodyLimit{Method: http.MethodPut, FullPath: "/composable/workspaces/:id/files/archive", MaxBytes: instance.MaxFileTransferBytes},
+	))
+	engine.Use(middleware.RequireLocalAuth(auth))
+	engine.Use(middleware.Response(false))
+	InitWithComposable(engine, instSvc, &ComposableDeps{Manager: mgr})
+
+	doRaw := func(method, path, token, ct string, body []byte) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, bytes.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if ct != "" {
+			req.Header.Set("Content-Type", ct)
+		}
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Create workspace.
+	rec := doRaw(http.MethodPost, "/composable/workspaces", tokRW, "application/json", []byte(`{"id":"ws-io","capabilities":["coding"]}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create workspace = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 1. Scope checks: read-only principal gets 403 on PUT/DELETE files & POST exec jobs/cancel.
+	if r := doRaw(http.MethodPut, "/composable/workspaces/ws-io/files?path=/mnt/user-data/a.bin", tokRD, "application/octet-stream", []byte("x")); r.Code != http.StatusForbidden {
+		t.Fatalf("rd PUT file = %d, want 403", r.Code)
+	}
+	if r := doRaw(http.MethodPost, "/composable/workspaces/ws-io/exec/jobs", tokRD, "application/json", []byte(`{"command":"fast-stream"}`)); r.Code != http.StatusForbidden {
+		t.Fatalf("rd POST exec/jobs = %d, want 403", r.Code)
+	}
+
+	// 1b. Read-only GET /files* targeting an unattached capability MUST return 404
+	// and MUST NOT cold-attach/spawn a new slot container!
+	if r := doRaw(http.MethodGet, "/composable/workspaces/ws-io/files?path=/mnt/user-data/big.bin&capability=coding-dev", tokRD, "", nil); r.Code != http.StatusNotFound {
+		t.Fatalf("rd GET file unattached coding-dev = %d %s, want 404", r.Code, r.Body.String())
+	}
+	if r := doRaw(http.MethodGet, "/composable/workspaces/ws-io/files/archive?path=/mnt/user-data&capability=coding-dev", tokRD, "", nil); r.Code != http.StatusNotFound {
+		t.Fatalf("rd GET archive unattached coding-dev = %d %s, want 404", r.Code, r.Body.String())
+	}
+	if wsRec := doRaw(http.MethodGet, "/composable/workspaces/ws-io", tokRD, "", nil); wsRec.Code != http.StatusOK {
+		t.Fatalf("GET workspace = %d %s", wsRec.Code, wsRec.Body.String())
+	} else if strings.Contains(wsRec.Body.String(), `"coding-dev"`) {
+		t.Fatalf("composable:read GET /files* unexpectedly cold-attached coding-dev slot: %s", wsRec.Body.String())
+	}
+
+	// 2. PUT > 64 KiB file succeeds and returns workspace_generation; GET succeeds with rd scope and header.
+	big := bytes.Repeat([]byte{0x00, 0xfe, 'x', 'y'}, 25<<10) // 100 KiB
+	putRec := doRaw(http.MethodPut, "/composable/workspaces/ws-io/files?path=/mnt/user-data/big.bin", tokRW, "application/octet-stream", big)
+	if putRec.Code != http.StatusOK || !strings.Contains(putRec.Body.String(), `"workspace_generation":1`) {
+		t.Fatalf("PUT ws file = %d %s", putRec.Code, putRec.Body.String())
+	}
+	getRec := doRaw(http.MethodGet, "/composable/workspaces/ws-io/files?path=/mnt/user-data/big.bin", tokRD, "", nil)
+	if getRec.Code != http.StatusOK || getRec.Header().Get("X-Sandbox-Workspace-Generation") != "1" || !bytes.Equal(getRec.Body.Bytes(), big) {
+		t.Fatalf("GET ws file = %d gen=%q len=%d", getRec.Code, getRec.Header().Get("X-Sandbox-Workspace-Generation"), getRec.Body.Len())
+	}
+
+	// Cross-tenant 404 & stale generation 409.
+	if r := doRaw(http.MethodGet, "/composable/workspaces/ws-io/files?path=/mnt/user-data/big.bin", tokOther, "", nil); r.Code != http.StatusNotFound {
+		t.Fatalf("cross-tenant GET ws file = %d, want 404", r.Code)
+	}
+	if r := doRaw(http.MethodDelete, "/composable/workspaces/ws-io/files?path=/mnt/user-data/big.bin&expected_generation=99", tokRW, "", nil); r.Code != http.StatusConflict {
+		t.Fatalf("stale generation DELETE ws file = %d, want 409 body=%s", r.Code, r.Body.String())
+	}
+
+	// 3. Archive PUT/GET on /mnt/projected.
+	var tarBuf bytes.Buffer
+	tw := tar.NewWriter(&tarBuf)
+	_ = tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "public/b.md", Mode: 0o644, Size: 5})
+	_, _ = tw.Write([]byte("hello"))
+	_ = tw.Close()
+	arcPut := doRaw(http.MethodPut, "/composable/workspaces/ws-io/files/archive?dest=/mnt/projected&replace=public,custom&read_only=true", tokRW, "application/x-tar", tarBuf.Bytes())
+	if arcPut.Code != http.StatusOK || !strings.Contains(arcPut.Body.String(), `"workspace_generation":1`) {
+		t.Fatalf("PUT ws archive = %d %s", arcPut.Code, arcPut.Body.String())
+	}
+	arcGet := doRaw(http.MethodGet, "/composable/workspaces/ws-io/files/archive?path=/mnt/projected", tokRD, "", nil)
+	if arcGet.Code != http.StatusOK || arcGet.Header().Get("X-Sandbox-Workspace-Generation") != "1" || arcGet.Header().Get("Content-Type") != "application/x-tar" {
+		t.Fatalf("GET ws archive = %d headers=%+v", arcGet.Code, arcGet.Header())
+	}
+
+	// 4. Async exec job start + lookup by client_call_id + SSE stream.
+	startRec := doRaw(http.MethodPost, "/composable/workspaces/ws-io/exec/jobs", tokRW, "application/json", []byte(`{"command":"fast-stream","client_call_id":"call-sse-1"}`))
+	if startRec.Code != http.StatusOK {
+		t.Fatalf("POST exec/jobs = %d %s", startRec.Code, startRec.Body.String())
+	}
+	var startEnv struct {
+		Data composable.WorkspaceExecJobSnapshot `json:"data"`
+	}
+	if err := json.Unmarshal(startRec.Body.Bytes(), &startEnv); err != nil || startEnv.Data.JobID == "" {
+		t.Fatalf("decode start job: %v body=%s", err, startRec.Body.String())
+	}
+	jobID := startEnv.Data.JobID
+
+	streamRec := doRaw(http.MethodGet, "/composable/workspaces/ws-io/exec/jobs/"+jobID+"/stream", tokRD, "", nil)
+	if streamRec.Code != http.StatusOK || !strings.Contains(streamRec.Header().Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("GET exec/jobs stream = %d headers=%+v body=%s", streamRec.Code, streamRec.Header(), streamRec.Body.String())
+	}
+	sseBody := streamRec.Body.String()
+	if !strings.Contains(sseBody, "event: chunk") || !strings.Contains(sseBody, "hello-sse") || !strings.Contains(sseBody, "event: done") {
+		t.Fatalf("unexpected SSE stream body:\n%s", sseBody)
+	}
+
+	lookupRec := doRaw(http.MethodGet, "/composable/workspaces/ws-io/exec/jobs?client_call_id=call-sse-1", tokRD, "", nil)
+	if lookupRec.Code != http.StatusOK || !strings.Contains(lookupRec.Body.String(), jobID) {
+		t.Fatalf("lookup by client_call_id = %d %s", lookupRec.Code, lookupRec.Body.String())
+	}
+	if r := doRaw(http.MethodGet, "/composable/workspaces/ws-io/exec/jobs/"+jobID, tokOther, "", nil); r.Code != http.StatusNotFound {
+		t.Fatalf("cross-tenant poll job = %d, want 404", r.Code)
+	}
+
+	// 5. Async exec job cancellation triggers context cancellation inside slot executor.
+	blockRec := doRaw(http.MethodPost, "/composable/workspaces/ws-io/exec/jobs", tokRW, "application/json", []byte(`{"command":"sleep 60"}`))
+	if blockRec.Code != http.StatusOK {
+		t.Fatalf("POST blocking exec/jobs = %d %s", blockRec.Code, blockRec.Body.String())
+	}
+	var blockEnv struct {
+		Data composable.WorkspaceExecJobSnapshot `json:"data"`
+	}
+	_ = json.Unmarshal(blockRec.Body.Bytes(), &blockEnv)
+	<-streamStub.started
+
+	if r := doRaw(http.MethodPost, "/composable/workspaces/ws-io/exec/jobs/"+blockEnv.Data.JobID+"/cancel", tokRD, "", nil); r.Code != http.StatusForbidden {
+		t.Fatalf("rd cancel = %d, want 403", r.Code)
+	}
+	cancelRec := doRaw(http.MethodPost, "/composable/workspaces/ws-io/exec/jobs/"+blockEnv.Data.JobID+"/cancel", tokRW, "", nil)
+	if cancelRec.Code != http.StatusOK {
+		t.Fatalf("POST cancel = %d %s", cancelRec.Code, cancelRec.Body.String())
+	}
+	select {
+	case <-streamStub.canceled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for slot stream exec cancellation")
+	}
+}
+
+type deadlineTrackingResponseWriter struct {
+	*httptest.ResponseRecorder
+	readDeadlines  []time.Time
+	writeDeadlines []time.Time
+}
+
+func (w *deadlineTrackingResponseWriter) SetReadDeadline(d time.Time) error {
+	w.readDeadlines = append(w.readDeadlines, d)
+	return nil
+}
+
+func (w *deadlineTrackingResponseWriter) SetWriteDeadline(d time.Time) error {
+	w.writeDeadlines = append(w.writeDeadlines, d)
+	return nil
+}
+
+func TestExtendFileTransferDeadlinesResetsWriteDeadlineOnExit(t *testing.T) {
+	rw := &deadlineTrackingResponseWriter{ResponseRecorder: httptest.NewRecorder()}
+	func() {
+		defer extendFileTransferDeadlines(rw)()
+		if len(rw.writeDeadlines) != 1 || rw.writeDeadlines[0].IsZero() {
+			t.Fatalf("expected non-zero write deadline while handler runs, got %v", rw.writeDeadlines)
+		}
+		if len(rw.readDeadlines) != 1 || rw.readDeadlines[0].IsZero() {
+			t.Fatalf("expected non-zero read deadline while handler runs, got %v", rw.readDeadlines)
+		}
+	}()
+	if len(rw.writeDeadlines) != 2 || !rw.writeDeadlines[1].IsZero() {
+		t.Fatalf("expected write deadline reset to zero on handler exit (keep-alive safety), got %v", rw.writeDeadlines)
 	}
 }

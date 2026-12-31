@@ -1815,12 +1815,30 @@ func decodeStrictComposableJSON(c *gonic.Context, dst any, optional bool) error 
 }
 
 func mapComposableError(err error) error {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return internal.ErrPayloadTooLarge.Wrap(err)
+	}
 	switch {
 	case errors.Is(err, composable.ErrSlotExecUnsupported),
 		errors.Is(err, composable.ErrWorkspaceCodeUnsupported),
-		errors.Is(err, instance.ErrExecUnsupported):
+		errors.Is(err, instance.ErrExecUnsupported),
+		errors.Is(err, instance.ErrFileTransferUnsupported):
 		return internal.ErrInstanceUnsupported.Wrap(err)
-	case errors.Is(err, composable.ErrInvalidWorkspace),
+	case errors.Is(err, instance.ErrFileNotFound):
+		return internal.ErrFileNotFound.Wrap(err)
+	case errors.Is(err, instance.ErrFileIsDirectory):
+		return internal.ErrFileIsDirectory.Wrap(err)
+	case errors.Is(err, instance.ErrFilePermissionDenied):
+		return internal.ErrFilePermissionDenied.Wrap(err)
+	case errors.Is(err, instance.ErrFileSymlinkBlocked):
+		return internal.ErrFileSymlinkBlocked.Wrap(err)
+	case errors.Is(err, instance.ErrFileTooLarge):
+		return internal.ErrPayloadTooLarge.Wrap(err)
+	case errors.Is(err, instance.ErrFilePathInvalid),
+		errors.Is(err, instance.ErrArchiveInvalid),
+		errors.Is(err, instance.ErrInvalidSpec),
+		errors.Is(err, composable.ErrInvalidWorkspace),
 		errors.Is(err, composable.ErrUnknownCapability),
 		errors.Is(err, composable.ErrCapabilityDisabled),
 		errors.Is(err, workspace.ErrMultiSlotUnsupported):
@@ -1832,7 +1850,8 @@ func mapComposableError(err error) error {
 		errors.Is(err, gateway.ErrGrantNotFound),
 		errors.Is(err, gateway.ErrSlotUnavailable):
 		return internal.ErrInstanceNotFound.Wrap(err)
-	case errors.Is(err, composable.ErrWorkspaceExists):
+	case errors.Is(err, composable.ErrWorkspaceExists),
+		errors.Is(err, instance.ErrAlreadyExists):
 		return internal.ErrInstanceAlreadyExists.Wrap(err)
 	case errors.Is(err, composable.ErrWorkspaceBusy),
 		errors.Is(err, composable.ErrStaleGeneration),

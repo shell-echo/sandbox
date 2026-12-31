@@ -25,12 +25,32 @@ type WorkspaceEgressEvents struct {
 	TotalRecorded   int64                   `json:"total_recorded"`
 }
 
+// ObservedEgressCounts captures strictly closed-enum egress decision counts
+// and closed-enum last-blocked metadata for one workspace. Raw Host, SNI, IP,
+// and URL fields are NEVER exposed.
+type ObservedEgressCounts struct {
+	Allowed           int64
+	Denied            int64
+	QuotaExceeded     int64
+	Revoked           int64
+	Errors            int64
+	LastBlockedReason string
+	LastBlockedAt     time.Time
+}
+
 type wsEgressRing struct {
-	events          []egresscore.AuditEvent
-	droppedAllow    int64
-	droppedCritical int64
-	totalRecorded   int64
-	lastUpdated     time.Time
+	events            []egresscore.AuditEvent
+	droppedAllow      int64
+	droppedCritical   int64
+	totalRecorded     int64
+	allowedCount      int64
+	deniedCount       int64
+	quotaExceeded     int64
+	revokedCount      int64
+	errorCount        int64
+	lastBlockedReason string
+	lastBlockedAt     time.Time
+	lastUpdated       time.Time
 }
 
 // EgressEventStore retains bounded per-workspace sanitized egress audit trails
@@ -78,6 +98,26 @@ func (s *EgressEventStore) Emit(_ context.Context, ev egresscore.AuditEvent) err
 	}
 	ring.lastUpdated = ev.Timestamp
 	ring.totalRecorded++
+	switch ev.Decision {
+	case egresscore.DecisionAllow:
+		ring.allowedCount++
+	case egresscore.DecisionDeny:
+		ring.deniedCount++
+		ring.lastBlockedReason = sanitizeClosedEgressReason(ev.Reason)
+		ring.lastBlockedAt = ev.Timestamp
+	case egresscore.DecisionQuotaExceeded:
+		ring.quotaExceeded++
+		ring.lastBlockedReason = sanitizeClosedEgressReason(ev.Reason)
+		ring.lastBlockedAt = ev.Timestamp
+	case egresscore.DecisionRevoke:
+		ring.revokedCount++
+		ring.lastBlockedReason = sanitizeClosedEgressReason(ev.Reason)
+		ring.lastBlockedAt = ev.Timestamp
+	case egresscore.DecisionError:
+		ring.errorCount++
+		ring.lastBlockedReason = sanitizeClosedEgressReason(ev.Reason)
+		ring.lastBlockedAt = ev.Timestamp
+	}
 
 	if len(ring.events) < s.maxPerWS {
 		ring.events = append(ring.events, ev)
@@ -141,6 +181,33 @@ func (s *EgressEventStore) List(tenantID, workspaceID string, limit int) Workspa
 	out.Events = make([]egresscore.AuditEvent, n-start)
 	copy(out.Events, ring.events[start:])
 	return out
+}
+
+// ObserveCounts returns strictly read-only closed-enum decision counts and
+// closed-enum last-blocked metadata for (tenantID, workspaceID) without ever
+// returning raw hosts, SNIs, IPs, or diagnostic messages.
+func (s *EgressEventStore) ObserveCounts(tenantID, workspaceID string) ObservedEgressCounts {
+	if s == nil || workspaceID == "" {
+		return ObservedEgressCounts{}
+	}
+	key := WorkspaceStoreKey(tenantID, workspaceID)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	ring, ok := s.byWorkspace[key]
+	if !ok {
+		return ObservedEgressCounts{}
+	}
+	return ObservedEgressCounts{
+		Allowed:           ring.allowedCount,
+		Denied:            ring.deniedCount,
+		QuotaExceeded:     ring.quotaExceeded,
+		Revoked:           ring.revokedCount,
+		Errors:            ring.errorCount,
+		LastBlockedReason: ring.lastBlockedReason,
+		LastBlockedAt:     ring.lastBlockedAt,
+	}
 }
 
 // ClearWorkspace removes all buffered egress audit events for a destroyed workspace.

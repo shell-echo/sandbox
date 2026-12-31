@@ -147,6 +147,14 @@ func WithLifecycleMetrics(metrics LifecycleMetrics) ManagerOption {
 	}
 }
 
+// WithIsolationProfile records the runtime isolation profile emitted to
+// LifecycleMetrics ("standard" | "hardened" | "microvm" | "unknown").
+func WithIsolationProfile(profile string) ManagerOption {
+	return func(m *Manager) {
+		m.setIsolationProfile(profile)
+	}
+}
+
 // SetLifecycleSummaryObserver registers an optional read-only sanitized
 // observer for hibernation and erasure watermarks (ADR 0062).
 func (m *Manager) SetLifecycleSummaryObserver(obs LifecycleSummaryObserver) {
@@ -398,7 +406,7 @@ func (m *Manager) adoptCommittedSlotQuota(ctx context.Context, tenantID, ownerSu
 
 func (m *Manager) observeSlotActivated(capID string) {
 	if m.lifecycleMetrics != nil {
-		m.lifecycleMetrics.AddActiveSlot(capID, "standard", 1)
+		m.lifecycleMetrics.AddActiveSlot(capID, m.effectiveIsolationProfile(), 1)
 	}
 }
 
@@ -419,7 +427,7 @@ func (m *Manager) releaseSlotQuotaByID(ctx context.Context, tenantID, workspaceI
 		}
 	}
 	if wasActive && m.lifecycleMetrics != nil {
-		m.lifecycleMetrics.AddActiveSlot(capID, "standard", -1)
+		m.lifecycleMetrics.AddActiveSlot(capID, m.effectiveIsolationProfile(), -1)
 	}
 	return err
 }

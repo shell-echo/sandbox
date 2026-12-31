@@ -22,6 +22,7 @@ var builtinCapabilityFS embed.FS
 var ExpectedBuiltinIDs = []string{
 	"browser",
 	"coding",
+	"coding-data",
 	"coding-dev",
 	"desktop",
 	"full",

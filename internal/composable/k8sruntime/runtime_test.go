@@ -514,17 +514,17 @@ func TestK8sRuntimeNonDisruptiveAttachViewBFFSlotPreparedAndExtensions(t *testin
 
 	// 4. Tier-2 ExtensionRuntime install & remove over supervisor without Pod restart!
 	digest, err := rt.InstallExtension(ctx, "slot-coding-1", codingRes.RuntimeRef, composable.ExtensionBundleSpec{
-		Name:       "my-skill",
+		Name:       "my-bundle",
 		Version:    "1.0.0",
-		Provenance: "registry:internal/my-skill",
+		Provenance: "registry:internal/my-bundle",
 		Files: []composable.ExtensionBundleFile{
-			{Path: "run.sh", Executable: true, Content: []byte("#!/bin/sh\necho skill\n")},
+			{Path: "run.sh", Executable: true, Content: []byte("#!/bin/sh\necho bundle\n")},
 		},
 	})
 	if err != nil || !strings.HasPrefix(digest, "sha256:") {
 		t.Fatalf("InstallExtension = (%q, %v)", digest, err)
 	}
-	if err := rt.RemoveExtension(ctx, "slot-coding-1", codingRes.RuntimeRef, "my-skill"); err != nil {
+	if err := rt.RemoveExtension(ctx, "slot-coding-1", codingRes.RuntimeRef, "my-bundle"); err != nil {
 		t.Fatalf("RemoveExtension: %v", err)
 	}
 

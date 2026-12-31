@@ -18,7 +18,7 @@ This document is the authoritative authoring, configuration, API integration, an
 | Extension Layer | Status | Best Fit | Deliverable | Key Boundaries |
 | :--- | :--- | :--- | :--- | :--- |
 | **A. Container Capability Plugin (`sandbox.capability/v1`, Primary)** | **Local Available** | Language toolchains (Python/Go/Node/Flutter), headless/web Office suites, isolated third-party MCP servers, custom web tools | `capability.yaml` + hardened OCI image (zero `sandbox` Go code changes) | Hardened container slot, on-demand attach, idle reclamation, supports `exec` / `web-http` / `cdp` / `desktop` |
-| **B. Immutable Read-Only Extension Bundle (`podruntime/extensions`)** | **Deployment-Specific (Pod Runtime)** | Lightweight scripts, CLI helpers, libraries, Agent skills (zero image rebuild) | Content-addressed bundle (`POST /v1/extensions/install`) | Stored at `.versions/<name>/<64-hex-sha256>` + atomic symlink + optional `Provenance` allowlist; Manager allows 1024 files / `64 MiB`, while `podruntime/supervisor` defaults to a **`4 MiB` HTTP JSON body limit** (`16 MiB` auth limit); kernel `ReadOnly: true` mount at `/extensions` in `worker`/`browser` |
+| **B. Immutable Read-Only Extension Bundle (`podruntime/extensions`)** | **Deployment-Specific (Pod Runtime)** | Lightweight scripts, CLI helpers, libraries, read-only bundles (zero image rebuild) | Content-addressed bundle (`POST /v1/extensions/install`) | Stored at `.versions/<name>/<64-hex-sha256>` + atomic symlink + optional `Provenance` allowlist; Manager allows 1024 files / `64 MiB`, while `podruntime/supervisor` defaults to a **`4 MiB` HTTP JSON body limit** (`16 MiB` auth limit); kernel `ReadOnly: true` mount at `/extensions` in `worker`/`browser` |
 | **C. Supervisor Compile-Time Extensions (Go)** | **Internal Go API** | Custom authenticated RPC endpoints, exec audit/policy hooks | Embed `podruntime/supervisor` (`RegisterExtensionHandler` / `ExecHook`) | Inherits Supervisor mutual Ed25519 auth & replay protection (trusted compile-time code only) |
 | **D. Hardened Kubernetes Sidecars** | **Deployment-Specific (K8s Driver)** | Pod-coupled helper containers inside a `RuntimePod` | `driver/kubernetes.RuntimePodPlan.ExtraContainers` | Inherits non-root, read-only rootfs, `CapDrop: ALL`, and selective RO mounts; does **not** automatically receive Supervisor Ed25519 RPC handlers |
 
@@ -33,10 +33,10 @@ This document is the authoritative authoring, configuration, API integration, an
 
 ### 1.3 Parity & 5 Explicit Differences Between Built-In and External Plugins
 
-Across the `/composable/*` pipeline, external plugins share the exact same parser, compiler, and runtime drivers as the 7 built-ins. The **5 explicit code-level differences** are:
+Across the `/composable/*` pipeline, external plugins share the exact same parser, compiler, and runtime drivers as the 8 built-ins. The **5 explicit code-level differences** are:
 
 1. **Never auto-enabled**: `default_enabled: true` is ignored for external plugins; enable explicitly via `composable.enabled_plugins` or `[capabilities.<id>]`.
-2. **Built-in ID shadowing forbidden**: External plugins cannot reuse `coding`, `coding-dev`, `browser`, `desktop`, `full`, `vscode`, or `jupyter`; override built-ins via TOML `[capabilities.<id>]`.
+2. **Built-in ID shadowing forbidden**: External plugins cannot reuse `coding`, `coding-dev`, `coding-data`, `browser`, `desktop`, `full`, `vscode`, or `jupyter`; override built-ins via TOML `[capabilities.<id>]`.
 3. **Default fallback target**: Omitting `capability` on `POST .../exec` or `/code/contexts` defaults to `coding`; external capabilities must be named explicitly (or resolved via `provides`).
 4. **Update workflow**: Built-in manifests are embedded via `//go:embed`; external plugins live in `plugins_dir` and update Registry definitions via hot reload.
 5. **Built-in-specific hooks**: Adding a new host protocol adapter (such as `web-vscode`/`web-jupyter`) requires code in `sandbox`; Docker custom Chromium seccomp injection currently matches only specific built-in IDs and env flags (see Section 4.6).
@@ -249,7 +249,7 @@ Hosts (especially under POSIX storage) may run containers under any numeric `com
 ### 4.3 `tmpfs` Allowlist, Auto-Ownership & Toolchain Cache Strategy
 
 **Allowed `tmpfs` paths**:
-- Fixed roots: `/tmp`, `/var/tmp`, `/run`, `/home/sandbox/.cache`, `/home/sandbox/.config`, `/home/sandbox/.local`, `/home/sandbox/.ipython`, `/home/sandbox/.jupyter`, `/home/sandbox/.vscode`, `/tmp/.X11-unix`;
+- Fixed roots: `/tmp`, `/var/tmp`, `/run`, `/mnt/projected` (plus any operator-configured single-segment `projected_mount_path` under `/mnt/<name>` distinct from `/mnt/user-data`), `/home/sandbox/.cache`, `/home/sandbox/.config`, `/home/sandbox/.local`, `/home/sandbox/.ipython`, `/home/sandbox/.jupyter`, `/home/sandbox/.vscode`, `/tmp/.X11-unix`;
 - Single-level dot-directories under `/home/sandbox/` matching `^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$` (e.g. `/home/sandbox/.npm`, `/home/sandbox/.gradle`, `/home/sandbox/.cargo`);
 - 1–2 segment subpaths under `/home/sandbox/.cache/` matching the same segment pattern;
 - **Special case**: When `workspace.mount_mode: none`, `/mnt/user-data` is also allowed as an ephemeral `tmpfs`.
@@ -647,7 +647,8 @@ slot_shim_binary = "/usr/local/bin/sandbox-slot-shim"
 | Capability | Manifest | Adapter | Workspace Mount | Notes |
 | :--- | :--- | :--- | :---: | :--- |
 | `coding` | [`profiles/coding/capability.yaml`](../profiles/coding/capability.yaml) | `exec` | `rw` | Only default-enabled base (`alpine:3.24`) |
-| `coding-dev` | [`profiles/coding-dev/capability.yaml`](../profiles/coding-dev/capability.yaml) | `exec` | `rw` | Lean `bash`/`git`/`python3`/`node` base |
+| `coding-dev` | [`profiles/coding-dev/capability.yaml`](../profiles/coding-dev/capability.yaml) | `exec` | `rw` | Lean Alpine 3.24 `bash`/`git`/`python3`/`node` base with `/mnt/projected` tmpfs |
+| `coding-data` | [`profiles/coding-data/capability.yaml`](../profiles/coding-data/capability.yaml) | `exec` | `rw` | Lean Debian Bookworm (`glibc`) Python 3.12 data/document + Node.js runtime with `/mnt/projected` tmpfs |
 | `browser` | [`profiles/browser/capability.yaml`](../profiles/browser/capability.yaml) | `cdp` | `ro` | Hardened Chromium (read-only workspace default) |
 | `desktop` | [`profiles/desktop/capability.yaml`](../profiles/desktop/capability.yaml) | `desktop` | `rw` | Isolated Linux GUI desktop |
 | `full` | [`profiles/full/capability.yaml`](../profiles/full/capability.yaml) | `desktop` | `rw` | Composite (`provides: [coding, browser, desktop]`) |

@@ -98,3 +98,43 @@ func TestMetricsRequiresInstancesAdminScopeWhenAuthEnabled(t *testing.T) {
 		t.Fatalf("admin GET /metrics = %d, want 200", rec.Code)
 	}
 }
+
+func TestWithExtraMetricsComposesMultiPrometheusWriters(t *testing.T) {
+	plat := telemetry.NewPlatformMetricsRecorder()
+	plat.AddActiveWorkspaces(2)
+	plat.AddActiveSlot("coding-data", "microvm", 1)
+
+	rt := telemetry.NewRuntimeMetricsRecorder()
+	rt.SetRuntimeInfo("apple_container", "microvm")
+	rt.SetRuntimeHealthy("apple_container", true)
+	rt.RecordFileOp("instances", "write", "workspace", "ok")
+
+	var typedNil *telemetry.EgressMetricsRecorder
+	srv, err := NewServer(
+		false,
+		option.HTTP{Host: "127.0.0.1", Port: 8080},
+		newInstanceService(t),
+		WithExtraMetrics(nil, typedNil, plat, rt),
+	)
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+
+	mrec := httptest.NewRecorder()
+	srv.http.Handler.ServeHTTP(mrec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if mrec.Code != http.StatusOK {
+		t.Fatalf("GET /metrics status=%d want 200", mrec.Code)
+	}
+	body := mrec.Body.String()
+	for _, want := range []string{
+		"sandbox_api_requests_total",
+		`sandbox_slots_active{capability="coding-data",isolation_profile="microvm"} 1`,
+		`sandbox_runtime_info{runtime_kind="apple_container",isolation_profile="microvm"} 1`,
+		`sandbox_runtime_healthy{runtime_kind="apple_container"} 1`,
+		`sandbox_file_ops_total{surface="instances",operation="write",target_root="workspace",result="ok"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("GET /metrics missing %q in:\n%s", want, body)
+		}
+	}
+}

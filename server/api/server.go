@@ -25,11 +25,12 @@ import (
 // or streamed responses are not cut off; set a bound here if every response is
 // expected to be small.
 const (
-	readHeaderTimeout   = 10 * time.Second
-	readTimeout         = 30 * time.Second
-	idleTimeout         = 120 * time.Second
-	writeTimeout        = 0 * time.Second
-	maxRequestBodyBytes = 64 << 10
+	readHeaderTimeout        = 10 * time.Second
+	readTimeout              = 30 * time.Second
+	idleTimeout              = 120 * time.Second
+	writeTimeout             = 0 * time.Second
+	maxRequestBodyBytes      = 64 << 10
+	maxFileTransferBodyBytes = instance.MaxFileTransferBytes
 )
 
 // Server is the HTTP API server. It wraps a net/http.Server and satisfies
@@ -43,8 +44,18 @@ type Server struct {
 type ServerOption func(*serverOptions)
 
 type serverOptions struct {
-	auth       *middleware.LocalAuthenticator
-	composable *router.ComposableDeps
+	auth         *middleware.LocalAuthenticator
+	composable   *router.ComposableDeps
+	extraMetrics []telemetry.PrometheusWriter
+}
+
+// WithExtraMetrics composes additional low-cardinality Prometheus writers
+// (such as PlatformMetricsRecorder, EgressMetricsRecorder, and
+// RuntimeMetricsRecorder) onto GET /metrics alongside API request counters.
+func WithExtraMetrics(writers ...telemetry.PrometheusWriter) ServerOption {
+	return func(o *serverOptions) {
+		o.extraMetrics = append(o.extraMetrics, writers...)
+	}
 }
 
 // WithLocalAuthenticator installs mandatory Bearer authentication across the
@@ -90,7 +101,13 @@ func NewServer(debug bool, opts option.HTTP, instances instance.Service, serverO
 	engine.HandleMethodNotAllowed = true // enable 405 (NoMethod) handling
 	engine.Use(middleware.Recovery(debug))
 	engine.Use(middleware.RequestID())
-	engine.Use(middleware.BodyLimit(maxRequestBodyBytes))
+	engine.Use(middleware.BodyLimitWithOverrides(
+		maxRequestBodyBytes,
+		middleware.RouteBodyLimit{Method: http.MethodPut, FullPath: "/instances/:id/files", MaxBytes: maxFileTransferBodyBytes},
+		middleware.RouteBodyLimit{Method: http.MethodPut, FullPath: "/instances/:id/files/archive", MaxBytes: maxFileTransferBodyBytes},
+		middleware.RouteBodyLimit{Method: http.MethodPut, FullPath: "/composable/workspaces/:id/files", MaxBytes: maxFileTransferBodyBytes},
+		middleware.RouteBodyLimit{Method: http.MethodPut, FullPath: "/composable/workspaces/:id/files/archive", MaxBytes: maxFileTransferBodyBytes},
+	))
 	engine.Use(middleware.AccessLog())
 	if cfg.auth != nil {
 		engine.Use(middleware.RequireLocalAuth(cfg.auth))
@@ -112,7 +129,10 @@ func NewServer(debug bool, opts option.HTTP, instances instance.Service, serverO
 	}
 
 	router.InitWithComposable(engine, instances, cfg.composable)
-	metricsHandler := telemetry.MetricsHandler(metricsRegistry)
+	writers := make([]telemetry.PrometheusWriter, 0, 1+len(cfg.extraMetrics))
+	writers = append(writers, metricsRegistry)
+	writers = append(writers, cfg.extraMetrics...)
+	metricsHandler := telemetry.MultiMetricsHandler(writers...)
 	engine.GET("/metrics", middleware.RequireScope(middleware.ScopeInstancesAdmin), func(c *gonic.Context) {
 		metricsHandler.ServeHTTP(c.Writer, c.Request)
 	})

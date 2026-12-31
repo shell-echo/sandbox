@@ -263,6 +263,13 @@ type WorkspaceSessionReconciler interface {
 	ListActiveSessions() []WorkspaceSessionSummary
 }
 
+// WorkspaceSessionFlusher optionally flushes a multi-slot cloud-backed
+// WorkspaceSession (such as S3 incremental delta sync) without tearing down
+// attached slots.
+type WorkspaceSessionFlusher interface {
+	FlushSession(ctx context.Context, sessionID string) error
+}
+
 // SlotRevokeFunc is invoked whenever a slot is draining/detaching or its
 // workspace is destroyed so active Gateway connections are terminated immediately.
 type SlotRevokeFunc func(workspaceID, slotID string, slotGen uint64)
@@ -340,6 +347,10 @@ type Manager struct {
 	snapshots                *SnapshotStore
 	snapshotPolicy           SnapshotSecurityPolicy
 	slotExec                 SlotExecutor
+	slotStreamExec           SlotStreamExecutor
+	slotFiles                SlotFileTransferDriver
+	projectedMountPath       string
+	execJobs                 *composableExecJobManager
 	slotInteractive          *slotInteractiveBridge
 	codePool                 *instance.CodeKernelPool
 	frameCapturer            SlotFrameCapturer
@@ -599,14 +610,16 @@ func WithClock(clock func() time.Time) ManagerOption {
 // SlotAllocator (or RichSlotAllocator via WithRichAllocator) and compiled Registry.
 func NewManager(allocator SlotAllocator, opts ...ManagerOption) (*Manager, error) {
 	m := &Manager{
-		clock:        func() time.Time { return time.Now().UTC() },
-		frameCoord:   newFrameCaptureCoordinator(),
-		inflight:     make(map[attachKey]*inflightAttach),
-		activeAlloc:  make(map[wsAllocKey]map[*inflightAllocHandle]struct{}),
-		slotActivity: make(map[string]time.Time),
-		slotPins:     make(map[string]int),
-		codeBindings: make(map[string]slotCodeBinding),
-		sessionLocks: make(map[string]*wsSessionLock),
+		projectedMountPath: instance.DefaultProjectedTargetPath,
+		clock:              func() time.Time { return time.Now().UTC() },
+		frameCoord:         newFrameCaptureCoordinator(),
+		execJobs:           newComposableExecJobManager(),
+		inflight:           make(map[attachKey]*inflightAttach),
+		activeAlloc:        make(map[wsAllocKey]map[*inflightAllocHandle]struct{}),
+		slotActivity:       make(map[string]time.Time),
+		slotPins:           make(map[string]int),
+		codeBindings:       make(map[string]slotCodeBinding),
+		sessionLocks:       make(map[string]*wsSessionLock),
 	}
 	if allocator != nil {
 		if rich, ok := allocator.(RichSlotAllocator); ok {
@@ -620,6 +633,9 @@ func NewManager(allocator SlotAllocator, opts ...ManagerOption) (*Manager, error
 			opt(m)
 		}
 	}
+	WithOnSlotRevoke(func(_ string, slotID string, slotGen uint64) {
+		m.cancelExecJobsForSlot(slotID, slotGen)
+	})(m)
 	if m.allocator == nil {
 		return nil, errors.New("slot allocator is required")
 	}
@@ -721,7 +737,33 @@ func (m *Manager) ReloadRegistry(next *Registry) error {
 			}
 		}
 	}
+	m.RecordCatalogReload(m.clock().UTC())
 	return nil
+}
+
+// FlushWorkspaceSessionForTenant triggers an explicit durable delta flush for
+// a workspace's active WorkspaceSession when the wired WorkspaceSessionHook
+// implements WorkspaceSessionFlusher (no-op on local backends or workspaces
+// without an active storage session).
+func (m *Manager) FlushWorkspaceSessionForTenant(ctx context.Context, tenantID, workspaceID string) error {
+	if err := m.checkRecovered(); err != nil {
+		return err
+	}
+	ws, err := m.SnapshotForTenant(tenantID, workspaceID)
+	if err != nil {
+		return err
+	}
+	if ws.State != WorkspaceReady {
+		return fmt.Errorf("%w: workspace %q is %s", ErrWorkspaceBusy, workspaceID, ws.State)
+	}
+	if ws.SessionID == "" || m.sessionHook == nil {
+		return nil
+	}
+	flusher, ok := m.sessionHook.(WorkspaceSessionFlusher)
+	if !ok {
+		return nil
+	}
+	return flusher.FlushSession(ctx, ws.SessionID)
 }
 
 func (m *Manager) checkRecovered() error {

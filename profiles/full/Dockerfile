@@ -8,7 +8,8 @@
 #   - Full GUI Chromium running on Xvnc :99 with container-local CDP (--remote-debugging-port=9222)
 #     so AI Agent CDP and Human RFB share the exact same live browser window
 #     (falls back to headless-shell when FULL_ENABLE_X11=0 and FULL_ENABLE_CDP=1)
-#   - Coding runtime (bash, python3, nodejs, npm, git, curl, socat) and backward compatibility
+#   - Coding runtime (bash, python3, uv, nodejs, npm, git, curl, jq, ripgrep, unzip, socat),
+#     /mnt/projected mountpoint, and backward compatibility
 #     with frame_capture, product-desktop.v1 (ffmpeg/xdotool), and product-terminal.v1
 #
 # Security posture:
@@ -36,15 +37,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       fonts-wqy-zenhei \
       git \
       gtk2-engines-pixbuf \
+      jq \
       mousepad \
       nodejs \
       npm \
       python3 \
       python3-pip \
       python3-venv \
+      ripgrep \
       socat \
       thunar \
       tigervnc-standalone-server \
+      unzip \
       x11-xserver-utils \
       xdotool \
       xfce4-panel \
@@ -56,8 +60,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 sandbox \
     && useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash sandbox \
-    && mkdir -p /mnt/user-data/workspace /mnt/user-data/uploads /mnt/user-data/outputs /tmp/.X11-unix \
-                /etc/sandbox-xfce/xfconf/xfce-perchannel-xml /etc/sandbox-xfce/terminal \
+    && mkdir -p /mnt/user-data/workspace /mnt/user-data/uploads /mnt/user-data/outputs \
+                /mnt/projected \
+                /tmp/.X11-unix /etc/sandbox-xfce/xfconf/xfce-perchannel-xml /etc/sandbox-xfce/terminal \
     && printf '%s\n' \
       '<?xml version="1.0" encoding="UTF-8"?>' \
       '<channel name="xsettings" version="1.0">' \
@@ -88,13 +93,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       'MiscDefaultGeometry=100x28' \
       'MiscMenubarDefault=FALSE' \
       > /etc/sandbox-xfce/terminal/terminalrc \
-    && chown -R 1000:1000 /mnt/user-data /home/sandbox \
+    && chown -R 1000:1000 /mnt/user-data /mnt/projected /home/sandbox \
+    && chmod 0755 /mnt/projected \
     && chmod 1777 /tmp/.X11-unix
 
 # Keep data and document tools independent of the optional web IDE slots.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-matplotlib python3-openpyxl python3-pandas python3-pil python3-pypdf \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && pip3 install --no-cache-dir --break-system-packages uv
 
 COPY entrypoint.sh /usr/local/bin/sandbox-full-entrypoint
 RUN chmod 0755 /usr/local/bin/sandbox-full-entrypoint

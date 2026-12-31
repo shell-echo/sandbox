@@ -219,18 +219,36 @@ func DefaultRuntimePolicy() RuntimePolicy {
 		MaxIdleDetachTTL:         24 * time.Hour,
 		MaxTmpfsMountBytes:       1 << 30, // 1 GiB per tmpfs mount
 		AllowedTmpfsPaths: map[string]struct{}{
-			"/tmp":                   {},
-			"/var/tmp":               {},
-			"/run":                   {},
-			"/home/sandbox/.cache":   {},
-			"/home/sandbox/.config":  {},
-			"/home/sandbox/.local":   {},
-			"/home/sandbox/.ipython": {},
-			"/home/sandbox/.jupyter": {},
-			"/home/sandbox/.vscode":  {},
-			"/tmp/.X11-unix":         {},
+			"/tmp":                              {},
+			"/var/tmp":                          {},
+			"/run":                              {},
+			instance.DefaultProjectedTargetPath: {},
+			"/home/sandbox/.cache":              {},
+			"/home/sandbox/.config":             {},
+			"/home/sandbox/.local":              {},
+			"/home/sandbox/.ipython":            {},
+			"/home/sandbox/.jupyter":            {},
+			"/home/sandbox/.vscode":             {},
+			"/tmp/.X11-unix":                    {},
 		},
 	}
+}
+
+// AllowProjectedMountPath validates mountPath via instance.ValidateProjectedMountPath
+// and adds it to p.AllowedTmpfsPaths so operator-configured custom projected
+// mount targets (for example /mnt/assets or /mnt/plugins) compile cleanly.
+func (p *RuntimePolicy) AllowProjectedMountPath(mountPath string) {
+	if p == nil || strings.TrimSpace(mountPath) == "" {
+		return
+	}
+	norm, err := instance.ValidateProjectedMountPath(mountPath)
+	if err != nil || norm == "" {
+		return
+	}
+	if p.AllowedTmpfsPaths == nil {
+		p.AllowedTmpfsPaths = make(map[string]struct{})
+	}
+	p.AllowedTmpfsPaths[norm] = struct{}{}
 }
 
 // PolicyFromConfig constructs a RuntimePolicy anchored to validated ComposableConfig.

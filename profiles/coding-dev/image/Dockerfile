@@ -21,9 +21,11 @@ RUN apk add --no-cache \
       ripgrep \
     && addgroup -g 1000 sandbox \
     && adduser -D -u 1000 -G sandbox -h /home/sandbox -s /bin/bash sandbox \
-    && mkdir -p /mnt/user-data/workspace /mnt/user-data/uploads /mnt/user-data/outputs /tmp \
-    && chown -R 1000:1000 /mnt/user-data /home/sandbox \
-    && chmod 0770 /mnt/user-data /mnt/user-data/workspace /mnt/user-data/uploads /mnt/user-data/outputs
+    && mkdir -p /mnt/user-data/workspace /mnt/user-data/uploads /mnt/user-data/outputs \
+                /mnt/projected /home/sandbox/.cache /tmp \
+    && chown -R 1000:1000 /mnt/user-data /mnt/projected /home/sandbox \
+    && chmod 0770 /mnt/user-data /mnt/user-data/workspace /mnt/user-data/uploads /mnt/user-data/outputs \
+    && chmod 0755 /mnt/projected /home/sandbox /home/sandbox/.cache
 
 ENV HOME=/home/sandbox \
     SHELL=/bin/bash \

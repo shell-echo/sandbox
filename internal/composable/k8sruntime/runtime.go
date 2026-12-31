@@ -6,12 +6,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	k8sdriver "github.com/shell-echo/sandbox/driver/kubernetes"
+	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/internal/composable"
 	"github.com/shell-echo/sandbox/internal/composable/planner"
 	"github.com/shell-echo/sandbox/internal/multitenant"
@@ -80,6 +82,7 @@ type Config struct {
 	DefaultNetworkPolicyRef string
 	RuntimeBinaryPath       string
 	BrowserSeccompLocalhost string
+	ProjectedMountPath      string
 	PollInterval            time.Duration
 	ReadyTimeout            time.Duration
 }
@@ -87,17 +90,18 @@ type Config struct {
 // Runtime adapts driver/kubernetes (ADR 0063 RuntimePod) and podruntime/client
 // to internal/composable's SlotRuntime and ExtensionRuntime ports (ADR 0066).
 type Runtime struct {
-	driver         *k8sdriver.Driver
-	executor       *k8sdriver.RuntimePodExecutor
-	secrets        SecretProvisioner
-	hostLookup     HostSlotLookup
-	devRWBackends  DevRWBackendController
-	defaultIso     multitenant.IsolationProfile
-	defaultNetRef  string
-	runtimeBinPath string
-	browserSeccomp string
-	pollInterval   time.Duration
-	readyTimeout   time.Duration
+	driver             *k8sdriver.Driver
+	executor           *k8sdriver.RuntimePodExecutor
+	secrets            SecretProvisioner
+	hostLookup         HostSlotLookup
+	devRWBackends      DevRWBackendController
+	defaultIso         multitenant.IsolationProfile
+	defaultNetRef      string
+	runtimeBinPath     string
+	browserSeccomp     string
+	projectedMountPath string
+	pollInterval       time.Duration
+	readyTimeout       time.Duration
 
 	mu          sync.RWMutex
 	refLoader   RefLoader
@@ -129,6 +133,10 @@ func New(cfg Config) (*Runtime, error) {
 	if browserSeccomp == "" {
 		browserSeccomp = defaultBrowserSeccomp
 	}
+	projectedMountPath, err := instance.ValidateProjectedMountPath(cfg.ProjectedMountPath)
+	if err != nil {
+		return nil, fmt.Errorf("invalid k8sruntime projected_mount_path: %w", err)
+	}
 	poll := cfg.PollInterval
 	if poll <= 0 {
 		poll = defaultPollInterval
@@ -138,21 +146,29 @@ func New(cfg Config) (*Runtime, error) {
 		timeout = defaultReadyTimeout
 	}
 	return &Runtime{
-		driver:         cfg.Driver,
-		executor:       cfg.Executor,
-		secrets:        cfg.Secrets,
-		hostLookup:     cfg.HostLookup,
-		devRWBackends:  cfg.DevRWBackends,
-		refLoader:      cfg.RefLoader,
-		defaultIso:     iso,
-		defaultNetRef:  netRef,
-		runtimeBinPath: binPath,
-		browserSeccomp: browserSeccomp,
-		pollInterval:   poll,
-		readyTimeout:   timeout,
-		virtualRefs:    make(map[string]K8sRuntimeData),
-		podRefs:        make(map[string]K8sRuntimeData),
+		driver:             cfg.Driver,
+		executor:           cfg.Executor,
+		secrets:            cfg.Secrets,
+		hostLookup:         cfg.HostLookup,
+		devRWBackends:      cfg.DevRWBackends,
+		refLoader:          cfg.RefLoader,
+		defaultIso:         iso,
+		defaultNetRef:      netRef,
+		runtimeBinPath:     binPath,
+		browserSeccomp:     browserSeccomp,
+		projectedMountPath: projectedMountPath,
+		pollInterval:       poll,
+		readyTimeout:       timeout,
+		virtualRefs:        make(map[string]K8sRuntimeData),
+		podRefs:            make(map[string]K8sRuntimeData),
 	}, nil
+}
+
+func (r *Runtime) effectiveProjectedMountPath() string {
+	if r == nil || r.projectedMountPath == "" {
+		return instance.DefaultProjectedTargetPath
+	}
+	return r.projectedMountPath
 }
 
 // SetRefLoader installs a lazy StateStore RuntimeRef lookup used by multi-replica
@@ -460,6 +476,11 @@ func (r *Runtime) allocatePeerPod(ctx context.Context, req composable.Allocation
 	if enableBrowser {
 		browserSeccomp = r.browserSeccomp
 	}
+	projectedMountPath, projectedSizeLimitBytes, err := resolveProjectedSizeLimitBytes(req.Spec.Tmpfs, r.effectiveProjectedMountPath())
+	if err != nil {
+		_ = r.secrets.CleanupSlotSecrets(context.WithoutCancel(ctx), req.TenantID, req.WorkspaceID, req.SlotID, req.SlotGeneration)
+		return composable.AllocationResult{}, fmt.Errorf("invalid projected tmpfs config: %w", err)
+	}
 	plan := k8sdriver.RuntimePodPlan{
 		TenantID:                       req.TenantID,
 		WorkspaceID:                    req.WorkspaceID,
@@ -481,6 +502,8 @@ func (r *Runtime) allocatePeerPod(ctx context.Context, req composable.Allocation
 		AccessMode:                     string(effectiveMode),
 		WorkerNanoCPUs:                 req.Spec.NanoCPUs,
 		WorkerMemoryBytes:              req.Spec.MemoryBytes,
+		ProjectedSizeLimitBytes:        projectedSizeLimitBytes,
+		ProjectedMountPath:             projectedMountPath,
 		BrowserSeccompLocalhost:        browserSeccomp,
 		WorkerEnv:                      req.Spec.Clone().Env,
 	}
@@ -963,6 +986,87 @@ func (r *Runtime) RemoveExtension(ctx context.Context, _ string, ref *composable
 		return err
 	}
 	return cli.RemoveExtension(ctx, name)
+}
+
+func resolveProjectedSizeLimitBytes(tmpfs map[string]string, configuredMountPath string) (mountPath string, sizeBytes int64, err error) {
+	if len(tmpfs) == 0 {
+		return "", 0, nil
+	}
+	preferred := instance.EffectiveProjectedMountPath(configuredMountPath)
+	raw, ok := tmpfs[preferred]
+	if ok {
+		mountPath = preferred
+	} else {
+		var matches []string
+		for k := range tmpfs {
+			if strings.TrimSpace(k) == "" {
+				continue
+			}
+			if norm, vErr := instance.ValidateProjectedMountPath(k); vErr == nil && norm == k {
+				matches = append(matches, k)
+			}
+		}
+		if len(matches) == 0 {
+			return "", 0, nil
+		}
+		slices.Sort(matches)
+		if len(matches) > 1 {
+			return "", 0, fmt.Errorf("multiple projected tmpfs mounts configured: %s", strings.Join(matches, ", "))
+		}
+		mountPath = matches[0]
+		raw = tmpfs[mountPath]
+	}
+	sizeBytes = k8sdriver.DefaultProjectedSizeLimitBytes
+	for _, tok := range strings.Split(raw, ",") {
+		tok = strings.TrimSpace(tok)
+		if !strings.HasPrefix(tok, "size=") {
+			continue
+		}
+		parsed, err := parseProjectedTmpfsSize(strings.TrimSpace(strings.TrimPrefix(tok, "size=")))
+		if err != nil {
+			return "", 0, err
+		}
+		sizeBytes = parsed
+	}
+	if sizeBytes < k8sdriver.MinProjectedSizeLimitBytes || sizeBytes > k8sdriver.MaxProjectedSizeLimitBytes {
+		return "", 0, fmt.Errorf("projected tmpfs size %d must be between %d and %d bytes",
+			sizeBytes, k8sdriver.MinProjectedSizeLimitBytes, k8sdriver.MaxProjectedSizeLimitBytes)
+	}
+	return mountPath, sizeBytes, nil
+}
+
+func parseProjectedTmpfsSize(raw string) (int64, error) {
+	if raw == "" {
+		return 0, errors.New("empty projected tmpfs size")
+	}
+	lower := strings.ToLower(raw)
+	mult := int64(1)
+	numStr := lower
+	switch {
+	case strings.HasSuffix(lower, "ki"):
+		mult = 1 << 10
+		numStr = strings.TrimSuffix(lower, "ki")
+	case strings.HasSuffix(lower, "k"):
+		mult = 1 << 10
+		numStr = strings.TrimSuffix(lower, "k")
+	case strings.HasSuffix(lower, "mi"):
+		mult = 1 << 20
+		numStr = strings.TrimSuffix(lower, "mi")
+	case strings.HasSuffix(lower, "m"):
+		mult = 1 << 20
+		numStr = strings.TrimSuffix(lower, "m")
+	case strings.HasSuffix(lower, "gi"):
+		mult = 1 << 30
+		numStr = strings.TrimSuffix(lower, "gi")
+	case strings.HasSuffix(lower, "g"):
+		mult = 1 << 30
+		numStr = strings.TrimSuffix(lower, "g")
+	}
+	n, err := strconv.ParseInt(numStr, 10, 64)
+	if err != nil || n <= 0 || n > (1<<40)/mult {
+		return 0, fmt.Errorf("invalid projected tmpfs size %q", raw)
+	}
+	return n * mult, nil
 }
 
 var (

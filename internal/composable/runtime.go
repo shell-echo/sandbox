@@ -45,7 +45,7 @@ type ExtensionBundleFile struct {
 	Content    []byte
 }
 
-// ExtensionBundleSpec describes a read-only extension bundle (scripts, skills,
+// ExtensionBundleSpec describes a read-only extension bundle (scripts, plugins,
 // lightweight CLI tools) installed without restarting the underlying slot.
 type ExtensionBundleSpec struct {
 	Name        string

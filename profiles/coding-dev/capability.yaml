@@ -25,6 +25,7 @@ spec:
     tmpfs:
       "/tmp": "rw,nosuid,nodev,size=128m,mode=1777"
       "/home/sandbox/.cache": "rw,nosuid,nodev,size=256m,mode=0700"
+      "/mnt/projected": "rw,nosuid,nodev,size=64m,mode=0755"
   resources:
     memory_bytes: 1073741824
     nano_cpus: 2000000000

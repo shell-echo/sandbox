@@ -429,6 +429,7 @@ func (m *Manager) rollbackCreatingWorkspace(ctx context.Context, tenantID, works
 	}); err != nil {
 		return err
 	}
+	m.ClearWorkspaceTelemetry(tenantID, workspaceID)
 	_ = m.releaseWorkspaceQuota(compCtx, tenantID, workspaceID, wsGen, false)
 	return nil
 }
@@ -662,6 +663,7 @@ func (m *Manager) DestroyWorkspaceWithOptions(ctx context.Context, tenantID, wor
 
 	m.closeCodeContextsForWorkspace(wsTenantID, workspaceID)
 	m.clearWorkspaceActivity(wsTenantID, workspaceID)
+	m.ClearWorkspaceTelemetry(wsTenantID, workspaceID)
 	if m.egressEvents != nil {
 		m.egressEvents.ClearWorkspace(wsTenantID, workspaceID)
 	}
