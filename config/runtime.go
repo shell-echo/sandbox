@@ -19,6 +19,15 @@ const (
 	defaultRuntimeDockerStopTimeout            = 10
 	defaultRuntimeDockerUser                   = "65532:65532"
 	defaultRuntimeDockerNamespace              = "default"
+
+	// DefaultRuntimeProjectedMountPath is the default container mount target for
+	// optional bounded projected/read-only auxiliary mounts.
+	DefaultRuntimeProjectedMountPath = "/mnt/projected"
+
+	// MinRuntimeDockerProjectedTmpfsBytes and MaxRuntimeDockerProjectedTmpfsBytes
+	// bound optional per-instance projected tmpfs mounts (0 disables).
+	MinRuntimeDockerProjectedTmpfsBytes int64 = 1 << 20   // 1 MiB
+	MaxRuntimeDockerProjectedTmpfsBytes int64 = 256 << 20 // 256 MiB
 )
 
 var defaultRuntimeDockerCommand = []string{"/bin/sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"}
@@ -27,9 +36,10 @@ var defaultRuntimeDockerCommand = []string{"/bin/sh", "-c", "trap 'exit 0' TERM 
 type RuntimeDriver string
 
 const (
-	RuntimeFakeDriver       RuntimeDriver = "fake"
-	RuntimeDockerDriver     RuntimeDriver = "docker"
-	RuntimeKubernetesDriver RuntimeDriver = "kubernetes"
+	RuntimeFakeDriver           RuntimeDriver = "fake"
+	RuntimeDockerDriver         RuntimeDriver = "docker"
+	RuntimeKubernetesDriver     RuntimeDriver = "kubernetes"
+	RuntimeAppleContainerDriver RuntimeDriver = "apple_container"
 )
 
 // DockerPullPolicy controls when the Docker driver pulls its configured image.
@@ -77,23 +87,86 @@ type RuntimeDockerConfig struct {
 	Command                 []string               `mapstructure:"command"`
 	Namespace               string                 `mapstructure:"namespace"`
 	ControllerID            string                 `mapstructure:"controller_id"`
+	ProjectedTmpfsBytes     int64                  `mapstructure:"projected_tmpfs_bytes"`
+	ProjectedMountPath      string                 `mapstructure:"projected_mount_path"`
+	ExecBrokerBinary        string                 `mapstructure:"exec_broker_binary"`
+	AutoDetectSocket        *bool                  `mapstructure:"auto_detect_socket"`
 	WorkspaceStorage        WorkspaceStorageConfig `mapstructure:"workspace_storage"`
+}
+
+// EffectiveAutoDetectSocket reports whether development-mode Docker socket
+// auto-detection is enabled (defaults to true when unset; production mode
+// always fails closed and disables auto-detection regardless of this setting).
+func (c RuntimeDockerConfig) EffectiveAutoDetectSocket() bool {
+	if c.AutoDetectSocket == nil {
+		return true
+	}
+	return *c.AutoDetectSocket
+}
+
+// EffectiveProjectedMountPath returns the configured projected mount path or
+// DefaultRuntimeProjectedMountPath when unset.
+func (c RuntimeDockerConfig) EffectiveProjectedMountPath() string {
+	if p, err := validateProjectedMountPath("runtime.docker.projected_mount_path", c.ProjectedMountPath); err == nil {
+		return p
+	}
+	return DefaultRuntimeProjectedMountPath
+}
+
+func validateProjectedMountPath(field, raw string) (string, error) {
+	if raw == "" {
+		return DefaultRuntimeProjectedMountPath, nil
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] == 0 || raw[i] == '\r' || raw[i] == '\n' {
+			return "", fmt.Errorf("%s must not contain control characters", field)
+		}
+	}
+	const prefix = "/mnt/"
+	if len(raw) <= len(prefix) || raw[:len(prefix)] != prefix || raw[len(raw)-1] == '/' {
+		return "", fmt.Errorf("%s must be a clean /mnt/<name> path", field)
+	}
+	seg := raw[len(prefix):]
+	if seg == "user-data" || len(seg) > 32 {
+		return "", fmt.Errorf("%s must be a single segment under /mnt/ distinct from /mnt/user-data", field)
+	}
+	for i := 0; i < len(seg); i++ {
+		c := seg[i]
+		isLowerNum := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+		if i == 0 {
+			if !isLowerNum {
+				return "", fmt.Errorf("%s segment must start with a lowercase letter or digit", field)
+			}
+			continue
+		}
+		if !isLowerNum && c != '.' && c != '_' && c != '-' {
+			return "", fmt.Errorf("%s segment contains invalid character %q", field, c)
+		}
+	}
+	return raw, nil
 }
 
 // RuntimeConfig selects the runtime backend and configures its implementation.
 type RuntimeConfig struct {
-	Driver     RuntimeDriver           `mapstructure:"driver"`
-	Docker     RuntimeDockerConfig     `mapstructure:"docker"`
-	Kubernetes RuntimeKubernetesConfig `mapstructure:"kubernetes"`
+	Driver         RuntimeDriver               `mapstructure:"driver"`
+	Docker         RuntimeDockerConfig         `mapstructure:"docker"`
+	Kubernetes     RuntimeKubernetesConfig     `mapstructure:"kubernetes"`
+	AppleContainer RuntimeAppleContainerConfig `mapstructure:"apple_container"`
 }
 
 func (c *RuntimeConfig) validate() error {
 	switch c.Driver {
-	case RuntimeFakeDriver, RuntimeDockerDriver, RuntimeKubernetesDriver:
+	case RuntimeFakeDriver, RuntimeDockerDriver, RuntimeKubernetesDriver, RuntimeAppleContainerDriver:
 	default:
-		return fmt.Errorf("runtime.driver %q invalid (%s|%s|%s)", c.Driver, RuntimeFakeDriver, RuntimeDockerDriver, RuntimeKubernetesDriver)
+		return fmt.Errorf("runtime.driver %q invalid (%s|%s|%s|%s)", c.Driver, RuntimeFakeDriver, RuntimeDockerDriver, RuntimeKubernetesDriver, RuntimeAppleContainerDriver)
 	}
 	if err := c.Kubernetes.validate(c.Driver == RuntimeKubernetesDriver); err != nil {
+		return err
+	}
+	if err := c.AppleContainer.validate(c.Driver == RuntimeAppleContainerDriver); err != nil {
+		return err
+	}
+	if err := validateCleanOptionalAbsPath("runtime.docker.exec_broker_binary", c.Docker.ExecBrokerBinary); err != nil {
 		return err
 	}
 	if c.Driver != RuntimeDockerDriver {
@@ -140,6 +213,12 @@ func (c *RuntimeConfig) validate() error {
 	if c.Docker.ControllerID == "" {
 		return errors.New("runtime.docker.controller_id is required")
 	}
+	if c.Docker.ProjectedTmpfsBytes != 0 && (c.Docker.ProjectedTmpfsBytes < MinRuntimeDockerProjectedTmpfsBytes || c.Docker.ProjectedTmpfsBytes > MaxRuntimeDockerProjectedTmpfsBytes) {
+		return fmt.Errorf("runtime.docker.projected_tmpfs_bytes must be 0 or between %d and %d", MinRuntimeDockerProjectedTmpfsBytes, MaxRuntimeDockerProjectedTmpfsBytes)
+	}
+	if _, err := validateProjectedMountPath("runtime.docker.projected_mount_path", c.Docker.ProjectedMountPath); err != nil {
+		return err
+	}
 	if err := c.Docker.WorkspaceStorage.validate(c.Docker.Namespace); err != nil {
 		return err
 	}
@@ -172,6 +251,12 @@ func (c *RuntimeConfig) load(v *viper.Viper) error {
 			return fmt.Errorf("parse config %q: %w", "runtime.kubernetes", err)
 		}
 	}
+	if appleSection := v.Sub("runtime.apple_container"); appleSection != nil {
+		var strictApple RuntimeAppleContainerConfig
+		if err := appleSection.UnmarshalExact(&strictApple); err != nil {
+			return fmt.Errorf("parse config %q: %w", "runtime.apple_container", err)
+		}
+	}
 	*c = wrap.Runtime
 	return c.validate()
 }
@@ -193,7 +278,8 @@ func defaultRuntimeConfig() *RuntimeConfig {
 			Namespace:               defaultRuntimeDockerNamespace,
 			WorkspaceStorage:        defaultWorkspaceStorageConfig(),
 		},
-		Kubernetes: defaultRuntimeKubernetesConfig(),
+		Kubernetes:     defaultRuntimeKubernetesConfig(),
+		AppleContainer: defaultRuntimeAppleContainerConfig(),
 	}
 }
 

@@ -1,6 +1,8 @@
 package telemetry
 
 import (
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -76,5 +78,76 @@ func TestHTTPMiddlewarePropagatesTraceAndCountsMetrics(t *testing.T) {
 	MetricsHandler(reg).ServeHTTP(postRec, httptest.NewRequest(http.MethodPost, "/metrics", nil))
 	if postRec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("metrics POST status=%d want 405", postRec.Code)
+	}
+}
+
+type failingPromWriter struct{}
+
+func (failingPromWriter) WritePrometheus(io.Writer) error { return errors.New("broken writer") }
+
+func TestMultiMetricsHandlerComposesWritersAndHandlesNils(t *testing.T) {
+	reg, err := New([]Metric{{Name: "sandbox_api_requests_total"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = reg.Inc("sandbox_api_requests_total")
+
+	pm := NewPlatformMetricsRecorder()
+	pm.AddActiveWorkspaces(2)
+	pm.AddActiveSlot("coding-data", "hardened", 1)
+
+	rm := NewRuntimeMetricsRecorder()
+	rm.SetRuntimeHealthy("docker", true)
+
+	var typedNilEgress *EgressMetricsRecorder
+	handler := MultiMetricsHandler(nil, reg, typedNilEgress, pm, rm)
+
+	// GET composes all active writers cleanly.
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /metrics status=%d want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/plain") {
+		t.Fatalf("Content-Type=%q", ct)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		"sandbox_api_requests_total 1\n",
+		"sandbox_workspaces_active 2\n",
+		`sandbox_slots_active{capability="coding-data",isolation_profile="hardened"} 1`,
+		`sandbox_runtime_healthy{runtime_kind="docker"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q in composed metrics body:\n%s", want, body)
+		}
+	}
+
+	// HEAD returns 200 with empty body.
+	headRec := httptest.NewRecorder()
+	handler.ServeHTTP(headRec, httptest.NewRequest(http.MethodHead, "/metrics", nil))
+	if headRec.Code != http.StatusOK || headRec.Body.Len() != 0 {
+		t.Fatalf("HEAD /metrics = (%d, len=%d)", headRec.Code, headRec.Body.Len())
+	}
+
+	// POST rejected with 405.
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, httptest.NewRequest(http.MethodPost, "/metrics", nil))
+	if postRec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /metrics status=%d want 405", postRec.Code)
+	}
+
+	// All-nil writers return 503.
+	emptyRec := httptest.NewRecorder()
+	MultiMetricsHandler(nil, typedNilEgress).ServeHTTP(emptyRec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if emptyRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("empty MultiMetricsHandler status=%d want 503", emptyRec.Code)
+	}
+
+	// Writer error returns 500.
+	errRec := httptest.NewRecorder()
+	MultiMetricsHandler(reg, failingPromWriter{}).ServeHTTP(errRec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if errRec.Code != http.StatusInternalServerError {
+		t.Fatalf("failing MultiMetricsHandler status=%d want 500", errRec.Code)
 	}
 }

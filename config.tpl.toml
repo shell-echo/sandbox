@@ -761,7 +761,29 @@ cache_seconds = 30
 operation_timeout_seconds = 5
 
 [runtime]
-driver = 'fake' # fake | docker | kubernetes
+driver = 'fake' # fake | docker | kubernetes | apple_container (dev-only macOS microVM)
+
+[runtime.apple_container]
+# Single-host macOS Apple Container microVM runtime (ADR 0047; development mode ONLY).
+binary_path = '/usr/local/bin/container'
+image = 'alpine:3.24'
+pull_policy = 'if_not_present'  # never | if_not_present | always
+cpus = 1
+memory_bytes = 536870912        # 512 MiB
+pids_limit = 256
+user = '65532:65532'
+namespace = 'default'
+controller_id = ''              # required when runtime.driver='apple_container'
+projected_tmpfs_bytes = 0       # 0 = disabled; 1 MiB..256 MiB
+# projected_mount_path = '/mnt/projected' # single-segment /mnt/<name> target (excluding /mnt/user-data)
+# projected_backing_root = ''   # optional host root for per-VM projected bind mounts
+# slot_shim_binary = ''         # static Linux sandbox-slot-shim binary for exec_mux web slots
+# exec_broker_binary = ''       # optional static Linux sandbox-exec-broker binary
+network_mode = 'none'
+operation_timeout_seconds = 30
+pull_timeout_seconds = 300
+stop_timeout_seconds = 10
+command = ['/bin/sh', '-c', "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"]
 
 [runtime.kubernetes]
 in_cluster = false
@@ -790,7 +812,9 @@ driver = 'memory' # memory | file; Docker and production require file
 path = 'data/instances.json'
 
 [runtime.docker]
-host = ''                       # empty uses DOCKER_HOST or the default Docker socket
+host = ''                       # empty uses DOCKER_HOST or dev-only socket auto-detection
+# auto_detect_socket = true     # development mode only; production always fails closed on host
+# exec_broker_binary = ''       # optional static Linux sandbox-exec-broker ELF binary for low-latency multiplexed exec
 image = 'alpine:3.24'
 pull_policy = 'if_not_present'  # never | if_not_present | always
 memory_bytes = 536870912        # 512 MiB
@@ -839,6 +863,46 @@ mode = 'docker_volume'
 # max_path_depth = 64
 # max_path_bytes = 4096
 # max_concurrent_transfers = 2
+# chunk_size = 4194304                  # 4 MiB content-addressed delta chunk size (4 KiB..16 MiB)
+# chunk_cache_max_bytes = 268435456     # 256 MiB local node read-through chunk cache
+# chunk_cache_watermark_pct = 85        # 1..100 eviction watermark
+# chunk_cache_ttl = '24h'               # Go duration up to 720h
+# chunk_sub_prefix = 'chunks'           # sub-prefix under key_prefix for SHA-256 chunks
+# disable_multi_slot = false            # set true to disable multi-slot composable S3 sessions
+
+# Dedicated production HA multi-replica Composable control plane (`sandbox composable serve`, ADR 0066).
+# Strictly decoded; requires runtime.driver='kubernetes' with verify_runtime_classes=true.
+# [composable_ha]
+# enabled = false
+# replica_id = 'ha-replica-1'
+# default_network_policy_ref = 'airgapped'
+# runtime_binary_path = '/usr/local/bin/sandbox-pod-runtime'
+# [composable_ha.api]
+# host = '0.0.0.0'
+# port = 8445
+# tls_cert_file = '/run/sandbox/ha/api.crt'
+# tls_key_file = '/run/sandbox/ha/api.key'
+# auth_credentials_file = '/run/sandbox/ha/local-auth.json'
+# [composable_ha.postgres]
+# dsn_file = '/run/sandbox/ha/pg.dsn'
+# max_connections = 16
+# min_connections = 1
+# startup_timeout_seconds = 15
+# operation_timeout_seconds = 5
+# [composable_ha.supervisor_tls]
+# ca_file = '/run/sandbox/ha/sup-ca.crt'
+# client_cert_file = '/run/sandbox/ha/sup-client.crt'
+# client_key_file = '/run/sandbox/ha/sup-client.key'
+# server_name = 'sandbox-supervisor.internal'
+# secret_name = 'sbx-supervisor-tls'
+# require_client_auth = true
+# [composable_ha.valkey]
+# enabled = false
+# address = 'valkey.internal:6379'
+# tls_required = true
+# password_file = '/run/sandbox/ha/valkey.pass'
+# ca_file = '/run/sandbox/ha/valkey-ca.crt'
+# channel = 'sandbox:composable:revocations'
 
 # Local Composable optional capability framework (strictly decoded; disabled by default).
 # Enabling composable requires [server.api_auth] mode = 'bearer_file' and stays

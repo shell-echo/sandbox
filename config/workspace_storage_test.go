@@ -31,23 +31,31 @@ func TestWorkspaceStorageConfigValidation(t *testing.T) {
 		t.Fatalf("valid posix config rejected: %v", err)
 	}
 
-	// Valid S3 virtual-hosted mode succeeds.
+	// Valid S3 virtual-hosted mode with optional multi-slot chunkstore tuning succeeds.
 	s3Cfg := base
 	s3Cfg.Docker.WorkspaceStorage = WorkspaceStorageConfig{
 		Mode:      WorkspaceStorageS3,
 		Namespace: "deerflow-prod",
 		S3: WorkspaceS3StorageConfig{
-			Endpoint:        "https://cos.ap-guangzhou.myqcloud.com",
-			Bucket:          "sandbox-workspaces-1250000000",
-			Region:          "ap-guangzhou",
-			AddressingStyle: "virtual-hosted",
-			KeyPrefix:       "local-workspaces/v1",
-			CredentialsFile: "/run/sandbox/private/workspace-s3.json",
-			ScratchRoot:     "/var/lib/sandbox/workspace-scratch",
+			Endpoint:               "https://cos.ap-guangzhou.myqcloud.com",
+			Bucket:                 "sandbox-workspaces-1250000000",
+			Region:                 "ap-guangzhou",
+			AddressingStyle:        "virtual-hosted",
+			KeyPrefix:              "local-workspaces/v1",
+			CredentialsFile:        "/run/sandbox/private/workspace-s3.json",
+			ScratchRoot:            "/var/lib/sandbox/workspace-scratch",
+			ChunkSize:              4 << 20,
+			ChunkCacheMaxBytes:     512 << 20,
+			ChunkCacheWatermarkPct: 80,
+			ChunkCacheTTL:          "12h",
+			ChunkSubPrefix:         "chunks-v2",
 		},
 	}
 	if err := s3Cfg.validate(); err != nil {
 		t.Fatalf("valid s3 config rejected: %v", err)
+	}
+	if got := s3Cfg.Docker.WorkspaceStorage.S3.EffectiveChunkCacheTTL(); got.Hours() != 12 {
+		t.Fatalf("EffectiveChunkCacheTTL = %v, want 12h", got)
 	}
 
 	cases := []struct {
@@ -164,6 +172,55 @@ func TestWorkspaceStorageConfigValidation(t *testing.T) {
 					ScratchRoot:           "/var/lib/sandbox/scratch",
 					RequestTimeoutSeconds: -1,
 				},
+			},
+		},
+		{
+			name: "s3 chunk_size too small",
+			cfg: WorkspaceStorageConfig{
+				Mode: WorkspaceStorageS3,
+				S3: WorkspaceS3StorageConfig{
+					Endpoint:        "https://s3.example.com",
+					Bucket:          "my-bucket",
+					Region:          "us-east-1",
+					CredentialsFile: "/run/sandbox/s3.json",
+					ScratchRoot:     "/var/lib/sandbox/scratch",
+					ChunkSize:       1024,
+				},
+			},
+		},
+		{
+			name: "s3 chunk_cache_watermark_pct above 100",
+			cfg: WorkspaceStorageConfig{
+				Mode: WorkspaceStorageS3,
+				S3: WorkspaceS3StorageConfig{
+					Endpoint:               "https://s3.example.com",
+					Bucket:                 "my-bucket",
+					Region:                 "us-east-1",
+					CredentialsFile:        "/run/sandbox/s3.json",
+					ScratchRoot:            "/var/lib/sandbox/scratch",
+					ChunkCacheWatermarkPct: 101,
+				},
+			},
+		},
+		{
+			name: "s3 invalid chunk_cache_ttl",
+			cfg: WorkspaceStorageConfig{
+				Mode: WorkspaceStorageS3,
+				S3: WorkspaceS3StorageConfig{
+					Endpoint:        "https://s3.example.com",
+					Bucket:          "my-bucket",
+					Region:          "us-east-1",
+					CredentialsFile: "/run/sandbox/s3.json",
+					ScratchRoot:     "/var/lib/sandbox/scratch",
+					ChunkCacheTTL:   "not-a-duration",
+				},
+			},
+		},
+		{
+			name: "s3 chunkstore field under docker_volume rejected",
+			cfg: WorkspaceStorageConfig{
+				Mode: WorkspaceStorageDockerVolume,
+				S3:   WorkspaceS3StorageConfig{DisableMultiSlot: true},
 			},
 		},
 	}

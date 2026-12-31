@@ -1,11 +1,19 @@
 package telemetry
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"io"
 	"net/http"
+	"reflect"
 )
+
+// PrometheusWriter emits deterministic Prometheus text exposition to w.
+type PrometheusWriter interface {
+	WritePrometheus(w io.Writer) error
+}
 
 type traceContextKey struct{}
 
@@ -101,23 +109,69 @@ func HTTPMiddleware(registry *Registry, requestMetric, errorMetric string) func(
 	}
 }
 
-// MetricsHandler exposes a Prometheus text exposition endpoint for registry.
-func MetricsHandler(registry *Registry) http.Handler {
+func isNilPrometheusWriter(w PrometheusWriter) bool {
+	if w == nil {
+		return true
+	}
+	v := reflect.ValueOf(w)
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func:
+		return v.IsNil()
+	default:
+		return false
+	}
+}
+
+// MultiMetricsHandler composes one or more PrometheusWriter sources onto a
+// single Prometheus text exposition HTTP handler. Nil (including typed-nil)
+// writers are skipped; if no active writers remain it responds with 503.
+func MultiMetricsHandler(writers ...PrometheusWriter) http.Handler {
+	active := make([]PrometheusWriter, 0, len(writers))
+	for _, writer := range writers {
+		if !isNilPrometheusWriter(writer) {
+			active = append(active, writer)
+		}
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		if registry == nil {
+		if len(active) == 0 {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusOK)
 		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusOK)
 			return
 		}
-		_ = registry.WritePrometheus(w)
+		var buf bytes.Buffer
+		for _, writer := range active {
+			if buf.Len() > 0 && buf.Bytes()[buf.Len()-1] != '\n' {
+				_ = buf.WriteByte('\n')
+			}
+			if err := writer.WritePrometheus(&buf); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(buf.Bytes())
 	})
 }
+
+// MetricsHandler exposes a Prometheus text exposition endpoint for registry.
+func MetricsHandler(registry *Registry) http.Handler {
+	if registry == nil {
+		return MultiMetricsHandler()
+	}
+	return MultiMetricsHandler(registry)
+}
+
+var (
+	_ PrometheusWriter = (*Registry)(nil)
+	_ PrometheusWriter = (*PlatformMetricsRecorder)(nil)
+	_ PrometheusWriter = (*EgressMetricsRecorder)(nil)
+)

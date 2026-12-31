@@ -44,7 +44,7 @@ func (r *PlatformMetricsRecorder) AddActiveWorkspaces(delta int64) {
 }
 
 func (r *PlatformMetricsRecorder) AddActiveSlot(capability, isolationProfile string, delta int64) {
-	capLabel := sanitizeAllowlist(capability, []string{"coding", "coding-dev", "browser", "desktop", "full", "vscode", "jupyter"}, "custom")
+	capLabel := sanitizeAllowlist(capability, []string{"coding", "coding-dev", "coding-data", "browser", "desktop", "full", "vscode", "jupyter"}, "custom")
 	isoLabel := sanitizeAllowlist(isolationProfile, []string{"standard", "hardened", "microvm"}, "standard")
 	key := fmt.Sprintf(`capability=%q,isolation_profile=%q`, capLabel, isoLabel)
 	r.mu.Lock()
@@ -87,6 +87,9 @@ func (r *PlatformMetricsRecorder) AddLiveConnection(protocol string, delta int64
 // WritePrometheus writes deterministic Prometheus text exposition with fixed
 // low-cardinality labels.
 func (r *PlatformMetricsRecorder) WritePrometheus(w io.Writer) error {
+	if r == nil || w == nil {
+		return ErrInvalidMetric
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, err := fmt.Fprintf(w, "# TYPE sandbox_workspaces_active gauge\nsandbox_workspaces_active %d\n", r.activeWorkspaces); err != nil {

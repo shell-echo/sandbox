@@ -275,6 +275,10 @@ func loadViperWithRaw(v *viper.Viper, rawTOML []byte) error {
 			!v.GetBool("runtime.kubernetes.verify_runtime_classes") {
 			return errors.New("production mode requires runtime.kubernetes.verify_runtime_classes=true")
 		}
+		// ADR 0047: Apple Container is strictly single-host macOS development isolation.
+		if strings.EqualFold(strings.TrimSpace(v.GetString("runtime.driver")), string(RuntimeAppleContainerDriver)) {
+			return errors.New("production mode rejects development-only runtime.driver=\"apple_container\" (ADR 0047)")
+		}
 		if len(rawTOML) > 0 {
 			caps, err := ParseCapabilitiesTOML(rawTOML)
 			if err != nil {
@@ -308,6 +312,15 @@ func loadViperWithRaw(v *viper.Viper, rawTOML []byte) error {
 			if err := k8sWrap.Runtime.Kubernetes.validate(true); err != nil {
 				return err
 			}
+		}
+	}
+
+	if v.GetBool("composable_ha.enabled") {
+		if !strings.EqualFold(strings.TrimSpace(v.GetString("runtime.driver")), string(RuntimeKubernetesDriver)) {
+			return errors.New("composable_ha.enabled requires runtime.driver=\"kubernetes\"")
+		}
+		if !v.GetBool("runtime.kubernetes.verify_runtime_classes") {
+			return errors.New("composable_ha.enabled requires runtime.kubernetes.verify_runtime_classes=true")
 		}
 	}
 

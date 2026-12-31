@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/shell-echo/sandbox/internal/s3client"
 )
@@ -39,6 +40,13 @@ const (
 	hardMaxWorkspaceS3PathDepth         = 128
 	hardMaxWorkspaceS3PathBytes         = 4096
 	hardMaxWorkspaceS3ConcurrentWorkers = 16
+
+	minWorkspaceS3ChunkSize          = 4 << 10  // 4 KiB
+	hardMaxWorkspaceS3ChunkSize      = 16 << 20 // 16 MiB
+	hardMaxWorkspaceS3ChunkCache     = 64 << 30 // 64 GiB
+	hardMaxWorkspaceS3ChunkCacheTTL  = 30 * 24 * time.Hour
+	DefaultWorkspaceS3ChunkCacheTTL  = 24 * time.Hour
+	DefaultWorkspaceS3ChunkSubPrefix = "chunks"
 )
 
 // WorkspaceStorageConfig configures Local /instances workspace persistence.
@@ -97,6 +105,12 @@ type WorkspaceS3StorageConfig struct {
 	MaxPathDepth           int      `mapstructure:"max_path_depth"`
 	MaxPathBytes           int      `mapstructure:"max_path_bytes"`
 	MaxConcurrentTransfers int      `mapstructure:"max_concurrent_transfers"`
+	ChunkSize              int      `mapstructure:"chunk_size"`
+	ChunkCacheMaxBytes     int64    `mapstructure:"chunk_cache_max_bytes"`
+	ChunkCacheWatermarkPct int      `mapstructure:"chunk_cache_watermark_pct"`
+	ChunkCacheTTL          string   `mapstructure:"chunk_cache_ttl"`
+	ChunkSubPrefix         string   `mapstructure:"chunk_sub_prefix"`
+	DisableMultiSlot       bool     `mapstructure:"disable_multi_slot"`
 }
 
 func (c WorkspaceS3StorageConfig) isZero() bool {
@@ -107,7 +121,31 @@ func (c WorkspaceS3StorageConfig) isZero() bool {
 		c.FlushTimeoutSeconds == 0 && c.MaxArchiveBytes == 0 &&
 		c.MaxExpandedBytes == 0 && c.MaxFileBytes == 0 &&
 		c.MaxEntries == 0 && c.MaxPathDepth == 0 && c.MaxPathBytes == 0 &&
-		c.MaxConcurrentTransfers == 0
+		c.MaxConcurrentTransfers == 0 && c.ChunkSize == 0 &&
+		c.ChunkCacheMaxBytes == 0 && c.ChunkCacheWatermarkPct == 0 &&
+		c.ChunkCacheTTL == "" && c.ChunkSubPrefix == "" && !c.DisableMultiSlot
+}
+
+// EffectiveChunkCacheTTL parses ChunkCacheTTL or returns the default 24h TTL.
+func (c WorkspaceS3StorageConfig) EffectiveChunkCacheTTL() time.Duration {
+	raw := strings.TrimSpace(c.ChunkCacheTTL)
+	if raw == "" {
+		return DefaultWorkspaceS3ChunkCacheTTL
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return DefaultWorkspaceS3ChunkCacheTTL
+	}
+	return d
+}
+
+// EffectiveChunkSubPrefix returns ChunkSubPrefix or the default "chunks".
+func (c WorkspaceS3StorageConfig) EffectiveChunkSubPrefix() string {
+	trimmed := strings.Trim(strings.TrimSpace(c.ChunkSubPrefix), "/")
+	if trimmed == "" {
+		return DefaultWorkspaceS3ChunkSubPrefix
+	}
+	return trimmed
 }
 
 // EffectiveKeyPrefix returns KeyPrefix or the default versioned prefix.
@@ -341,6 +379,26 @@ func (c WorkspaceS3StorageConfig) validate() error {
 	}
 	if err := validateBoundedInt("runtime.docker.workspace_storage.s3.max_concurrent_transfers", c.MaxConcurrentTransfers, hardMaxWorkspaceS3ConcurrentWorkers); err != nil {
 		return err
+	}
+	if c.ChunkSize != 0 && (c.ChunkSize < minWorkspaceS3ChunkSize || c.ChunkSize > hardMaxWorkspaceS3ChunkSize) {
+		return fmt.Errorf("runtime.docker.workspace_storage.s3.chunk_size must be 0 or between %d and %d", minWorkspaceS3ChunkSize, hardMaxWorkspaceS3ChunkSize)
+	}
+	if err := validateBoundedInt64("runtime.docker.workspace_storage.s3.chunk_cache_max_bytes", c.ChunkCacheMaxBytes, hardMaxWorkspaceS3ChunkCache); err != nil {
+		return err
+	}
+	if err := validateBoundedInt("runtime.docker.workspace_storage.s3.chunk_cache_watermark_pct", c.ChunkCacheWatermarkPct, 100); err != nil {
+		return err
+	}
+	if rawTTL := strings.TrimSpace(c.ChunkCacheTTL); rawTTL != "" {
+		d, err := time.ParseDuration(rawTTL)
+		if err != nil || d <= 0 || d > hardMaxWorkspaceS3ChunkCacheTTL {
+			return fmt.Errorf("runtime.docker.workspace_storage.s3.chunk_cache_ttl %q must be a positive duration up to %s", c.ChunkCacheTTL, hardMaxWorkspaceS3ChunkCacheTTL)
+		}
+	}
+	if strings.TrimSpace(c.ChunkSubPrefix) != "" {
+		if _, err := s3client.ValidateKeyPrefix(c.EffectiveChunkSubPrefix()); err != nil {
+			return errors.New("runtime.docker.workspace_storage.s3.chunk_sub_prefix is invalid")
+		}
 	}
 	return nil
 }

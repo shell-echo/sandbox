@@ -15,10 +15,24 @@ import (
 // Driver simulates only backend runtime resources. Instance metadata and
 // control-plane state are owned by instance.Service and its Repository.
 type Driver struct {
-	mu      sync.Mutex
-	states  map[string]runtimeState
-	specs   map[string]instance.Spec
-	created map[string]time.Time
+	mu                 sync.Mutex
+	states             map[string]runtimeState
+	specs              map[string]instance.Spec
+	created            map[string]time.Time
+	vfs                map[string]*fakeFS
+	projectedWritable  bool
+	projectedMountPath string
+}
+
+// DriverOption configures optional behavior on the fake runtime driver.
+type DriverOption func(*Driver)
+
+// WithProjectedMountPath sets the default projected mount path (default
+// "/mnt/projected") for fake instances.
+func WithProjectedMountPath(mountPath string) DriverOption {
+	return func(d *Driver) {
+		d.projectedMountPath = instance.EffectiveProjectedMountPath(mountPath)
+	}
 }
 
 type runtimeState uint8
@@ -28,11 +42,21 @@ const (
 	runtimeRunning
 )
 
-func NewDriver() *Driver {
-	return &Driver{
-		states: make(map[string]runtimeState), specs: make(map[string]instance.Spec),
-		created: make(map[string]time.Time),
+func NewDriver(opts ...DriverOption) *Driver {
+	d := &Driver{
+		states:             make(map[string]runtimeState),
+		specs:              make(map[string]instance.Spec),
+		created:            make(map[string]time.Time),
+		vfs:                make(map[string]*fakeFS),
+		projectedWritable:  true,
+		projectedMountPath: instance.DefaultProjectedTargetPath,
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(d)
+		}
+	}
+	return d
 }
 
 func (d *Driver) Create(ctx context.Context, id string, spec instance.Spec) error {
@@ -50,6 +74,7 @@ func (d *Driver) Create(ctx context.Context, id string, spec instance.Spec) erro
 	d.states[id] = runtimeStopped
 	d.specs[id] = spec
 	d.created[id] = time.Now()
+	d.vfs[id] = newFakeFS(d.projectedWritable, d.projectedMountPath)
 	return nil
 }
 
@@ -109,6 +134,7 @@ func (d *Driver) Remove(ctx context.Context, id string) error {
 	delete(d.states, id)
 	delete(d.specs, id)
 	delete(d.created, id)
+	delete(d.vfs, id)
 	return nil
 }
 

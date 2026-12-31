@@ -188,6 +188,7 @@ type execJob struct {
 	notify       chan struct{}
 	cancel       context.CancelFunc
 	userCancel   bool
+	reaped       bool
 	idleTimedOut bool
 	idleTimer    *time.Timer
 	idleDuration time.Duration
@@ -251,15 +252,13 @@ func (j *execJob) appendChunk(stream string, p []byte, now time.Time) {
 	j.broadcastLocked()
 }
 
-func (j *execJob) finish(state ExecJobState, exitCode *int, errMsg string, now time.Time) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
+func (j *execJob) finishLocked(state ExecJobState, exitCode *int, errMsg string, now time.Time) (transitioned bool, reaped bool) {
 	if j.idleTimer != nil {
 		j.idleTimer.Stop()
 		j.idleTimer = nil
 	}
 	if j.state.IsTerminal() {
-		return
+		return false, false
 	}
 	j.state = state
 	if exitCode != nil {
@@ -270,6 +269,7 @@ func (j *execJob) finish(state ExecJobState, exitCode *int, errMsg string, now t
 	fin := now
 	j.finishedAt = &fin
 	j.broadcastLocked()
+	return true, j.reaped
 }
 
 func (j *execJob) snapshot(afterSeq uint64) (ExecJobSnapshot, chan struct{}) {
@@ -308,7 +308,7 @@ func (j *execJob) snapshot(afterSeq uint64) (ExecJobSnapshot, chan struct{}) {
 	return snap, j.notify
 }
 
-func (j *execJob) requestCancel(idle bool) {
+func (j *execJob) requestCancel(idle, reaped bool) {
 	j.mu.Lock()
 	if j.state.IsTerminal() {
 		j.mu.Unlock()
@@ -318,6 +318,9 @@ func (j *execJob) requestCancel(idle bool) {
 		j.idleTimedOut = true
 	} else {
 		j.userCancel = true
+		if reaped {
+			j.reaped = true
+		}
 	}
 	cancel := j.cancel
 	j.mu.Unlock()
@@ -342,10 +345,16 @@ func (w *jobChunkWriter) Write(p []byte) (int, error) {
 }
 
 type execJobManager struct {
-	mu       sync.Mutex
-	jobs     map[string]*execJob
-	byCallID map[string]string
-	order    []string
+	mu                sync.Mutex
+	jobs              map[string]*execJob
+	byCallID          map[string]string
+	order             []string
+	exitedTotal       int
+	timedOutTotal     int
+	idleTimedOutTotal int
+	cancelledTotal    int
+	failedTotal       int
+	reapedTotal       int
 }
 
 func newExecJobManager() *execJobManager {
@@ -455,6 +464,89 @@ func (m *execJobManager) get(instanceID, jobID string) (*execJob, bool) {
 	return job, true
 }
 
+func (m *execJobManager) finishJob(job *execJob, state ExecJobState, exitCode *int, errMsg string, now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	job.mu.Lock()
+	transitioned, reaped := job.finishLocked(state, exitCode, errMsg, now)
+	job.mu.Unlock()
+	if !transitioned {
+		return
+	}
+	switch state {
+	case ExecJobExited:
+		m.exitedTotal++
+	case ExecJobTimedOut:
+		m.timedOutTotal++
+	case ExecJobIdleTimedOut:
+		m.idleTimedOutTotal++
+	case ExecJobCancelled:
+		m.cancelledTotal++
+	case ExecJobFailed:
+		m.failedTotal++
+	}
+	if reaped {
+		m.reapedTotal++
+	}
+}
+
+// observe returns a strictly read-only, sanitized summary of exec job totals,
+// active counts per instance, and up to MaxObservedRecentExecJobs newest jobs
+// per instance. Lock order strictly respects m.mu -> job.mu.
+func (m *execJobManager) observe() (ObservedExecJobTotals, map[string]int, map[string][]ObservedInstanceExecJob) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	totals := ObservedExecJobTotals{
+		Exited:       m.exitedTotal,
+		TimedOut:     m.timedOutTotal,
+		IdleTimedOut: m.idleTimedOutTotal,
+		Cancelled:    m.cancelledTotal,
+		Failed:       m.failedTotal,
+		Reaped:       m.reapedTotal,
+	}
+	activeByID := make(map[string]int)
+	recentByID := make(map[string][]ObservedInstanceExecJob)
+
+	for i := len(m.order) - 1; i >= 0; i-- {
+		job, ok := m.jobs[m.order[i]]
+		if !ok {
+			continue
+		}
+		job.mu.Lock()
+		state := job.state
+		outputBytes := job.outputBytes
+		var exitCode *int
+		if job.exitCode != nil {
+			code := *job.exitCode
+			exitCode = &code
+		}
+		var completedAt *time.Time
+		if job.finishedAt != nil {
+			fin := *job.finishedAt
+			completedAt = &fin
+		}
+		job.mu.Unlock()
+
+		if !state.IsTerminal() {
+			totals.Active++
+			activeByID[job.instanceID]++
+		}
+		if len(recentByID[job.instanceID]) < MaxObservedRecentExecJobs {
+			recentByID[job.instanceID] = append(recentByID[job.instanceID], ObservedInstanceExecJob{
+				ID:          job.id,
+				State:       state,
+				ExitCode:    exitCode,
+				OutputBytes: outputBytes,
+				CreatedAt:   job.startedAt,
+				StartedAt:   job.startedAt,
+				CompletedAt: completedAt,
+			})
+		}
+	}
+	return totals, activeByID, recentByID
+}
+
 func (m *execJobManager) cancelInstance(instanceID string) {
 	m.mu.Lock()
 	var targets []*execJob
@@ -465,7 +557,7 @@ func (m *execJobManager) cancelInstance(instanceID string) {
 	}
 	m.mu.Unlock()
 	for _, job := range targets {
-		job.requestCancel(false)
+		job.requestCancel(false, true)
 	}
 }
 
@@ -532,7 +624,7 @@ func (s *service) StartExecJob(ctx context.Context, id string, req ExecJobReques
 	if job.idleDuration > 0 {
 		job.mu.Lock()
 		job.idleTimer = time.AfterFunc(job.idleDuration, func() {
-			job.requestCancel(true)
+			job.requestCancel(true, false)
 		})
 		job.mu.Unlock()
 	}
@@ -572,17 +664,17 @@ func (s *service) StartExecJob(ctx context.Context, id string, req ExecJobReques
 
 		switch {
 		case idleExpired:
-			job.finish(ExecJobIdleTimedOut, nil, "command exceeded idle output timeout", finTime)
+			s.jobs.finishJob(job, ExecJobIdleTimedOut, nil, "command exceeded idle output timeout", finTime)
 		case userCancelled:
-			job.finish(ExecJobCancelled, nil, "command cancelled", finTime)
+			s.jobs.finishJob(job, ExecJobCancelled, nil, "command cancelled", finTime)
 		case runErr == nil:
-			job.finish(ExecJobExited, &exitCode, "", finTime)
+			s.jobs.finishJob(job, ExecJobExited, &exitCode, "", finTime)
 		case errors.Is(runErr, context.DeadlineExceeded) || errors.Is(execCtx.Err(), context.DeadlineExceeded):
-			job.finish(ExecJobTimedOut, nil, "command timed out", finTime)
+			s.jobs.finishJob(job, ExecJobTimedOut, nil, "command timed out", finTime)
 		case errors.Is(runErr, context.Canceled) || errors.Is(execCtx.Err(), context.Canceled):
-			job.finish(ExecJobCancelled, nil, "command cancelled", finTime)
+			s.jobs.finishJob(job, ExecJobCancelled, nil, "command cancelled", finTime)
 		default:
-			job.finish(ExecJobFailed, nil, "command execution failed", finTime)
+			s.jobs.finishJob(job, ExecJobFailed, nil, "command execution failed", finTime)
 		}
 	}()
 
@@ -674,7 +766,7 @@ func (s *service) CancelExecJob(ctx context.Context, id, jobID string) (ExecJobS
 	if !ok {
 		return ExecJobSnapshot{}, fmt.Errorf("%w: exec job %q", ErrNotFound, jobID)
 	}
-	job.requestCancel(false)
+	job.requestCancel(false, false)
 	snap, _ := job.snapshot(0)
 	return snap, nil
 }

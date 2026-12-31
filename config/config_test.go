@@ -26,6 +26,7 @@ func snapshotGlobals(t *testing.T) {
 	deploymentExplicit := DeploymentWarmPoolExplicit
 	capabilities := Capabilities
 	composable := Composable
+	composableHA := ComposableHA
 	fleet := Fleet
 	loc := time.Local
 	t.Cleanup(func() {
@@ -42,6 +43,7 @@ func snapshotGlobals(t *testing.T) {
 		DeploymentWarmPoolExplicit = deploymentExplicit
 		Capabilities = capabilities
 		Composable = composable
+		ComposableHA = composableHA
 		Fleet = fleet
 		time.Local = loc
 	})

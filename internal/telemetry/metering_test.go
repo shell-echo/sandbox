@@ -16,6 +16,7 @@ func TestPlatformMetricsLowCardinalityAndUsageMeteringIdempotency(t *testing.T) 
 	pm := NewPlatformMetricsRecorder()
 	pm.AddActiveWorkspaces(3)
 	pm.AddActiveSlot("desktop", "microvm", 1)
+	pm.AddActiveSlot("coding-data", "standard", 2)
 	pm.AddActiveSlot("untrusted-tenant-id-injection", "evil", 1)
 	pm.RecordHibernation("hibernate", "ok")
 	pm.RecordQuotaRejection("tenant", "gui_slots")
@@ -28,6 +29,9 @@ func TestPlatformMetricsLowCardinalityAndUsageMeteringIdempotency(t *testing.T) 
 	out := buf.String()
 	if strings.Contains(out, "untrusted-tenant-id-injection") || strings.Contains(out, "evil") {
 		t.Fatalf("Prometheus output leaked unbounded label values:\n%s", out)
+	}
+	if !strings.Contains(out, `sandbox_slots_active{capability="coding-data",isolation_profile="standard"} 2`) {
+		t.Fatalf("missing coding-data slot gauge in:\n%s", out)
 	}
 	if !strings.Contains(out, `sandbox_live_connections_active{protocol="product-rfb.v1"} 2`) {
 		t.Fatalf("missing RFB live connection gauge in:\n%s", out)

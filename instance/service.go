@@ -28,17 +28,28 @@ type Service interface {
 }
 
 type service struct {
-	repository   Repository
-	driver       Driver
-	workspace    WorkspaceCoordinator
-	newID        func() (string, error)
-	now          func() time.Time
-	maxInstances int
-	createMu     sync.Mutex
-	locksMu      sync.Mutex
-	locks        map[string]*instanceLock
-	jobs         *execJobManager
-	code         *codeContextManager
+	repository           Repository
+	driver               Driver
+	workspace            WorkspaceCoordinator
+	newID                func() (string, error)
+	now                  func() time.Time
+	maxInstances         int
+	createMu             sync.Mutex
+	locksMu              sync.Mutex
+	locks                map[string]*instanceLock
+	jobs                 *execJobManager
+	code                 *codeContextManager
+	observeMu            sync.RWMutex
+	startedAt            map[string]time.Time
+	fileCounters         FileTransferCounters
+	instanceFileCounters map[string]*FileTransferCounters
+	runtimeTelemetry     RuntimeTelemetryDriver
+	containerStats       ContainerStatsDriver
+	disableInlineStats   bool
+	storageBackend       string
+	projectedMountMode   string
+	projectedTmpfsBytes  int64
+	projectedMountPath   string
 }
 
 type instanceLock struct {
@@ -94,14 +105,17 @@ func NewService(repository Repository, driver Driver, options ...ServiceOption) 
 		return nil, errors.New("instance driver is required")
 	}
 	s := &service{
-		repository:   repository,
-		driver:       driver,
-		newID:        randomID,
-		now:          time.Now,
-		maxInstances: DefaultMaxInstances,
-		locks:        make(map[string]*instanceLock),
-		jobs:         newExecJobManager(),
-		code:         newCodeContextManager(),
+		repository:           repository,
+		driver:               driver,
+		newID:                randomID,
+		now:                  time.Now,
+		maxInstances:         DefaultMaxInstances,
+		locks:                make(map[string]*instanceLock),
+		jobs:                 newExecJobManager(),
+		code:                 newCodeContextManager(),
+		startedAt:            make(map[string]time.Time),
+		instanceFileCounters: make(map[string]*FileTransferCounters),
+		projectedMountPath:   DefaultProjectedTargetPath,
 	}
 	for _, option := range options {
 		if option != nil {
@@ -607,7 +621,11 @@ func (s *service) removeLocked(ctx context.Context, inst *Instance) error {
 			return fmt.Errorf("finalize workspace removal: %w", err)
 		}
 	}
-	return s.repository.Delete(recoveryCtx, id)
+	if err := s.repository.Delete(recoveryCtx, id); err != nil {
+		return err
+	}
+	s.clearObserveState(id)
+	return nil
 }
 
 func (s *service) inspectMountEvidence(ctx context.Context, id string) (WorkspaceMountEvidence, error) {
@@ -868,6 +886,7 @@ func (s *service) persistState(ctx context.Context, inst *Instance, state State,
 	if err := s.repository.Update(ctx, candidate); err != nil {
 		return err
 	}
+	s.trackLifecycleTimestamp(candidate.ID, state, candidate.UpdatedAt)
 	*inst = *candidate
 	return nil
 }

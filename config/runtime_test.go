@@ -25,9 +25,21 @@ func TestRuntimeConfigValidate(t *testing.T) {
 		{"controller ID", func(c *RuntimeConfig) { c.Docker.ControllerID = "" }},
 		{"unknown oci_runtime", func(c *RuntimeConfig) { c.Docker.OCIRuntime = "evil-runtime" }},
 		{"oci_runtime with spaces", func(c *RuntimeConfig) { c.Docker.OCIRuntime = "runsc --debug" }},
+		{"projected_tmpfs_bytes negative", func(c *RuntimeConfig) { c.Docker.ProjectedTmpfsBytes = -1 }},
+		{"projected_tmpfs_bytes below min", func(c *RuntimeConfig) { c.Docker.ProjectedTmpfsBytes = 512 << 10 }},
+		{"projected_tmpfs_bytes above max", func(c *RuntimeConfig) { c.Docker.ProjectedTmpfsBytes = (256 << 20) + 1 }},
+		{"projected_mount_path user-data", func(c *RuntimeConfig) { c.Docker.ProjectedMountPath = "/mnt/user-data" }},
+		{"projected_mount_path outside mnt", func(c *RuntimeConfig) { c.Docker.ProjectedMountPath = "/tmp/proj" }},
 	}
 	if err := valid.validate(); err != nil {
 		t.Fatalf("default config: %v", err)
+	}
+	for _, validBytes := range []int64{0, MinRuntimeDockerProjectedTmpfsBytes, 64 << 20, MaxRuntimeDockerProjectedTmpfsBytes} {
+		cfg := valid
+		cfg.Docker.ProjectedTmpfsBytes = validBytes
+		if err := cfg.validate(); err != nil {
+			t.Fatalf("projected_tmpfs_bytes=%d should be valid: %v", validBytes, err)
+		}
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -52,9 +64,17 @@ func TestRuntimeConfigLoadEnvironment(t *testing.T) {
 	t.Setenv("SANDBOX_RUNTIME_DOCKER_PULL_TIMEOUT_SECONDS", "34")
 	t.Setenv("SANDBOX_RUNTIME_DOCKER_CONTROLLER_ID", "controller-env")
 	t.Setenv("SANDBOX_RUNTIME_DOCKER_OCI_RUNTIME", "runsc")
+	t.Setenv("SANDBOX_RUNTIME_DOCKER_PROJECTED_TMPFS_BYTES", "67108864")
+	t.Setenv("SANDBOX_RUNTIME_DOCKER_PROJECTED_MOUNT_PATH", "/mnt/assets")
 
 	if err := Load(""); err != nil {
 		t.Fatalf("Load: %v", err)
+	}
+	if Runtime.Docker.ProjectedTmpfsBytes != 64<<20 {
+		t.Fatalf("ProjectedTmpfsBytes = %d, want %d", Runtime.Docker.ProjectedTmpfsBytes, 64<<20)
+	}
+	if Runtime.Docker.EffectiveProjectedMountPath() != "/mnt/assets" {
+		t.Fatalf("EffectiveProjectedMountPath = %q, want /mnt/assets", Runtime.Docker.EffectiveProjectedMountPath())
 	}
 	if Runtime.Docker.OCIRuntime != "runsc" || !IsIsolatedDockerOCIRuntime(Runtime.Docker.OCIRuntime) {
 		t.Fatalf("OCIRuntime = %q", Runtime.Docker.OCIRuntime)
