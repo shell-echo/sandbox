@@ -128,6 +128,15 @@ class _MockHandler(http.server.BaseHTTPRequestHandler):
                 return
         self._send(404, {"error": "not found"})
 
+    def do_PUT(self):
+        # Legacy server without /files endpoints: drain request body before
+        # replying 404 so large (>socket buffer) PUTs receive a clean HTTP 404
+        # rather than racing with TCP RST/BrokenPipeError under load.
+        length = int(self.headers.get("Content-Length", "0"))
+        if length > 0:
+            self.rfile.read(length)
+        self._send(404, {"error": "not found"})
+
     def do_DELETE(self):
         if self.path.startswith("/instances/"):
             sid = self.path.split("/", 2)[2]
@@ -572,6 +581,406 @@ class TestPythonSDK(unittest.TestCase):
                         env.grep("hello", rel_path="unreadable.txt")
                 finally:
                     unreadable.chmod(0o600)
+
+    def test_native_instance_file_and_archive_transfer_and_error_mapping(self):
+        import hashlib
+        import io
+        import tarfile
+        from urllib.parse import parse_qs, urlparse
+
+        from sandbox import SandboxClient, SandboxSession
+
+        store: dict[str, bytes] = {}
+        dirs: set[str] = {"/mnt/user-data", "/mnt/user-data/workspace", "/mnt/projected", "/mnt/assets"}
+        forbidden: set[str] = {"/mnt/user-data/workspace/secret.txt"}
+        symlink_blocked: set[str] = {"/mnt/user-data/workspace/link.txt"}
+        oversized: set[str] = {"/mnt/user-data/workspace/huge.bin"}
+        exec_calls: list[dict] = []
+        archive_puts: list[dict] = []
+        archive_gets: list[dict] = []
+
+        class _NativeFilesHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):  # noqa: A002
+                return
+
+            def _send_json(self, code: int, payload: dict):
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                parsed = urlparse(self.path)
+                qs = parse_qs(parsed.query)
+                if parsed.path == "/instances/sb-nat/files":
+                    target = qs.get("path", [""])[0]
+                    if target in forbidden:
+                        self._send_json(403, {"code": "instance.file_permission_denied", "message": "denied"})
+                        return
+                    if target in symlink_blocked:
+                        self._send_json(403, {"code": "instance.file_symlink_blocked", "message": "symlink"})
+                        return
+                    if target in oversized:
+                        self._send_json(413, {"code": "system.payload_too_large", "message": "too large"})
+                        return
+                    if target in dirs:
+                        self._send_json(409, {"code": "instance.file_is_directory", "message": "is dir"})
+                        return
+                    if target not in store:
+                        self._send_json(404, {"code": "instance.file_not_found", "message": "missing"})
+                        return
+                    data = store[target]
+                    max_b = qs.get("max_bytes", [None])[0]
+                    if max_b is not None and len(data) > int(max_b):
+                        self._send_json(413, {"code": "system.payload_too_large", "message": "exceeds max_bytes"})
+                        return
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("X-Sandbox-File-Size", str(len(data)))
+                    self.send_header("X-Sandbox-File-Sha256", hashlib.sha256(data).hexdigest())
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+
+                if parsed.path == "/instances/sb-nat/files/archive":
+                    target = qs.get("path", [""])[0]
+                    archive_gets.append({"path": target, "qs": qs})
+                    buf = io.BytesIO()
+                    prefix = target.rstrip("/") + "/"
+                    with tarfile.open(fileobj=buf, mode="w") as tf:
+                        for fpath, fbytes in sorted(store.items()):
+                            if fpath.startswith(prefix):
+                                ti = tarfile.TarInfo(name=fpath[len(prefix) :])
+                                ti.size = len(fbytes)
+                                tf.addfile(ti, io.BytesIO(fbytes))
+                    raw = buf.getvalue()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-tar")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+                self._send_json(404, {"error": "not found"})
+
+            def do_PUT(self):
+                parsed = urlparse(self.path)
+                qs = parse_qs(parsed.query)
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                raw = self.rfile.read(length) if length else b""
+                if parsed.path == "/instances/sb-nat/files":
+                    target = qs.get("path", [""])[0]
+                    append = qs.get("append", ["false"])[0] == "true"
+                    if target in dirs:
+                        self._send_json(409, {"code": "instance.file_is_directory", "message": "is dir"})
+                        return
+                    if append:
+                        store[target] = store.get(target, b"") + raw
+                    else:
+                        store[target] = raw
+                    self._send_json(
+                        200,
+                        {
+                            "success": True,
+                            "data": {
+                                "path": target,
+                                "size_bytes": len(store[target]),
+                                "sha256": hashlib.sha256(store[target]).hexdigest(),
+                                "appended": append,
+                            },
+                        },
+                    )
+                    return
+
+                if parsed.path == "/instances/sb-nat/files/archive":
+                    dest = qs.get("dest", [""])[0]
+                    replace_raw = qs.get("replace", [""])[0]
+                    replaced = [r for r in replace_raw.split(",") if r]
+                    read_only = qs.get("read_only", ["false"])[0] == "true"
+                    archive_puts.append(
+                        {
+                            "dest": dest,
+                            "replace": replaced,
+                            "read_only": read_only,
+                            "content_type": self.headers.get("Content-Type"),
+                        }
+                    )
+                    for rdir in replaced:
+                        rprefix = f"{dest.rstrip('/')}/{rdir}/"
+                        for key in list(store):
+                            if key.startswith(rprefix):
+                                del store[key]
+                    files_ext = 0
+                    bytes_ext = 0
+                    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as tf:
+                        for member in tf.getmembers():
+                            if member.isreg():
+                                ef = tf.extractfile(member)
+                                assert ef is not None
+                                data = ef.read()
+                                full = f"{dest.rstrip('/')}/{member.name.lstrip('./')}"
+                                store[full] = data
+                                files_ext += 1
+                                bytes_ext += len(data)
+                    self._send_json(
+                        200,
+                        {
+                            "success": True,
+                            "data": {
+                                "dest": dest,
+                                "files_extracted": files_ext,
+                                "bytes_extracted": bytes_ext,
+                                "replaced": replaced,
+                            },
+                        },
+                    )
+                    return
+                self._send_json(404, {"error": "not found"})
+
+            def do_DELETE(self):
+                parsed = urlparse(self.path)
+                qs = parse_qs(parsed.query)
+                if parsed.path == "/instances/sb-nat/files":
+                    target = qs.get("path", [""])[0]
+                    ignore_missing = qs.get("ignore_missing", ["false"])[0] == "true"
+                    if target not in store:
+                        if ignore_missing:
+                            self._send_json(200, {"success": True, "data": {"path": target, "deleted": False}})
+                            return
+                        self._send_json(404, {"code": "instance.file_not_found", "message": "missing"})
+                        return
+                    del store[target]
+                    self._send_json(200, {"success": True, "data": {"path": target, "deleted": True}})
+                    return
+                self._send_json(404, {"error": "not found"})
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                if self.path == "/instances/sb-nat/exec":
+                    exec_calls.append(body)
+                    cmd = body.get("command", "")
+                    if "wc -c <" in cmd:
+                        self._send_json(200, {"success": True, "data": {"stdout": "3\n", "stderr": "", "exit_code": 0}})
+                        return
+                    if "dd if=" in cmd:
+                        self._send_json(
+                            200,
+                            {
+                                "success": True,
+                                "data": {"stdout": base64.b64encode(b"tmp").decode("ascii"), "stderr": "", "exit_code": 0},
+                            },
+                        )
+                        return
+                    self._send_json(200, {"success": True, "data": {"stdout": "", "stderr": "", "exit_code": 0}})
+                    return
+                self._send_json(404, {"error": "not found"})
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _NativeFilesHandler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            client = SandboxClient(endpoint=f"http://127.0.0.1:{srv.server_address[1]}", timeout=5.0)
+            session = SandboxSession("sb-nat", client)
+
+            # Single-request binary write + append + read + delete with ZERO /exec calls!
+            w = client.write_instance_file("sb-nat", "/mnt/user-data/workspace/bin.dat", b"\x00\x01\xff", mode=0o640)
+            self.assertEqual(w.size_bytes, 3)
+            self.assertFalse(w.appended)
+            w2 = client.write_instance_file("sb-nat", "/mnt/user-data/workspace/bin.dat", b"\xfe", append=True)
+            self.assertEqual(w2.size_bytes, 4)
+            self.assertTrue(w2.appended)
+
+            r = client.read_instance_file("sb-nat", "/mnt/user-data/workspace/bin.dat")
+            self.assertEqual(r.data, b"\x00\x01\xff\xfe")
+            self.assertEqual(r.sha256, hashlib.sha256(b"\x00\x01\xff\xfe").hexdigest())
+
+            # Session routes /mnt/user-data & /mnt/projected through native /files with zero /exec calls
+            session.write_file("/mnt/user-data/workspace/hello.txt", "hello")
+            self.assertEqual(session.read_file("/mnt/user-data/workspace/hello.txt"), "hello")
+            self.assertTrue(session.delete_file("/mnt/user-data/workspace/hello.txt"))
+            self.assertFalse(session.delete_file("/mnt/user-data/workspace/hello.txt", ignore_missing=True))
+            self.assertEqual(exec_calls, [])
+
+            # Error mappings: 404 -> FileNotFoundError, 409 dir -> IsADirectoryError,
+            # 403 -> PermissionError, 413 -> OSError(EFBIG)
+            with self.assertRaises(FileNotFoundError):
+                session.download_file("/mnt/user-data/workspace/missing.txt")
+            with self.assertRaises(IsADirectoryError):
+                session._read_bytes_unchecked("/mnt/user-data/workspace", max_bytes=1024)
+            with self.assertRaises(PermissionError):
+                session.download_file("/mnt/user-data/workspace/secret.txt")
+            with self.assertRaises(PermissionError):
+                session.download_file("/mnt/user-data/workspace/link.txt")
+            with self.assertRaises(OSError) as big_ctx:
+                session.download_file("/mnt/user-data/workspace/huge.bin")
+            self.assertEqual(big_ctx.exception.errno, errno.EFBIG)
+            with self.assertRaises(OSError) as cap_ctx:
+                session.download_file("/mnt/user-data/workspace/bin.dat", max_bytes=2)
+            self.assertEqual(cap_ctx.exception.errno, errno.EFBIG)
+            with self.assertRaises(OSError) as zero_ctx:
+                session.download_file("/mnt/user-data/workspace/bin.dat", max_bytes=0)
+            self.assertEqual(zero_ctx.exception.errno, errno.EFBIG)
+
+            # Archive upload (with replace + read_only) & download
+            tar_buf = io.BytesIO()
+            with tarfile.open(fileobj=tar_buf, mode="w") as tf:
+                ti = tarfile.TarInfo(name="public/demo/DOC.md")
+                payload = b"# Demo\n"
+                ti.size = len(payload)
+                tf.addfile(ti, io.BytesIO(payload))
+            up = session.upload_archive("/mnt/projected", tar_buf.getvalue(), replace=("public", "custom"), read_only=True)
+            self.assertEqual(up.files_extracted, 1)
+            self.assertEqual(up.replaced, ("public", "custom"))
+            self.assertEqual(archive_puts[-1]["content_type"], "application/x-tar")
+            self.assertTrue(archive_puts[-1]["read_only"])
+
+            dl = session.download_archive("/mnt/projected", max_bytes=1024 * 1024, max_files=100)
+            self.assertEqual(dl.content_type, "application/x-tar")
+            with tarfile.open(fileobj=io.BytesIO(dl.data), mode="r:") as tf:
+                names = [m.name for m in tf.getmembers()]
+            self.assertIn("public/demo/DOC.md", names)
+            # Custom single-segment projected mount paths (e.g. /mnt/assets) also work natively.
+            up_custom = session.upload_archive("/mnt/assets", tar_buf.getvalue(), replace=("public",), read_only=True)
+            self.assertEqual(up_custom.files_extracted, 1)
+            self.assertEqual(exec_calls, [])
+
+            # Paths outside /mnt/user-data and /mnt/<name> fall back directly to exec without hitting /files
+            self.assertEqual(session._read_bytes_unchecked("/tmp/outside.txt", max_bytes=1024), b"tmp")
+            self.assertGreaterEqual(len(exec_calls), 2)
+
+            # Client-side input validation
+            with self.assertRaises(ValueError):
+                client.read_instance_file("sb-nat", "/mnt/user-data")  # root disallowed for single file
+            with self.assertRaises(ValueError):
+                client.read_instance_file("sb-nat", "/mnt/projected")  # root disallowed for single file
+            with self.assertRaises(ValueError):
+                client.read_instance_file("sb-nat", "/mnt/user-data/../etc/passwd")
+            with self.assertRaises(ValueError):
+                client.write_instance_file("sb-nat", "/mnt/user-data/workspace/x", b"a", mode="9999")
+            with self.assertRaises(ValueError):
+                client.upload_instance_archive("sb-nat", "/mnt/projected", b"", replace=["bad/slash"])
+            with self.assertRaises(ValueError):
+                client.upload_instance_archive("sb-nat", "/opt/outside", b"")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_tls_mtls_client_validation_and_verified_loopback_handshake(self):
+        import shutil
+        import ssl
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        from sandbox import SandboxClient
+
+        with self.assertRaises(ValueError):
+            SandboxClient(endpoint="https://127.0.0.1:8443", client_key_file="/tmp/key.pem")
+        with self.assertRaises(ValueError):
+            SandboxClient(endpoint="http://127.0.0.1:8080", ca_file="/tmp/ca.pem")
+        with self.assertRaises(ValueError):
+            SandboxClient(endpoint="http://127.0.0.1:8080", client_cert_file="/tmp/client.pem")
+
+        openssl = shutil.which("openssl")
+        if openssl is None:
+            return
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            ca_key = root / "ca.key"
+            ca_crt = root / "ca.crt"
+            srv_key = root / "srv.key"
+            srv_csr = root / "srv.csr"
+            srv_crt = root / "srv.crt"
+            srv_ext = root / "srv.ext"
+            cli_key = root / "cli.key"
+            cli_csr = root / "cli.csr"
+            cli_crt = root / "cli.crt"
+            cli_ext = root / "cli.ext"
+
+            srv_ext.write_text(
+                "basicConstraints=CA:FALSE\n"
+                "keyUsage=digitalSignature,keyEncipherment\n"
+                "extendedKeyUsage=serverAuth\n"
+                "subjectAltName=IP:127.0.0.1,DNS:localhost\n",
+                encoding="utf-8",
+            )
+            cli_ext.write_text(
+                "basicConstraints=CA:FALSE\n"
+                "keyUsage=digitalSignature,keyEncipherment\n"
+                "extendedKeyUsage=clientAuth\n",
+                encoding="utf-8",
+            )
+
+            subprocess.run(
+                [openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                 "-keyout", str(ca_key), "-out", str(ca_crt), "-subj", "/CN=test-ca"],
+                check=True, capture_output=True,
+            )
+            subprocess.run(
+                [openssl, "req", "-newkey", "rsa:2048", "-nodes",
+                 "-keyout", str(srv_key), "-out", str(srv_csr), "-subj", "/CN=127.0.0.1"],
+                check=True, capture_output=True,
+            )
+            subprocess.run(
+                [openssl, "x509", "-req", "-in", str(srv_csr), "-CA", str(ca_crt), "-CAkey", str(ca_key),
+                 "-CAcreateserial", "-out", str(srv_crt), "-days", "1", "-extfile", str(srv_ext)],
+                check=True, capture_output=True,
+            )
+            subprocess.run(
+                [openssl, "req", "-newkey", "rsa:2048", "-nodes",
+                 "-keyout", str(cli_key), "-out", str(cli_csr), "-subj", "/CN=sandbox-client"],
+                check=True, capture_output=True,
+            )
+            subprocess.run(
+                [openssl, "x509", "-req", "-in", str(cli_csr), "-CA", str(ca_crt), "-CAkey", str(ca_key),
+                 "-CAcreateserial", "-out", str(cli_crt), "-days", "1", "-extfile", str(cli_ext)],
+                check=True, capture_output=True,
+            )
+
+            class _TLSHealthHandler(http.server.BaseHTTPRequestHandler):
+                def log_message(self, format, *args):  # noqa: A002
+                    return
+
+                def do_GET(self):
+                    body = json.dumps({"status": "ok"}).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _TLSHealthHandler)
+            srv_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            srv_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            srv_ctx.load_cert_chain(certfile=str(srv_crt), keyfile=str(srv_key))
+            srv_ctx.load_verify_locations(cafile=str(ca_crt))
+            srv_ctx.verify_mode = ssl.CERT_REQUIRED
+            srv.socket = srv_ctx.wrap_socket(srv.socket, server_side=True)
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                endpoint = f"https://127.0.0.1:{srv.server_address[1]}"
+                client = SandboxClient(
+                    endpoint=endpoint,
+                    api_token="mtls-tok",
+                    ca_file=str(ca_crt),
+                    client_cert_file=str(cli_crt),
+                    client_key_file=str(cli_key),
+                )
+                assert client._ssl_context is not None
+                self.assertEqual(client._ssl_context.verify_mode, ssl.CERT_REQUIRED)
+                self.assertTrue(client._ssl_context.check_hostname)
+                self.assertEqual(client._ssl_context.minimum_version, ssl.TLSVersion.TLSv1_2)
+                self.assertEqual(client.health(), {"status": "ok"})
+            finally:
+                srv.shutdown()
+                srv.server_close()
 
 
 if __name__ == "__main__":

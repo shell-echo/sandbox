@@ -2216,6 +2216,1001 @@ class TestDeerFlowProvider(unittest.TestCase):
             finally:
                 provider.shutdown()
 
+    def test_p0_2_read_file_strict_utf8_and_exception_contract(self):
+        import urllib.error
+
+        from sandbox.client import SandboxError
+
+        provider = self.df_mod.DeerFlowSandboxProvider(endpoint=f"http://127.0.0.1:{self.port}")
+        try:
+            sid = provider.acquire("t-utf8", user_id="u-1")
+            sb = provider.get(sid)
+            assert sb is not None
+
+            # Binary PNG & GBK non-UTF-8 MUST raise UnicodeDecodeError (NEVER U+FFFD replacement!).
+            sb.update_file("/mnt/user-data/uploads/img.png", b"\x89PNG\r\n\x1a\n\x00\x00\xff\xfe")
+            with self.assertRaises(UnicodeDecodeError):
+                sb.read_file("/mnt/user-data/uploads/img.png")
+
+            sb.update_file("/mnt/user-data/workspace/gbk.csv", "省份,城市\n".encode("gbk"))
+            with self.assertRaises(UnicodeDecodeError):
+                sb.read_file("/mnt/user-data/workspace/gbk.csv")
+
+            # Normal UTF-8 + CRLF + form-feed stays intact; start_line/end_line uses LF-only lines.
+            sb.update_file("/mnt/user-data/workspace/lines.txt", b"a\fb\r\nsecond\r\nthird\r\n")
+            self.assertEqual(sb.read_file("/mnt/user-data/workspace/lines.txt"), "a\fb\r\nsecond\r\nthird\r\n")
+            with mock.patch.object(
+                self.df_mod,
+                "split_file_lines",
+                lambda c: [ln.rstrip("\r") for ln in (c.split("\n")[:-1] if c.endswith("\n") else c.split("\n"))] if c else [],
+            ):
+                self.assertEqual(
+                    sb.read_file("/mnt/user-data/workspace/lines.txt", start_line=1, end_line=2),
+                    "a\fb\nsecond",
+                )
+
+            # OS errors (FileNotFoundError, IsADirectoryError, PermissionError, OSError(EFBIG)) MUST re-raise!
+            with mock.patch.object(sb._session, "_read_bytes_unchecked", side_effect=FileNotFoundError("no file")):
+                with self.assertRaises(FileNotFoundError):
+                    sb.read_file("/mnt/user-data/workspace/x.txt")
+            with mock.patch.object(sb._session, "_read_bytes_unchecked", side_effect=IsADirectoryError("dir")):
+                with self.assertRaises(IsADirectoryError):
+                    sb.read_file("/mnt/user-data/workspace")
+            with mock.patch.object(sb._session, "_read_bytes_unchecked", side_effect=PermissionError("denied")):
+                with self.assertRaises(PermissionError):
+                    sb.read_file("/mnt/user-data/workspace/x.txt")
+            with mock.patch.object(
+                sb._session,
+                "_read_bytes_unchecked",
+                side_effect=OSError(errno.EFBIG, "too big", "/mnt/user-data/workspace/huge.txt"),
+            ):
+                with self.assertRaises(OSError) as big_ctx:
+                    sb.read_file("/mnt/user-data/workspace/huge.txt")
+                self.assertEqual(big_ctx.exception.errno, errno.EFBIG)
+
+            # Unexpected remote/transport failures return ReadFailureText (NOT bare str!).
+            for err in (
+                SandboxError(500, "internal server error"),
+                urllib.error.URLError("connection refused"),
+                TimeoutError("read timed out"),
+                RuntimeError("unexpected protocol error"),
+            ):
+                with mock.patch.object(sb._session, "_read_bytes_unchecked", side_effect=err):
+                    res = sb.read_file("/mnt/user-data/workspace/x.txt")
+                    self.assertIsInstance(res, self.df_mod.ReadFailureText)
+                    self.assertTrue(str(res).startswith("Error: "))
+        finally:
+            provider.shutdown()
+
+    def test_p0_4_sandbox_options_precedence_validation_and_network_mode(self):
+        import os
+
+        # 1. Non-mapping sandbox.options MUST raise ValueError.
+        for bad_opts in ("not-a-dict", ["a", "b"], 42):
+            bad_cfg = types.SimpleNamespace(options=bad_opts)
+            with mock.patch.object(
+                self.df_mod.DeerFlowSandboxProvider, "_load_sandbox_config", return_value=bad_cfg
+            ):
+                with self.assertRaises(ValueError):
+                    self.df_mod.DeerFlowSandboxProvider()
+
+        # 2. Precedence: explicit > cfg.options[key] > legacy top-level cfg.<key> > env var > default.
+        cfg = types.SimpleNamespace(
+            backend="instances",
+            endpoint="http://127.0.0.1:9001",
+            api_token="top-token",
+            request_timeout=20.0,
+            bash_command_timeout=250.0,
+            environment={"TOP": "1"},
+            use_workspace_volume=True,
+            volume_prefix="top-",
+            volume_key_version="v1",
+            workspace_busy_retries=5,
+            workspace_busy_backoff=1.5,
+            prefer_bash=True,
+            replicas=4,
+            base_capability="coding",
+            initial_capabilities=["coding"],
+            warm_capability="coding-warm",
+            prefer_warm_for_ephemeral=True,
+            auto_snapshot_on_release=False,
+            adopt_existing_workspace=False,
+            network_policy_ref=None,
+            sync_thread_data=True,
+            idle_park_seconds=60.0,
+            options={
+                "backend": "composable",
+                "endpoint": f"http://127.0.0.1:{self.port}",
+                "api_token": "opt-token",
+                "request_timeout": 45.0,
+                "command_timeout": 90.0,
+                "environment": {"OPT": "2"},
+                "use_workspace_volume": False,
+                "volume_prefix": "opt-",
+                "volume_key_version": "v2",
+                "workspace_busy_retries": 0,
+                "workspace_busy_backoff": 0.0,
+                "prefer_bash": False,
+                "replicas": 7,
+                "base_capability": "coding-dev",
+                "initial_capabilities": ["coding-dev", "coding"],
+                "warm_capability": "coding-dev-warm",
+                "prefer_warm_for_ephemeral": False,
+                "auto_snapshot_on_release": True,
+                "adopt_existing_workspace": True,
+                "network_policy_ref": "public-web",
+                "sync_thread_data": False,
+                "idle_park_seconds": 0,
+                "skills_container_path": "/mnt/skills",
+            },
+        )
+        with (
+            mock.patch.dict(
+                os.environ,
+                {"SANDBOX_URL": "http://127.0.0.1:9999", "SANDBOX_TOKEN": "env-token"},
+                clear=False,
+            ),
+            mock.patch.object(
+                self.df_mod.DeerFlowSandboxProvider, "_load_sandbox_config", return_value=cfg
+            ),
+        ):
+            p = self.df_mod.DeerFlowSandboxProvider()
+            try:
+                self.assertEqual(p.backend, "composable")
+                self.assertEqual(p._client.endpoint, f"http://127.0.0.1:{self.port}")
+                self.assertEqual(p._client.api_token, "opt-token")
+                self.assertEqual(p._client.timeout, 45.0)
+                self.assertEqual(p._command_timeout, 90.0)
+                self.assertEqual(p._default_env, {"OPT": "2"})
+                self.assertFalse(p._use_workspace_volume)
+                self.assertEqual(p._volume_prefix, "opt-")
+                self.assertEqual(p._volume_key_version, "v2")
+                self.assertEqual(p._workspace_busy_retries, 0)
+                self.assertEqual(p._workspace_busy_backoff, 0.0)
+                self.assertFalse(p._prefer_bash)
+                self.assertEqual(p._replicas, 7)
+                self.assertEqual(p._base_capability, "coding-dev")
+                self.assertEqual(p._initial_capabilities, ("coding-dev", "coding"))
+                self.assertEqual(p._warm_capability, "coding-dev-warm")
+                self.assertFalse(p._prefer_warm_for_ephemeral)
+                self.assertTrue(p._auto_snapshot_on_release)
+                self.assertTrue(p._adopt_existing_workspace)
+                self.assertEqual(p._network_policy_ref, "public-web")
+                self.assertEqual(p.sandbox_network_mode(), "restricted")
+                self.assertFalse(p._sync_thread_data)
+                self.assertEqual(p._idle_park_seconds, 0.0)
+                self.assertEqual(p._skills_container_path, "/mnt/skills")
+            finally:
+                p.shutdown()
+
+            # Explicit kwarg overrides cfg.options!
+            p_exp = self.df_mod.DeerFlowSandboxProvider(
+                backend="composable",
+                endpoint="http://127.0.0.1:8123",
+                api_token="explicit-token",
+                command_timeout=33.0,
+                replicas=2,
+                network_policy_ref="",
+            )
+            try:
+                self.assertEqual(p_exp._client.endpoint, "http://127.0.0.1:8123")
+                self.assertEqual(p_exp._client.api_token, "explicit-token")
+                self.assertEqual(p_exp._command_timeout, 33.0)
+                self.assertEqual(p_exp._replicas, 2)
+                # Empty explicit network_policy_ref clears policy -> isolated (NEVER "open"!)
+                self.assertIsNone(p_exp._network_policy_ref)
+                self.assertEqual(p_exp.sandbox_network_mode(), "isolated")
+            finally:
+                p_exp.shutdown()
+
+        # 3. TLS/mTLS options resolve via sandbox.options & env vars (SANDBOX_CA_FILE / CLIENT_CERT / CLIENT_KEY)
+        #    and fail closed on http:// endpoints.
+        with (
+            mock.patch.dict(
+                os.environ,
+                {"SANDBOX_CA_FILE": "/nonexistent/ca.pem"},
+                clear=False,
+            ),
+            mock.patch.object(
+                self.df_mod.DeerFlowSandboxProvider, "_load_sandbox_config", return_value=None
+            ),
+        ):
+            with self.assertRaisesRegex(ValueError, "https://"):
+                self.df_mod.DeerFlowSandboxProvider(endpoint="http://127.0.0.1:8080")
+
+    def test_p1_4_deerflow_20_fallback_stubs_subprocess_isolated(self):
+        import os
+        import subprocess
+        from pathlib import Path
+
+        sdk_python_dir = str(Path(__file__).resolve().parents[1])
+        script = r"""
+import importlib
+import subprocess
+import sys
+import tempfile
+import types
+from abc import ABC, abstractmethod
+from pathlib import Path
+
+# Block ALL DeerFlow 2.3 optional submodules so sandbox.deerflow MUST use its fallback stubs!
+BLOCKED = {
+    "deerflow.sandbox.download",
+    "deerflow.sandbox.exceptions",
+    "deerflow.sandbox.identity",
+    "deerflow.sandbox.read_failure",
+    "deerflow.sandbox.read_file_contract",
+    "deerflow.sandbox.remote_list_dir",
+    "deerflow.sandbox.remote_search",
+    "deerflow.sandbox.command_scope",
+}
+
+class _Blocker:
+    def find_spec(self, fullname, path, target=None):
+        if fullname in BLOCKED:
+            raise ImportError(f"blocked optional DeerFlow 2.3 module: {fullname}")
+        return None
+
+sys.meta_path.insert(0, _Blocker())
+
+# Install minimal DeerFlow 2.0 base modules ONLY (omitting CommandOutput, _validate_extra_env,
+# is_user_data_path, and should_ignore_path_under_root).
+for pkg in ("deerflow", "deerflow.config", "deerflow.sandbox"):
+    m = types.ModuleType(pkg)
+    m.__path__ = []
+    sys.modules[pkg] = m
+
+sys.modules["deerflow.config"].get_app_config = lambda: types.SimpleNamespace(sandbox=None)
+paths_mod = types.ModuleType("deerflow.config.paths")
+paths_mod.VIRTUAL_PATH_PREFIX = "/mnt/user-data"
+sys.modules["deerflow.config.paths"] = paths_mod
+
+search_mod = types.ModuleType("deerflow.sandbox.search")
+class GrepMatch:
+    def __init__(self, path, line_number, line):
+        self.path = path
+        self.line_number = line_number
+        self.line = line
+search_mod.GrepMatch = GrepMatch
+search_mod.path_matches = lambda pattern, rel: Path(rel).match(pattern)
+search_mod.truncate_line = lambda line: line
+sys.modules["deerflow.sandbox.search"] = search_mod
+
+sb_mod = types.ModuleType("deerflow.sandbox.sandbox")
+class Sandbox(ABC):
+    def __init__(self, id):
+        self._id = id
+    @property
+    def id(self):
+        return self._id
+    @abstractmethod
+    def execute_command(self, command, env=None, timeout=None): ...
+    @abstractmethod
+    def read_file(self, path, start_line=None, end_line=None): ...
+    @abstractmethod
+    def download_file(self, path, *, max_bytes=None): ...
+    @abstractmethod
+    def list_dir(self, path, max_depth=2): ...
+    @abstractmethod
+    def write_file(self, path, content, append=False): ...
+    @abstractmethod
+    def glob(self, path, pattern, *, include_dirs=False, max_results=200): ...
+    @abstractmethod
+    def grep(self, path, pattern, *, glob=None, literal=False, case_sensitive=False, max_results=100): ...
+    @abstractmethod
+    def update_file(self, path, content): ...
+sb_mod.Sandbox = Sandbox
+sys.modules["deerflow.sandbox.sandbox"] = sb_mod
+
+sp_mod = types.ModuleType("deerflow.sandbox.sandbox_provider")
+class SandboxProvider(ABC):
+    @abstractmethod
+    def acquire(self, thread_id=None, *, user_id=None): ...
+    @abstractmethod
+    def get(self, sandbox_id): ...
+    @abstractmethod
+    def release(self, sandbox_id): ...
+sp_mod.SandboxProvider = SandboxProvider
+sys.modules["deerflow.sandbox.sandbox_provider"] = sp_mod
+
+df = importlib.import_module("sandbox.deerflow")
+from sandbox.client import ExecResult
+
+assert df.split_file_lines("a\fb\r\nc\r\n") == ["a\fb", "c"]
+assert df.DeerFlowSandboxProvider.supports_isolated_bash is True
+assert df.DeerFlowSandboxProvider.supports_agent_skill_isolation is True
+assert df.DeerFlowSandbox.supports_command_cancellation is True
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp) / "workspace"
+    root.mkdir()
+    (root / "app.py").write_text("alpha\nhello_fallback_target\nomega\n", encoding="utf-8")
+    (root / "notes.log").write_text("hello_fallback_target in log\n", encoding="utf-8")
+    (root / "node_modules").mkdir()
+    (root / "node_modules" / "skip.py").write_text("hello_fallback_target\n", encoding="utf-8")
+
+    class _LocalShSession:
+        def exec_raw(self, command, cwd=None, env=None, timeout_seconds=None):
+            proc = subprocess.run(["/bin/sh", "-c", command], capture_output=True, text=True)
+            return ExecResult(stdout=proc.stdout, stderr=proc.stderr, exit_code=proc.returncode)
+
+        def _read_bytes_unchecked(self, target, *, max_bytes):
+            return Path(target).read_bytes()
+
+    sb = df.DeerFlowSandbox("sb-1", "inst-1", object(), session=_LocalShSession())
+    entries = sb.list_dir(str(root), max_depth=2)
+    assert str(root / "app.py") in entries, entries
+    assert all("node_modules" not in e for e in entries), entries
+
+    missing_ok = False
+    try:
+        sb.list_dir(str(root / "does-not-exist"))
+    except FileNotFoundError:
+        missing_ok = True
+    assert missing_ok
+
+    glob_paths, truncated = sb.glob(str(root), "*.py")
+    assert not truncated
+    assert glob_paths == [str(root / "app.py")], glob_paths
+
+    grep_matches, gtrunc = sb.grep(str(root), "hello_fallback_target", glob="*.py")
+    assert not gtrunc
+    assert len(grep_matches) == 1, grep_matches
+    assert grep_matches[0].path == str(root / "app.py")
+    assert grep_matches[0].line_number == 2
+
+    # CRLF + form-feed read_file via fallback split_file_lines
+    (root / "crlf.txt").write_bytes(b"line1\ffeed\r\nline2\r\nline3\r\n")
+    assert sb.read_file(str(root / "crlf.txt"), start_line=1, end_line=2) == "line1\ffeed\nline2"
+
+print("FALLBACK_OK")
+"""
+        env = dict(os.environ)
+        env["PYTHONPATH"] = sdk_python_dir
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        self.assertIn("FALLBACK_OK", proc.stdout)
+
+    def test_p1_2_and_p0_1_native_archive_sync_and_skills_isolation(self):
+        import io
+        import tarfile
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from urllib.parse import parse_qs, urlparse
+
+        from sandbox.client import SandboxClient
+
+        remote_fs: dict[str, bytes] = {}
+        archive_uploads: list[dict] = []
+        archive_downloads: list[dict] = []
+        file_deletes: list[str] = []
+        exec_commands: list[str] = []
+        skills_ro_error = {"enabled": False}
+
+        class _NativeArchiveHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):  # noqa: A002
+                return
+
+            def _send_json(self, code: int, payload: dict):
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                if self.path == "/instances":
+                    self._send_json(200, {"success": True, "data": {"id": "inst-arch-1"}})
+                    return
+                if self.path.endswith("/start") or self.path.endswith("/stop"):
+                    self._send_json(200, {"success": True, "data": {"state": "running"}})
+                    return
+                if self.path.endswith("/exec"):
+                    exec_commands.append(body.get("command", ""))
+                    self._send_json(200, {"success": True, "data": {"stdout": "", "stderr": "", "exit_code": 0}})
+                    return
+                self._send_json(404, {"error": "not found"})
+
+            def do_PUT(self):
+                parsed = urlparse(self.path)
+                qs = parse_qs(parsed.query)
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                raw = self.rfile.read(length) if length else b""
+                if parsed.path == "/instances/inst-arch-1/files/archive":
+                    dest = qs.get("dest", [""])[0]
+                    replace_dirs = [r for r in qs.get("replace", [""])[0].split(",") if r]
+                    read_only = qs.get("read_only", ["false"])[0] == "true"
+                    if dest.startswith("/mnt/skills") and skills_ro_error["enabled"]:
+                        self._send_json(403, {"code": "instance.file_permission_denied", "message": "read-only /mnt/skills"})
+                        return
+                    for rdir in replace_dirs:
+                        rprefix = f"{dest.rstrip('/')}/{rdir}/"
+                        for k in list(remote_fs):
+                            if k.startswith(rprefix):
+                                del remote_fs[k]
+                    files_ext = 0
+                    bytes_ext = 0
+                    members_seen: list[str] = []
+                    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as tf:
+                        for m in tf.getmembers():
+                            members_seen.append(m.name)
+                            if m.isreg():
+                                ef = tf.extractfile(m)
+                                assert ef is not None
+                                data = ef.read()
+                                remote_fs[f"{dest.rstrip('/')}/{m.name.lstrip('./')}"] = data
+                                files_ext += 1
+                                bytes_ext += len(data)
+                    archive_uploads.append(
+                        {
+                            "dest": dest,
+                            "replace": replace_dirs,
+                            "read_only": read_only,
+                            "members": members_seen,
+                        }
+                    )
+                    self._send_json(
+                        200,
+                        {
+                            "success": True,
+                            "data": {
+                                "dest": dest,
+                                "files_extracted": files_ext,
+                                "bytes_extracted": bytes_ext,
+                                "replaced": replace_dirs,
+                            },
+                        },
+                    )
+                    return
+                self._send_json(404, {"error": "not found"})
+
+            def do_GET(self):
+                parsed = urlparse(self.path)
+                qs = parse_qs(parsed.query)
+                if parsed.path == "/instances/inst-arch-1/files/archive":
+                    target = qs.get("path", [""])[0]
+                    archive_downloads.append({"path": target, "qs": qs})
+                    prefix = target.rstrip("/") + "/"
+                    buf = io.BytesIO()
+                    with tarfile.open(fileobj=buf, mode="w") as tf:
+                        for fpath, fbytes in sorted(remote_fs.items()):
+                            if fpath.startswith(prefix):
+                                ti = tarfile.TarInfo(name=fpath[len(prefix) :])
+                                ti.size = len(fbytes)
+                                tf.addfile(ti, io.BytesIO(fbytes))
+                    raw = buf.getvalue()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-tar")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+                self._send_json(404, {"error": "not found"})
+
+            def do_DELETE(self):
+                parsed = urlparse(self.path)
+                qs = parse_qs(parsed.query)
+                if parsed.path == "/instances/inst-arch-1/files":
+                    target = qs.get("path", [""])[0]
+                    file_deletes.append(target)
+                    existed = target in remote_fs
+                    remote_fs.pop(target, None)
+                    self._send_json(200, {"success": True, "data": {"path": target, "deleted": existed}})
+                    return
+                if parsed.path == "/instances/inst-arch-1":
+                    self._send_json(200, {"success": True, "data": {"id": "inst-arch-1"}})
+                    return
+                self._send_json(404, {"error": "not found"})
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _NativeArchiveHandler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                uploads_dir = root / "uploads"
+                work_dir = root / "workspace"
+                outputs_dir = root / "outputs"
+                thread_skills_view = root / "thread_skills_view"
+                shared_pub = root / "shared_skills" / "public"
+                shared_custom = root / "shared_skills" / "custom"
+                shared_legacy = root / "shared_skills" / "legacy"
+                shared_integ = root / "shared_skills" / "integrations"
+                for d in (
+                    uploads_dir,
+                    work_dir,
+                    outputs_dir,
+                    shared_pub / "hello-skill",
+                    shared_custom,
+                    shared_legacy,
+                    shared_integ,
+                ):
+                    d.mkdir(parents=True, exist_ok=True)
+                (uploads_dir / "in.txt").write_bytes(b"upload-data")
+                (work_dir / "main.py").write_text("print('ok')\n", encoding="utf-8")
+                (shared_pub / "hello-skill" / "SKILL.md").write_text("# Shared Skill\n", encoding="utf-8")
+
+                fake_paths = SimpleNamespace(
+                    sandbox_uploads_dir=lambda tid, user_id=None: uploads_dir,
+                    sandbox_work_dir=lambda tid, user_id=None: work_dir,
+                    sandbox_outputs_dir=lambda tid, user_id=None: outputs_dir,
+                    thread_skills_view_dir=lambda tid, user_id=None: thread_skills_view,
+                )
+                shared_proj = SimpleNamespace(
+                    public=shared_pub,
+                    custom=shared_custom,
+                    legacy=shared_legacy,
+                    integrations=shared_integ,
+                )
+
+                # Fake deerflow.skills.projection & storage modules to test acquire() shared skills upload.
+                skills_pkg = types.ModuleType("deerflow.skills")
+                skills_pkg.__path__ = []  # type: ignore[attr-defined]
+                proj_mod = types.ModuleType("deerflow.skills.projection")
+                proj_mod.ensure_skill_projections = lambda storage: shared_proj  # type: ignore[attr-defined]
+                stor_mod = types.ModuleType("deerflow.skills.storage")
+                stor_mod.get_or_new_user_skill_storage = lambda uid, app_config=None: object()  # type: ignore[attr-defined]
+                stor_mod.get_or_new_skill_storage = lambda app_config=None: object()  # type: ignore[attr-defined]
+
+                provider = self.df_mod.DeerFlowSandboxProvider(
+                    client=SandboxClient(endpoint=f"http://127.0.0.1:{srv.server_address[1]}"),
+                )
+                self.assertTrue(provider.supports_agent_skill_isolation)
+                self.assertFalse(provider.supports_lazy_agent_skill_isolation)
+
+                try:
+                    with (
+                        mock.patch.dict(
+                            sys.modules,
+                            {
+                                "deerflow.skills": skills_pkg,
+                                "deerflow.skills.projection": proj_mod,
+                                "deerflow.skills.storage": stor_mod,
+                            },
+                        ),
+                        mock.patch.object(
+                            self.df_mod,
+                            "get_app_config",
+                            return_value=SimpleNamespace(
+                                sandbox=None,
+                                skills=SimpleNamespace(container_path="/mnt/skills"),
+                            ),
+                        ),
+                        mock.patch.object(self.df_mod, "_get_deerflow_paths", return_value=fake_paths),
+                    ):
+                        # 1. Normal acquire: restores thread files in 1 tar call AND uploads shared skills in 1 tar call!
+                        sid = provider.acquire("t-arch", user_id="u-1")
+                        self.assertEqual(len(exec_commands), 1)  # Only bootstrap! Zero base64 file execs!
+                        self.assertEqual(len(archive_uploads), 2)
+                        self.assertEqual(archive_uploads[0]["dest"], "/mnt/user-data")
+                        self.assertEqual(archive_uploads[1]["dest"], "/mnt/skills")
+                        self.assertEqual(
+                            archive_uploads[1]["replace"],
+                            ["public", "custom", "legacy", "integrations"],
+                        )
+                        self.assertTrue(archive_uploads[1]["read_only"])
+                        self.assertEqual(remote_fs["/mnt/user-data/uploads/in.txt"], b"upload-data")
+                        self.assertEqual(remote_fs["/mnt/skills/public/hello-skill/SKILL.md"], b"# Shared Skill\n")
+
+                        # 2. delete_thread_upload routes through native DELETE /files (zero exec!)
+                        provider.delete_thread_upload("t-arch", "in.txt", user_id="u-1")
+                        self.assertEqual(file_deletes, ["/mnt/user-data/uploads/in.txt"])
+                        self.assertEqual(len(exec_commands), 1)
+
+                        # 3. sync_agent_skills: intra-category symlink dereferenced, atomic 1-call replace!
+                        scoped_pub = root / "scoped" / "public"
+                        (scoped_pub / "s1").mkdir(parents=True)
+                        (scoped_pub / "s1" / "real.txt").write_text("target-body", encoding="utf-8")
+                        (scoped_pub / "s1" / "link.txt").symlink_to("real.txt")
+                        scoped_proj = SimpleNamespace(
+                            public=scoped_pub,
+                            custom=root / "scoped" / "custom",
+                            legacy=root / "scoped" / "legacy",
+                            integrations=root / "scoped" / "integrations",
+                        )
+                        provider.sync_agent_skills(
+                            sid, thread_id="t-arch", user_id="u-1", projection=scoped_proj
+                        )
+                        self.assertNotIn("/mnt/skills/public/hello-skill/SKILL.md", remote_fs)
+                        self.assertEqual(remote_fs["/mnt/skills/public/s1/link.txt"], b"target-body")
+
+                        # 4. Escaping symlink in projection MUST fail closed (RuntimeError)!
+                        outside_secret = root / "outside_secret.txt"
+                        outside_secret.write_text("top-secret", encoding="utf-8")
+                        (scoped_pub / "s1" / "escape.txt").symlink_to(outside_secret)
+                        with self.assertRaisesRegex(RuntimeError, "escapes category root"):
+                            provider.sync_agent_skills(
+                                sid, thread_id="t-arch", user_id="u-1", projection=scoped_proj
+                            )
+                        (scoped_pub / "s1" / "escape.txt").unlink()
+
+                        # 5. HTTP 403 on read-only /mnt/skills MUST fail closed with actionable RuntimeError!
+                        skills_ro_error["enabled"] = True
+                        with self.assertRaisesRegex(RuntimeError, "projected_tmpfs_bytes"):
+                            provider.sync_agent_skills(
+                                sid, thread_id="t-arch", user_id="u-1", projection=scoped_proj
+                            )
+                        skills_ro_error["enabled"] = False
+
+                        # 6. Invalid skills_root (system roots & /mnt/user-data overlap) MUST be rejected!
+                        for bad_root in ("/", "/etc", "/etc/skills", "/tmp/skills", "/mnt", "/mnt/user-data", "/mnt/user-data/skills", "/mnt/skills/../etc"):
+                            with self.assertRaises(ValueError):
+                                self.df_mod._validate_skills_root(bad_root)
+
+                        # 7. Release mirrors outputs & workspace back via native GET /files/archive (skipping collisions!)
+                        remote_fs["/mnt/user-data/outputs/chart.png"] = b"\x89PNGdata"
+                        remote_fs["/mnt/user-data/outputs/Dup.txt"] = b"1"
+                        remote_fs["/mnt/user-data/outputs/dup.txt"] = b"2"
+                        remote_fs["/mnt/user-data/workspace/out.py"] = b"y = 99\n"
+                        provider.release(sid)
+                        self.assertEqual((outputs_dir / "chart.png").read_bytes(), b"\x89PNGdata")
+                        self.assertEqual((work_dir / "out.py").read_bytes(), b"y = 99\n")
+                        self.assertFalse((outputs_dir / "Dup.txt").exists())
+                        self.assertFalse((outputs_dir / "dup.txt").exists())
+                        self.assertEqual(len(archive_downloads), 2)
+
+                        # 8. When thread_skills_view_dir exists, acquire() MUST skip shared skills upload!
+                        archive_uploads.clear()
+                        thread_skills_view.mkdir(parents=True)
+                        sid2 = provider.acquire("t-scoped-only", user_id="u-1")
+                        self.assertTrue(all(u["dest"] != "/mnt/skills" for u in archive_uploads))
+                        provider.release(sid2)
+
+                        # 9. Best-effort: shared skills 403 on acquire() warns without failing acquire()!
+                        thread_skills_view.rmdir()
+                        skills_ro_error["enabled"] = True
+                        sid3 = provider.acquire("t-ro-shared", user_id="u-1")
+                        self.assertIsNotNone(provider.get(sid3))
+                        provider.release(sid3)
+                finally:
+                    provider.shutdown()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        # 10. Legacy exec fallback in sync_agent_skills MUST fail closed on non-zero exit code!
+        from sandbox.client import ExecResult
+
+        class _ROLegacyClient:
+            def create_instance(self, spec=None):
+                return {"success": True, "data": {"id": "inst-ro"}}
+
+            def start_instance(self, iid):
+                return {"success": True}
+
+            def stop_instance(self, iid):
+                return {"success": True}
+
+            def remove_instance(self, iid):
+                return {"success": True}
+
+            def exec_command(self, iid, command, **kwargs):
+                if "mkdir -p /mnt/user-data/workspace" in command:
+                    return {"success": True, "data": {"stdout": "", "stderr": "", "exit_code": 0}}
+                if "/mnt/skills" in command:
+                    return {"success": True, "data": {"stdout": "", "stderr": "Read-only file system", "exit_code": 1}}
+                return {"success": True, "data": {"stdout": "", "stderr": "", "exit_code": 0}}
+
+        p_legacy = self.df_mod.DeerFlowSandboxProvider(client=_ROLegacyClient())
+        try:
+            sid_ro = p_legacy.acquire("t-ro-leg", user_id="u-1")
+            with tempfile.TemporaryDirectory() as tmp2:
+                proj = SimpleNamespace(public=Path(tmp2), custom=None, legacy=None, integrations=None)
+                with self.assertRaisesRegex(RuntimeError, "Read-only file system"):
+                    p_legacy.sync_agent_skills(sid_ro, thread_id="t-ro-leg", user_id="u-1", projection=proj)
+        finally:
+            p_legacy.shutdown()
+
+    def test_p1_5_async_command_cancellation_instances_and_composable(self):
+        from urllib.parse import urlparse
+
+        from sandbox.client import SandboxClient
+
+        for backend in ("instances", "composable"):
+            cancelled_jobs: list[str] = []
+            job_started = threading.Event()
+            job_cancelled_evt = threading.Event()
+
+            class _CancelHandler(http.server.BaseHTTPRequestHandler):
+                def log_message(self, format, *args):  # noqa: A002
+                    return
+
+                def _send_json(self, code: int, payload: dict):
+                    body = json.dumps(payload).encode("utf-8")
+                    self.send_response(code)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def do_POST(self):
+                    path = urlparse(self.path).path
+                    length = int(self.headers.get("Content-Length", "0") or 0)
+                    body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                    if path == "/instances":
+                        self._send_json(200, {"success": True, "data": {"id": "inst-c1"}})
+                        return
+                    if path == "/composable/workspaces":
+                        self._send_json(
+                            200,
+                            {
+                                "success": True,
+                                "data": {
+                                    "id": body["id"],
+                                    "generation": 1,
+                                    "state": "ready",
+                                    "slots": [
+                                        {
+                                            "capability": "coding-dev",
+                                            "slot_id": "slot-1",
+                                            "state": "ready",
+                                            "web_accessible": False,
+                                            "created_at": "2026-12-30T00:00:00Z",
+                                        }
+                                    ],
+                                    "created_at": "2026-12-30T00:00:00Z",
+                                    "updated_at": "2026-12-30T00:00:00Z",
+                                },
+                            },
+                        )
+                        return
+                    if path.endswith("/start") or path.endswith("/stop"):
+                        self._send_json(200, {"success": True, "data": {"state": "running"}})
+                        return
+                    if path.endswith("/exec"):
+                        if backend == "composable":
+                            self._send_json(
+                                200,
+                                {
+                                    "success": True,
+                                    "data": {
+                                        "workspace_id": "ws",
+                                        "workspace_generation": 1,
+                                        "capability": "coding-dev",
+                                        "provided_by": "coding-dev",
+                                        "slot_id": "slot-1",
+                                        "auto_attached": False,
+                                        "result": {"stdout": "", "stderr": "", "exit_code": 0},
+                                    },
+                                },
+                            )
+                        else:
+                            self._send_json(200, {"success": True, "data": {"stdout": "", "stderr": "", "exit_code": 0}})
+                        return
+                    if path.endswith("/exec/jobs"):
+                        cmd = body.get("command", "")
+                        if "SLEEP_CMD" in cmd:
+                            job_started.set()
+                            self._send_json(
+                                200,
+                                {
+                                    "success": True,
+                                    "data": {
+                                        "job_id": "job-sleep",
+                                        "instance_id": "inst-c1",
+                                        "workspace_id": "ws",
+                                        "workspace_generation": 1,
+                                        "state": "running",
+                                    },
+                                },
+                            )
+                            return
+                        self._send_json(
+                            200,
+                            {
+                                "success": True,
+                                "data": {
+                                    "job_id": "job-fast",
+                                    "instance_id": "inst-c1",
+                                    "workspace_id": "ws",
+                                    "workspace_generation": 1,
+                                    "state": "exited",
+                                    "exit_code": 0,
+                                    "chunks": [{"seq": 1, "stream": "stdout", "data": "fast-ok\n"}],
+                                },
+                            },
+                        )
+                        return
+                    if path.endswith("/exec/jobs/job-sleep/cancel"):
+                        cancelled_jobs.append("job-sleep")
+                        job_cancelled_evt.set()
+                        self._send_json(
+                            200,
+                            {
+                                "success": True,
+                                "data": {
+                                    "job_id": "job-sleep",
+                                    "instance_id": "inst-c1",
+                                    "workspace_id": "ws",
+                                    "workspace_generation": 1,
+                                    "state": "cancelled",
+                                },
+                            },
+                        )
+                        return
+                    self._send_json(404, {"error": "not found"})
+
+                def do_GET(self):
+                    path = urlparse(self.path).path
+                    if path.endswith("/exec/jobs/job-sleep/stream"):
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/event-stream")
+                        self.end_headers()
+                        job_cancelled_evt.wait(timeout=5.0)
+                        done = 'id: 1\nevent: done\ndata: {"job_id":"job-sleep","state":"cancelled"}\n\n'.encode("utf-8")
+                        self.wfile.write(done)
+                        self.wfile.flush()
+                        return
+                    if path.endswith("/exec/jobs/job-sleep"):
+                        state = "cancelled" if job_cancelled_evt.is_set() else "running"
+                        self._send_json(200, {"success": True, "data": {"job_id": "job-sleep", "state": state}})
+                        return
+                    self._send_json(404, {"error": "not found"})
+
+                def do_DELETE(self):
+                    path = urlparse(self.path).path
+                    parts = path.strip("/").split("/")
+                    self._send_json(200, {"success": True, "data": {"id": parts[-1]}})
+
+            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _CancelHandler)
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            provider = self.df_mod.DeerFlowSandboxProvider(
+                client=SandboxClient(endpoint=f"http://127.0.0.1:{srv.server_address[1]}"),
+                backend=backend,
+                sync_thread_data=False,
+            )
+            try:
+                sid = provider.acquire(f"t-cancel-{backend}", user_id="u-1")
+                sb = provider.get(sid)
+                assert sb is not None
+                self.assertTrue(sb.supports_command_cancellation)
+
+                # 1. Normal scoped execution completes cleanly via async exec jobs.
+                out = sb.execute_command_in_scope("FAST_CMD", scope_id="scope-fast")
+                self.assertEqual(str(out), "fast-ok\n")
+                self.assertEqual(out.exit_code, 0)
+                sb.release_command_scope("scope-fast")
+
+                # 2. Running scoped command cancelled via cancel_command_scope wakes immediately & raises CommandScopeCancelled!
+                errors: list[BaseException] = []
+
+                def run_slow():
+                    try:
+                        sb.execute_command_in_scope("SLEEP_CMD", scope_id="scope-slow", timeout=30)
+                    except BaseException as exc:  # noqa: BLE001
+                        errors.append(exc)
+
+                worker = threading.Thread(target=run_slow)
+                worker.start()
+                self.assertTrue(job_started.wait(timeout=5.0))
+                sb.cancel_command_scope("scope-slow")
+                worker.join(timeout=5.0)
+                self.assertEqual(len(errors), 1)
+                self.assertIsInstance(errors[0], self.df_mod.CommandScopeCancelled)
+                self.assertEqual(cancelled_jobs, ["job-sleep"])
+
+                # 3. Pre-cancelled scope refuses to start a new command.
+                with self.assertRaises(self.df_mod.CommandScopeCancelled):
+                    sb.execute_command_in_scope("FAST_CMD", scope_id="scope-slow")
+                sb.release_command_scope("scope-slow")
+
+                # 4. Non-blocking request_command_cancel also dispatches cancel and wakes blocked command.
+                job_started.clear()
+                job_cancelled_evt.clear()
+                cancelled_jobs.clear()
+                req_errors: list[BaseException] = []
+
+                def run_slow_req():
+                    try:
+                        sb.execute_command_in_scope("SLEEP_CMD", scope_id="scope-req", timeout=30)
+                    except BaseException as exc:  # noqa: BLE001
+                        req_errors.append(exc)
+
+                w2 = threading.Thread(target=run_slow_req)
+                w2.start()
+                self.assertTrue(job_started.wait(timeout=5.0))
+                sb.request_command_cancel("scope-req")
+                w2.join(timeout=5.0)
+                self.assertEqual(len(req_errors), 1)
+                self.assertIsInstance(req_errors[0], self.df_mod.CommandScopeCancelled)
+                self.assertEqual(cancelled_jobs, ["job-sleep"])
+                sb.release_command_scope("scope-req")
+            finally:
+                provider.shutdown()
+                srv.shutdown()
+                srv.server_close()
+
+        # 5. Legacy server without /exec/jobs falls back cleanly to synchronous exec_raw.
+        p_leg = self.df_mod.DeerFlowSandboxProvider(
+            endpoint=f"http://127.0.0.1:{self.port}",
+            backend="composable",
+            sync_thread_data=False,
+        )
+        try:
+            sid_l = p_leg.acquire("t-cancel-legacy", user_id="u-1")
+            sb_l = p_leg.get(sid_l)
+            assert sb_l is not None
+            out_l = sb_l.execute_command_in_scope("ECHO_CAP", scope_id="scope-legacy")
+            self.assertEqual(out_l.exit_code, 0)
+            self.assertEqual(str(out_l), "cap=coding-dev")
+            sb_l.release_command_scope("scope-legacy")
+        finally:
+            p_leg.shutdown()
+
+    def test_custom_skills_container_path_outside_native_roots_uses_exec_fallback(self):
+        """Custom skills_container_path (e.g. /opt/skills) must bypass native /files/archive and use exec fallback."""
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            pub = tmp / "public"
+            (pub / "custom-skill").mkdir(parents=True)
+            (pub / "custom-skill" / "SKILL.md").write_text("# Custom Skill\n", encoding="utf-8")
+            for cat in ("custom", "legacy", "integrations"):
+                (tmp / cat).mkdir(exist_ok=True)
+            projection = types.SimpleNamespace(
+                public=pub,
+                custom=tmp / "custom",
+                legacy=tmp / "legacy",
+                integrations=tmp / "integrations",
+            )
+
+            archive_uploads: list[str] = []
+            exec_cmds: list[str] = []
+
+            provider = self.df_mod.DeerFlowSandboxProvider(
+                endpoint=f"http://127.0.0.1:{self.port}",
+                backend="instances",
+                skills_container_path="/opt/skills",
+                sync_thread_data=False,
+            )
+            try:
+                sid = provider.acquire("t-custom-skills", user_id="u-1")
+                sb = provider.get(sid)
+                assert sb is not None
+
+                orig_upload_arc = sb._session._upload_archive_unchecked
+                orig_exec_raw = sb._session.exec_raw
+
+                def spy_upload_archive(dest, *args, **kwargs):
+                    archive_uploads.append(dest)
+                    return orig_upload_arc(dest, *args, **kwargs)
+
+                def spy_exec_raw(command, *args, **kwargs):
+                    exec_cmds.append(command)
+                    return orig_exec_raw(command, *args, **kwargs)
+
+                with (
+                    mock.patch.object(sb._session, "_upload_archive_unchecked", side_effect=spy_upload_archive),
+                    mock.patch.object(sb._session, "exec_raw", side_effect=spy_exec_raw),
+                ):
+                    provider.sync_agent_skills(
+                        sid,
+                        thread_id="t-custom-skills",
+                        user_id="u-1",
+                        projection=projection,
+                    )
+
+                self.assertEqual(archive_uploads, [], "must not call native /files/archive for non-native /opt/skills")
+                self.assertTrue(
+                    any("/opt/skills/public" in cmd for cmd in exec_cmds),
+                    f"expected exec fallback targeting /opt/skills/public, got {exec_cmds!r}",
+                )
+            finally:
+                provider.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

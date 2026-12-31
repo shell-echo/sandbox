@@ -1,18 +1,22 @@
 # Merge these top-level keys into DeerFlow 2.3 config.yaml.
+# Uses canonical DeerFlow 2.x `sandbox.options:` nesting (legacy top-level keys
+# directly under `sandbox:` remain supported for backward compatibility).
 sandbox:
   use: sandbox.deerflow:DeerFlowSandboxProvider
-  backend: composable
-  endpoint: http://127.0.0.1:8080
-  api_token: $SANDBOX_TOKEN
-  base_capability: full
-  network_policy_ref: public-web
-  idle_park_seconds: 120
-  sync_thread_data: true
-  use_workspace_volume: true
-  volume_key_version: v2
-  replicas: 4
-  request_timeout: 150
-  bash_command_timeout: 120
+  options:
+    backend: composable
+    endpoint: http://127.0.0.1:8080
+    api_token: $SANDBOX_TOKEN
+    base_capability: full
+    network_policy_ref: public-web
+    idle_park_seconds: 120
+    sync_thread_data: true
+    use_workspace_volume: true
+    volume_key_version: v2
+    skills_container_path: /mnt/skills
+    replicas: 4
+    request_timeout: 150
+    bash_command_timeout: 120
 
 lead_prompt_overlay:
   append: |

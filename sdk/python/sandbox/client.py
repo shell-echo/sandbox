@@ -11,6 +11,7 @@ import json
 import posixpath
 import re
 import shlex
+import ssl
 import threading
 import urllib.error
 import urllib.parse
@@ -24,6 +25,10 @@ WORKSPACE_ROOTS = (
     "/mnt/user-data/uploads",
     "/mnt/user-data/outputs",
 )
+NATIVE_FILE_ROOTS = (
+    "/mnt/user-data",
+    "/mnt/projected",
+)
 
 # Local /instances/:id/exec bounds (instance/exec.go):
 # MaxExecCommandBytes = 32 KiB, MaxExecOutputBytes = 256 KiB, MaxExecTimeout = 300s.
@@ -31,6 +36,13 @@ MAX_EXEC_TIMEOUT_SECONDS = 300
 _WRITE_CHUNK_RAW_BYTES = 16 * 1024  # 16 KiB raw -> ~21.8 KiB base64 (< 32 KiB command limit)
 _READ_CHUNK_RAW_BYTES = 128 * 1024  # 128 KiB raw -> ~171 KiB base64 (< 256 KiB stdout limit)
 DEFAULT_MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
+MAX_FILE_TRANSFER_BYTES = 64 * 1024 * 1024
+DEFAULT_MAX_ARCHIVE_FILES = 2048
+DEFAULT_FILE_TRANSFER_TIMEOUT = 120.0
+_MAX_ARCHIVE_DOWNLOAD_WIRE_BYTES = MAX_FILE_TRANSFER_BYTES + 16 * 1024 * 1024
+_REPLACE_DIR_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
+_PROJECTED_MOUNT_SEGMENT_RE = re.compile(r"\A[a-z0-9][a-z0-9._-]{0,31}\Z")
+_MAX_REPLACE_DIRS = 16
 
 
 def normalize_workspace_path(path: str, allowed_roots: tuple[str, ...] = WORKSPACE_ROOTS) -> str:
@@ -41,6 +53,87 @@ def normalize_workspace_path(path: str, allowed_roots: tuple[str, ...] = WORKSPA
     if not any(normalized == root or normalized.startswith(root + "/") for root in allowed_roots):
         raise ValueError(f"path {path!r} escapes allowed workspace roots {allowed_roots}")
     return normalized
+
+
+def _is_native_file_path(path: str, *, allow_root: bool = False) -> bool:
+    if not isinstance(path, str) or not path or "\x00" in path or "\r" in path or "\n" in path:
+        return False
+    if not path.startswith("/"):
+        return False
+    if any(seg == ".." for seg in path.split("/")):
+        return False
+    normalized = posixpath.normpath(path)
+    if normalized.startswith("//"):
+        normalized = "/" + normalized.lstrip("/")
+    for root in NATIVE_FILE_ROOTS:
+        if normalized.startswith(root + "/"):
+            return True
+        if allow_root and normalized == root:
+            return True
+    # Also allow operator-configured single-segment /mnt/<name> projected mounts
+    # (matching server-side instance.ValidateProjectedMountPath).
+    if normalized.startswith("/mnt/"):
+        rest = normalized[len("/mnt/") :]
+        seg, sep, sub = rest.partition("/")
+        if _PROJECTED_MOUNT_SEGMENT_RE.fullmatch(seg):
+            if sep == "":
+                return allow_root
+            if sub != "":
+                return True
+    return False
+
+
+def _validate_native_file_path(path: str, *, allow_root: bool = False) -> str:
+    if not isinstance(path, str) or not path or "\x00" in path or "\r" in path or "\n" in path:
+        raise ValueError("path must be a non-empty string without NUL or newline bytes")
+    if not path.startswith("/"):
+        raise ValueError(f"path must be absolute: {path!r}")
+    if any(seg == ".." for seg in path.split("/")):
+        raise ValueError(f"path traversal segment '..' rejected: {path!r}")
+    normalized = posixpath.normpath(path)
+    if normalized.startswith("//"):
+        normalized = "/" + normalized.lstrip("/")
+    if not _is_native_file_path(normalized, allow_root=allow_root):
+        raise ValueError(
+            f"path {path!r} must be {'under or equal to' if allow_root else 'strictly under'} "
+            "/mnt/user-data or a /mnt/<name> projected mount"
+        )
+    return normalized
+
+
+def _validate_replace_dirs(replace: Sequence[str] | None) -> tuple[str, ...]:
+    if replace is None:
+        return ()
+    if isinstance(replace, (str, bytes)):
+        raise ValueError("replace must be a sequence of directory names, not a string")
+    result: list[str] = []
+    for item in replace:
+        if not isinstance(item, str) or item in (".", "..") or "/" in item or not _REPLACE_DIR_RE.fullmatch(item):
+            raise ValueError(f"invalid replace directory name: {item!r}")
+        if item not in result:
+            result.append(item)
+    if len(result) > _MAX_REPLACE_DIRS:
+        raise ValueError(f"replace cannot exceed {_MAX_REPLACE_DIRS} entries")
+    return tuple(result)
+
+
+def _validate_file_mode(mode: int | str | None) -> str | None:
+    if mode is None:
+        return None
+    if isinstance(mode, bool):
+        raise ValueError(f"invalid file mode: {mode!r}")
+    if isinstance(mode, int):
+        val = mode
+    elif isinstance(mode, str):
+        trimmed = mode.strip()
+        if not trimmed or not re.fullmatch(r"0?[0-7]{3,4}", trimmed):
+            raise ValueError(f"invalid octal file mode: {mode!r}")
+        val = int(trimmed, 8)
+    else:
+        raise ValueError(f"invalid file mode: {mode!r}")
+    if val < 0 or val > 0o777:
+        raise ValueError(f"file mode must be within 0000..0777, got {mode!r}")
+    return f"{val:04o}"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -86,14 +179,22 @@ class ExecJobSnapshot:
     started_at: str = ""
     finished_at: str | None = None
     chunks: tuple[ExecOutputChunk, ...] = ()
+    workspace_id: str = ""
+    workspace_generation: int = 0
+    capability: str = ""
+    provided_by: str = ""
+    slot_id: str = ""
+    auto_attached: bool = False
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> ExecJobSnapshot:
         raw_chunks = raw.get("chunks") or ()
         raw_exit = raw.get("exit_code")
+        ws_id = str(raw.get("workspace_id", "") or "")
+        inst_id = str(raw.get("instance_id") or ws_id or "")
         return cls(
             job_id=str(raw.get("job_id", "")),
-            instance_id=str(raw.get("instance_id", "")),
+            instance_id=inst_id,
             state=str(raw.get("state", "")),
             exit_code=int(raw_exit) if raw_exit is not None else None,
             error=str(raw.get("error", "")),
@@ -103,7 +204,100 @@ class ExecJobSnapshot:
             started_at=str(raw.get("started_at", "")),
             finished_at=str(raw["finished_at"]) if raw.get("finished_at") else None,
             chunks=tuple(ExecOutputChunk.from_dict(item) for item in raw_chunks if isinstance(item, dict)),
+            workspace_id=ws_id,
+            workspace_generation=int(raw.get("workspace_generation", 0) or 0),
+            capability=str(raw.get("capability", "") or ""),
+            provided_by=str(raw.get("provided_by", "") or ""),
+            slot_id=str(raw.get("slot_id", "") or ""),
+            auto_attached=bool(raw.get("auto_attached", False)),
         )
+
+
+@dataclasses.dataclass(frozen=True)
+class FileReadResult:
+    """Raw file bytes and integrity headers returned by GET .../files."""
+
+    path: str
+    data: bytes
+    size_bytes: int
+    sha256: str = ""
+    workspace_generation: int | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class FileWriteResult:
+    """Confirmation payload returned by PUT .../files."""
+
+    path: str
+    size_bytes: int
+    sha256: str = ""
+    appended: bool = False
+    workspace_generation: int | None = None
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any], *, header_generation: int | None = None) -> FileWriteResult:
+        raw_gen = raw.get("workspace_generation")
+        gen = int(raw_gen) if isinstance(raw_gen, int) and not isinstance(raw_gen, bool) and raw_gen > 0 else header_generation
+        return cls(
+            path=str(raw.get("path", "")),
+            size_bytes=int(raw.get("size_bytes", 0)),
+            sha256=str(raw.get("sha256", "") or ""),
+            appended=bool(raw.get("appended", False)),
+            workspace_generation=gen,
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class FileDeleteResult:
+    """Confirmation payload returned by DELETE .../files."""
+
+    path: str
+    deleted: bool
+    workspace_generation: int | None = None
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any], *, header_generation: int | None = None) -> FileDeleteResult:
+        raw_gen = raw.get("workspace_generation")
+        gen = int(raw_gen) if isinstance(raw_gen, int) and not isinstance(raw_gen, bool) and raw_gen > 0 else header_generation
+        return cls(
+            path=str(raw.get("path", "")),
+            deleted=bool(raw.get("deleted", False)),
+            workspace_generation=gen,
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class ArchiveUploadResult:
+    """Confirmation payload returned by PUT .../files/archive."""
+
+    dest: str
+    files_extracted: int
+    bytes_extracted: int
+    replaced: tuple[str, ...] = ()
+    workspace_generation: int | None = None
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any], *, header_generation: int | None = None) -> ArchiveUploadResult:
+        raw_replaced = raw.get("replaced") or ()
+        raw_gen = raw.get("workspace_generation")
+        gen = int(raw_gen) if isinstance(raw_gen, int) and not isinstance(raw_gen, bool) and raw_gen > 0 else header_generation
+        return cls(
+            dest=str(raw.get("dest", "")),
+            files_extracted=int(raw.get("files_extracted", 0)),
+            bytes_extracted=int(raw.get("bytes_extracted", 0)),
+            replaced=tuple(str(item) for item in raw_replaced),
+            workspace_generation=gen,
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class ArchiveDownloadResult:
+    """Raw sanitized tar archive bytes returned by GET .../files/archive."""
+
+    path: str
+    data: bytes
+    content_type: str = "application/x-tar"
+    workspace_generation: int | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1016,7 +1210,73 @@ class SandboxError(RuntimeError):
             code = self.payload.get("code")
             if isinstance(code, str) and code:
                 return code
+            err_obj = self.payload.get("error")
+            if isinstance(err_obj, dict):
+                nested = err_obj.get("code")
+                if isinstance(nested, str) and nested:
+                    return nested
         return None
+
+
+def _is_file_transfer_unsupported(exc: SandboxError) -> bool:
+    """Return True when a SandboxError indicates a legacy server lacking /files* endpoints."""
+    if exc.status in (405, 501):
+        return True
+    if exc.code == "instance.unsupported":
+        return True
+    if exc.status == 404:
+        return exc.code not in ("instance.file_not_found", "instance.not_found", "instance_not_found")
+    return False
+
+
+def _is_exec_job_unsupported(exc: SandboxError) -> bool:
+    """Return True when a SandboxError indicates a legacy server lacking async exec job endpoints."""
+    if exc.status in (405, 501):
+        return True
+    if exc.code == "instance.unsupported":
+        return True
+    if exc.status == 404:
+        return exc.code not in ("instance.not_found", "instance_not_found")
+    return False
+
+
+def _map_file_transfer_error(exc: SandboxError, path: str) -> Exception | None:
+    """Map native file API SandboxError responses onto standard Python OS exceptions."""
+    code = exc.code
+    msg = str(exc)
+    if exc.status == 404 and code == "instance.file_not_found":
+        return FileNotFoundError(errno.ENOENT, msg, path)
+    if exc.status == 409 and code == "instance.file_is_directory":
+        return IsADirectoryError(errno.EISDIR, msg, path)
+    if exc.status == 403 and code not in ("system.forbidden", "forbidden", "unauthorized", "system.unauthorized"):
+        return PermissionError(errno.EACCES, msg, path)
+    if exc.status == 413 or code == "system.payload_too_large":
+        return OSError(errno.EFBIG, msg, path)
+    return None
+
+
+def _parse_header_generation(headers: dict[str, str]) -> int | None:
+    raw = headers.get("x-sandbox-workspace-generation", "").strip()
+    if raw.isdigit():
+        val = int(raw)
+        if val > 0:
+            return val
+    return None
+
+
+def _build_ssl_context(
+    *,
+    ca_file: str | None = None,
+    client_cert_file: str | None = None,
+    client_key_file: str | None = None,
+) -> ssl.SSLContext:
+    ctx = ssl.create_default_context(purpose=ssl.Purpose.SERVER_AUTH, cafile=ca_file)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.check_hostname = True
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    if client_cert_file:
+        ctx.load_cert_chain(certfile=client_cert_file, keyfile=client_key_file)
+    return ctx
 
 
 class SandboxClient:
@@ -1028,6 +1288,10 @@ class SandboxClient:
         api_token: str | None = None,
         timeout: float = 30.0,
         allow_insecure_http: bool = False,
+        *,
+        ca_file: str | None = None,
+        client_cert_file: str | None = None,
+        client_key_file: str | None = None,
     ) -> None:
         endpoint = endpoint.strip().rstrip("/")
         parsed = urllib.parse.urlparse(endpoint)
@@ -1048,9 +1312,61 @@ class SandboxClient:
                     "refusing to send api_token over non-loopback plaintext http:// "
                     "(use https:// or pass allow_insecure_http=True)"
                 )
+
+        resolved_ca = ca_file.strip() if isinstance(ca_file, str) and ca_file.strip() else None
+        resolved_cert = (
+            client_cert_file.strip()
+            if isinstance(client_cert_file, str) and client_cert_file.strip()
+            else None
+        )
+        resolved_key = (
+            client_key_file.strip()
+            if isinstance(client_key_file, str) and client_key_file.strip()
+            else None
+        )
+        if resolved_key and not resolved_cert:
+            raise ValueError("client_key_file requires client_cert_file")
+        if resolved_ca or resolved_cert or resolved_key:
+            if parsed.scheme != "https":
+                raise ValueError(
+                    "TLS/mTLS options (ca_file, client_cert_file, client_key_file) require an https:// endpoint"
+                )
+            self._ssl_context: ssl.SSLContext | None = _build_ssl_context(
+                ca_file=resolved_ca,
+                client_cert_file=resolved_cert,
+                client_key_file=resolved_key,
+            )
+            self._no_redirect_opener = urllib.request.build_opener(
+                _NoRedirectHandler(),
+                urllib.request.HTTPSHandler(context=self._ssl_context),
+            )
+            self._redirect_opener: urllib.request.OpenerDirector | None = urllib.request.build_opener(
+                urllib.request.HTTPSHandler(context=self._ssl_context),
+            )
+        else:
+            self._ssl_context = None
+            self._no_redirect_opener = _NO_REDIRECT_OPENER
+            self._redirect_opener = None
+
         self.endpoint = endpoint
         self.api_token = token
         self.timeout = timeout
+        self.ca_file = resolved_ca
+        self.client_cert_file = resolved_cert
+        self.client_key_file = resolved_key
+
+    def _open(
+        self,
+        req: urllib.request.Request,
+        *,
+        timeout: float,
+        allow_redirects: bool = False,
+    ) -> Any:
+        if allow_redirects:
+            if self._redirect_opener is not None:
+                return self._redirect_opener.open(req, timeout=timeout)
+            return urllib.request.urlopen(req, timeout=timeout)
+        return self._no_redirect_opener.open(req, timeout=timeout)
 
     def _request_with_headers(
         self,
@@ -1078,9 +1394,8 @@ class SandboxClient:
             method=method,
         )
         effective_timeout = self.timeout if timeout is None else timeout
-        opener = urllib.request.urlopen if allow_redirects else _NO_REDIRECT_OPENER.open
         try:
-            with opener(req, timeout=effective_timeout) as resp:
+            with self._open(req, timeout=effective_timeout, allow_redirects=allow_redirects) as resp:
                 raw_bytes = resp.read(16 * 1024 * 1024 + 1)
                 if len(raw_bytes) > 16 * 1024 * 1024:
                     raise SandboxError(resp.status, "response body exceeds 16 MiB client ceiling")
@@ -1102,6 +1417,130 @@ class SandboxClient:
             except json.JSONDecodeError:
                 parsed = raw
             raise SandboxError(exc.code, raw or exc.reason, payload=parsed) from exc
+
+    def _request_raw_put_json(
+        self,
+        path: str,
+        raw_body: bytes,
+        *,
+        content_type: str,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> tuple[Any, dict[str, str]]:
+        req_headers = {
+            "Accept": "application/json",
+            "Content-Type": content_type,
+            "Content-Length": str(len(raw_body)),
+        }
+        if self.api_token:
+            req_headers["Authorization"] = f"Bearer {self.api_token}"
+        if headers:
+            req_headers.update(headers)
+        req = urllib.request.Request(
+            url=f"{self.endpoint}{path}",
+            data=raw_body,
+            headers=req_headers,
+            method="PUT",
+        )
+        effective_timeout = max(self.timeout, DEFAULT_FILE_TRANSFER_TIMEOUT) if timeout is None else timeout
+        try:
+            with self._open(req, timeout=effective_timeout, allow_redirects=False) as resp:
+                raw_resp = resp.read(16 * 1024 * 1024 + 1)
+                if len(raw_resp) > 16 * 1024 * 1024:
+                    raise SandboxError(resp.status, "response body exceeds 16 MiB client ceiling")
+                text = raw_resp.decode("utf-8", errors="replace")
+                resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+                if not text:
+                    return None, resp_headers
+                try:
+                    return json.loads(text), resp_headers
+                except json.JSONDecodeError as exc:
+                    raise SandboxError(resp.status, "invalid JSON response", payload=text) from exc
+        except urllib.error.HTTPError as exc:
+            try:
+                raw_err = exc.read(1 * 1024 * 1024).decode("utf-8", errors="replace")
+            finally:
+                exc.close()
+            try:
+                parsed = json.loads(raw_err) if raw_err else None
+            except json.JSONDecodeError:
+                parsed = raw_err
+            raise SandboxError(exc.code, raw_err or exc.reason, payload=parsed) from exc
+
+    def _request_binary_get(
+        self,
+        path: str,
+        *,
+        accept: str,
+        max_bytes: int,
+        target_label: str,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> tuple[bytes, dict[str, str]]:
+        req_headers = {"Accept": accept}
+        if self.api_token:
+            req_headers["Authorization"] = f"Bearer {self.api_token}"
+        if headers:
+            req_headers.update(headers)
+        req = urllib.request.Request(
+            url=f"{self.endpoint}{path}",
+            headers=req_headers,
+            method="GET",
+        )
+        effective_timeout = max(self.timeout, DEFAULT_FILE_TRANSFER_TIMEOUT) if timeout is None else timeout
+        try:
+            with self._open(req, timeout=effective_timeout, allow_redirects=False) as resp:
+                resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+                hdr_size_raw = resp_headers.get("x-sandbox-file-size", "").strip()
+                if hdr_size_raw.isdigit() and int(hdr_size_raw) > max_bytes:
+                    raise OSError(
+                        errno.EFBIG,
+                        f"file exceeds limit of {max_bytes} bytes ({int(hdr_size_raw)} bytes)",
+                        target_label,
+                    )
+                cl_raw = resp_headers.get("content-length")
+                expected_len: int | None = None
+                if cl_raw is not None:
+                    cl_clean = cl_raw.strip()
+                    if cl_clean.isdigit():
+                        expected_len = int(cl_clean)
+                        if expected_len > max_bytes:
+                            raise OSError(
+                                errno.EFBIG,
+                                f"response exceeds limit of {max_bytes} bytes ({expected_len} bytes)",
+                                target_label,
+                            )
+                buf = bytearray()
+                while True:
+                    remaining = (max_bytes + 1) - len(buf)
+                    if remaining <= 0:
+                        break
+                    chunk = resp.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    buf.extend(chunk)
+                if len(buf) > max_bytes:
+                    raise OSError(
+                        errno.EFBIG,
+                        f"file exceeds limit of {max_bytes} bytes",
+                        target_label,
+                    )
+                raw = bytes(buf)
+                if expected_len is not None and len(raw) != expected_len:
+                    raise OSError(
+                        f"truncated download on {target_label!r}: received {len(raw)} of {expected_len} bytes"
+                    )
+                return raw, resp_headers
+        except urllib.error.HTTPError as exc:
+            try:
+                raw_err = exc.read(1 * 1024 * 1024).decode("utf-8", errors="replace")
+            finally:
+                exc.close()
+            try:
+                parsed = json.loads(raw_err) if raw_err else None
+            except json.JSONDecodeError:
+                parsed = raw_err
+            raise SandboxError(exc.code, raw_err or exc.reason, payload=parsed) from exc
 
     def _request(
         self,
@@ -1187,6 +1626,7 @@ class SandboxClient:
         env: dict[str, str] | None = None,
         timeout_seconds: int | None = None,
         idle_timeout_seconds: int | None = None,
+        client_call_id: str | None = None,
     ) -> ExecJobSnapshot:
         """Start an asynchronous, streamable exec job via POST /instances/:id/exec/jobs."""
         sid = _validate_path_segment(instance_id, "instance_id")
@@ -1199,6 +1639,8 @@ class SandboxClient:
             payload["timeout_seconds"] = max(1, min(int(timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS))
         if idle_timeout_seconds is not None:
             payload["idle_timeout_seconds"] = max(0, min(int(idle_timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS))
+        if client_call_id is not None and client_call_id.strip():
+            payload["client_call_id"] = client_call_id.strip()
         raw = self._request("POST", f"/instances/{urllib.parse.quote(sid, safe='')}/exec/jobs", body=payload)
         data = _unwrap_envelope(raw)
         if not isinstance(data, dict):
@@ -1221,18 +1663,206 @@ class SandboxClient:
             raise RuntimeError(f"sandbox returned invalid exec job payload: {raw!r}")
         return ExecJobSnapshot.from_dict(data)
 
-    def cancel_exec_job(self, instance_id: str, job_id: str) -> ExecJobSnapshot:
+    def cancel_exec_job(self, instance_id: str, job_id: str, *, timeout: float | None = None) -> ExecJobSnapshot:
         """Cancel a running exec job via POST /instances/:id/exec/jobs/:job_id/cancel."""
         sid = _validate_path_segment(instance_id, "instance_id")
         jid = _validate_path_segment(job_id, "job_id")
         raw = self._request(
             "POST",
             f"/instances/{urllib.parse.quote(sid, safe='')}/exec/jobs/{urllib.parse.quote(jid, safe='')}/cancel",
+            timeout=timeout,
         )
         data = _unwrap_envelope(raw)
         if not isinstance(data, dict):
             raise RuntimeError(f"sandbox returned invalid exec job payload: {raw!r}")
         return ExecJobSnapshot.from_dict(data)
+
+    # ------------------------------------------------------------------
+    # Native Binary File & Tar-Archive Transfer (/instances/:id/files*)
+    # ------------------------------------------------------------------
+
+    def read_instance_file(
+        self,
+        instance_id: str,
+        path: str,
+        *,
+        max_bytes: int | None = None,
+        timeout: float | None = None,
+    ) -> FileReadResult:
+        """Download raw file bytes via GET /instances/:id/files."""
+        sid = _validate_path_segment(instance_id, "instance_id")
+        norm_path = _validate_native_file_path(path, allow_root=False)
+        if max_bytes is not None and (isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 0):
+            raise ValueError("max_bytes must be a non-negative integer or None")
+        effective_limit = MAX_FILE_TRANSFER_BYTES if max_bytes is None else min(max_bytes, MAX_FILE_TRANSFER_BYTES)
+        params: list[tuple[str, str]] = [("path", norm_path)]
+        if max_bytes is not None:
+            params.append(("max_bytes", str(max(1, effective_limit))))
+        url_path = f"/instances/{urllib.parse.quote(sid, safe='')}/files?{urllib.parse.urlencode(params)}"
+        raw, resp_headers = self._request_binary_get(
+            url_path,
+            accept="application/octet-stream",
+            max_bytes=effective_limit,
+            target_label=norm_path,
+            timeout=timeout,
+        )
+        size_hdr = resp_headers.get("x-sandbox-file-size", "").strip()
+        size_bytes = int(size_hdr) if size_hdr.isdigit() else len(raw)
+        sha256 = resp_headers.get("x-sandbox-file-sha256", "").strip()
+        return FileReadResult(
+            path=norm_path,
+            data=raw,
+            size_bytes=size_bytes,
+            sha256=sha256,
+        )
+
+    def write_instance_file(
+        self,
+        instance_id: str,
+        path: str,
+        data: bytes,
+        *,
+        append: bool = False,
+        mode: int | str | None = None,
+        timeout: float | None = None,
+    ) -> FileWriteResult:
+        """Upload raw file bytes atomically via PUT /instances/:id/files."""
+        sid = _validate_path_segment(instance_id, "instance_id")
+        norm_path = _validate_native_file_path(path, allow_root=False)
+        if not isinstance(data, (bytes, bytearray, memoryview)):
+            raise TypeError("data must be bytes-like")
+        raw_body = bytes(data)
+        if len(raw_body) > MAX_FILE_TRANSFER_BYTES:
+            raise OSError(
+                errno.EFBIG,
+                f"file exceeds limit of {MAX_FILE_TRANSFER_BYTES} bytes ({len(raw_body)} bytes)",
+                norm_path,
+            )
+        mode_str = _validate_file_mode(mode)
+        params: list[tuple[str, str]] = [("path", norm_path)]
+        if append:
+            params.append(("append", "true"))
+        if mode_str is not None:
+            params.append(("mode", mode_str))
+        url_path = f"/instances/{urllib.parse.quote(sid, safe='')}/files?{urllib.parse.urlencode(params)}"
+        payload, resp_headers = self._request_raw_put_json(
+            url_path,
+            raw_body,
+            content_type="application/octet-stream",
+            timeout=timeout,
+        )
+        unwrapped = _unwrap_envelope(payload)
+        if not isinstance(unwrapped, dict):
+            raise RuntimeError(f"sandbox returned invalid file write payload: {payload!r}")
+        return FileWriteResult.from_dict(unwrapped, header_generation=_parse_header_generation(resp_headers))
+
+    def delete_instance_file(
+        self,
+        instance_id: str,
+        path: str,
+        *,
+        ignore_missing: bool = False,
+        timeout: float | None = None,
+    ) -> FileDeleteResult:
+        """Delete a single regular file via DELETE /instances/:id/files."""
+        sid = _validate_path_segment(instance_id, "instance_id")
+        norm_path = _validate_native_file_path(path, allow_root=False)
+        params: list[tuple[str, str]] = [("path", norm_path)]
+        if ignore_missing:
+            params.append(("ignore_missing", "true"))
+        url_path = f"/instances/{urllib.parse.quote(sid, safe='')}/files?{urllib.parse.urlencode(params)}"
+        payload, resp_headers = self._request_with_headers(
+            "DELETE",
+            url_path,
+            timeout=timeout,
+            allow_redirects=False,
+        )
+        unwrapped = _unwrap_envelope(payload)
+        if not isinstance(unwrapped, dict) or not isinstance(unwrapped.get("deleted"), bool):
+            raise SandboxError(
+                501,
+                "server does not support native file delete",
+                payload={"code": "instance.unsupported"},
+            )
+        return FileDeleteResult.from_dict(unwrapped, header_generation=_parse_header_generation(resp_headers))
+
+    def upload_instance_archive(
+        self,
+        instance_id: str,
+        dest: str,
+        archive_bytes: bytes,
+        *,
+        replace: Sequence[str] | None = None,
+        read_only: bool = False,
+        gzipped: bool = False,
+        timeout: float | None = None,
+    ) -> ArchiveUploadResult:
+        """Upload and atomically extract a tar/tar.gz archive via PUT /instances/:id/files/archive."""
+        sid = _validate_path_segment(instance_id, "instance_id")
+        norm_dest = _validate_native_file_path(dest, allow_root=True)
+        replace_dirs = _validate_replace_dirs(replace)
+        if not isinstance(archive_bytes, (bytes, bytearray, memoryview)):
+            raise TypeError("archive_bytes must be bytes-like")
+        raw_body = bytes(archive_bytes)
+        if len(raw_body) > MAX_FILE_TRANSFER_BYTES:
+            raise OSError(
+                errno.EFBIG,
+                f"archive exceeds limit of {MAX_FILE_TRANSFER_BYTES} bytes ({len(raw_body)} bytes)",
+                norm_dest,
+            )
+        params: list[tuple[str, str]] = [("dest", norm_dest)]
+        if replace_dirs:
+            params.append(("replace", ",".join(replace_dirs)))
+        if read_only:
+            params.append(("read_only", "true"))
+        url_path = f"/instances/{urllib.parse.quote(sid, safe='')}/files/archive?{urllib.parse.urlencode(params)}"
+        payload, resp_headers = self._request_raw_put_json(
+            url_path,
+            raw_body,
+            content_type="application/gzip" if gzipped else "application/x-tar",
+            timeout=timeout,
+        )
+        unwrapped = _unwrap_envelope(payload)
+        if not isinstance(unwrapped, dict):
+            raise RuntimeError(f"sandbox returned invalid archive upload payload: {payload!r}")
+        return ArchiveUploadResult.from_dict(unwrapped, header_generation=_parse_header_generation(resp_headers))
+
+    def download_instance_archive(
+        self,
+        instance_id: str,
+        path: str,
+        *,
+        max_bytes: int | None = None,
+        max_files: int | None = None,
+        timeout: float | None = None,
+    ) -> ArchiveDownloadResult:
+        """Download a sanitized tar archive via GET /instances/:id/files/archive."""
+        sid = _validate_path_segment(instance_id, "instance_id")
+        norm_path = _validate_native_file_path(path, allow_root=True)
+        if max_bytes is not None and (isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0):
+            raise ValueError("max_bytes must be a positive integer or None")
+        if max_files is not None and (isinstance(max_files, bool) or not isinstance(max_files, int) or max_files <= 0):
+            raise ValueError("max_files must be a positive integer or None")
+        params: list[tuple[str, str]] = [("path", norm_path)]
+        if max_bytes is not None:
+            params.append(("max_bytes", str(min(max_bytes, MAX_FILE_TRANSFER_BYTES))))
+        if max_files is not None:
+            params.append(("max_files", str(min(max_files, DEFAULT_MAX_ARCHIVE_FILES))))
+        url_path = f"/instances/{urllib.parse.quote(sid, safe='')}/files/archive?{urllib.parse.urlencode(params)}"
+        raw, resp_headers = self._request_binary_get(
+            url_path,
+            accept="application/x-tar",
+            max_bytes=_MAX_ARCHIVE_DOWNLOAD_WIRE_BYTES,
+            target_label=norm_path,
+            timeout=timeout,
+        )
+        ct = resp_headers.get("content-type", "application/x-tar").split(";", 1)[0].strip() or "application/x-tar"
+        return ArchiveDownloadResult(
+            path=norm_path,
+            data=raw,
+            content_type=ct,
+            workspace_generation=_parse_header_generation(resp_headers),
+        )
 
     def create_code_context(
         self,
@@ -1323,31 +1953,23 @@ class SandboxClient:
             deleted=bool(data.get("deleted", True)),
         )
 
-    def stream_exec_job(
+    def _stream_exec_job_url(
         self,
-        instance_id: str,
-        job_id: str,
+        url_path: str,
         *,
-        after_seq: int = 0,
         timeout: float | None = None,
     ) -> Iterator[ExecStreamEvent]:
-        """Stream live stdout/stderr chunks and terminal status over SSE."""
-        sid = _validate_path_segment(instance_id, "instance_id")
-        jid = _validate_path_segment(job_id, "job_id")
-        if isinstance(after_seq, bool) or not isinstance(after_seq, int) or after_seq < 0:
-            raise ValueError("after_seq must be a non-negative integer")
-        query = f"?after_seq={after_seq}" if after_seq > 0 else ""
         headers = {"Accept": "text/event-stream"}
         if self.api_token:
             headers["Authorization"] = f"Bearer {self.api_token}"
         req = urllib.request.Request(
-            url=f"{self.endpoint}/instances/{urllib.parse.quote(sid, safe='')}/exec/jobs/{urllib.parse.quote(jid, safe='')}/stream{query}",
+            url=f"{self.endpoint}{url_path}",
             headers=headers,
             method="GET",
         )
         effective_timeout = self.timeout if timeout is None else timeout
         try:
-            resp = _NO_REDIRECT_OPENER.open(req, timeout=effective_timeout)
+            resp = self._open(req, timeout=effective_timeout, allow_redirects=False)
         except urllib.error.HTTPError as exc:
             try:
                 raw_err = exc.read().decode("utf-8", errors="replace")
@@ -1408,6 +2030,23 @@ class SandboxClient:
             tail = _flush()
             if tail is not None:
                 yield tail
+
+    def stream_exec_job(
+        self,
+        instance_id: str,
+        job_id: str,
+        *,
+        after_seq: int = 0,
+        timeout: float | None = None,
+    ) -> Iterator[ExecStreamEvent]:
+        """Stream live stdout/stderr chunks and terminal status over SSE."""
+        sid = _validate_path_segment(instance_id, "instance_id")
+        jid = _validate_path_segment(job_id, "job_id")
+        if isinstance(after_seq, bool) or not isinstance(after_seq, int) or after_seq < 0:
+            raise ValueError("after_seq must be a non-negative integer")
+        query = f"?after_seq={after_seq}" if after_seq > 0 else ""
+        url_path = f"/instances/{urllib.parse.quote(sid, safe='')}/exec/jobs/{urllib.parse.quote(jid, safe='')}/stream{query}"
+        return self._stream_exec_job_url(url_path, timeout=timeout)
 
     # ------------------------------------------------------------------
     # Local Composable Capabilities (/composable/*)
@@ -1604,6 +2243,396 @@ class SandboxClient:
         if not isinstance(data, dict):
             raise RuntimeError(f"sandbox returned invalid workspace exec payload: {payload!r}")
         return ComposableWorkspaceExecResult.from_dict(data, etag=resp_headers.get("etag"))
+
+    # ------------------------------------------------------------------
+    # Composable Async Exec Jobs (/composable/workspaces/:id/exec/jobs*)
+    # ------------------------------------------------------------------
+
+    def start_workspace_exec_job(
+        self,
+        workspace_id: str,
+        command: str,
+        *,
+        capability: str | None = None,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        timeout_seconds: int | None = None,
+        idle_timeout_seconds: int | None = None,
+        client_call_id: str | None = None,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+    ) -> ExecJobSnapshot:
+        """Start an asynchronous exec job in a composable workspace via POST /composable/workspaces/:id/exec/jobs."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if_match_hdr = _format_if_match(if_match)
+
+        body: dict[str, Any] = {"command": command}
+        if capability is not None:
+            body["capability"] = _validate_capability_id(capability)
+        if cwd:
+            body["cwd"] = cwd
+        if env:
+            body["env"] = dict(env)
+        if timeout_seconds is not None:
+            body["timeout_seconds"] = max(1, min(int(timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS))
+        if idle_timeout_seconds is not None:
+            body["idle_timeout_seconds"] = max(0, min(int(idle_timeout_seconds), MAX_EXEC_TIMEOUT_SECONDS))
+        if client_call_id is not None and client_call_id.strip():
+            body["client_call_id"] = client_call_id.strip()
+        if gen is not None:
+            body["expected_generation"] = gen
+        headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
+
+        raw = self._request(
+            "POST",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}/exec/jobs",
+            body=body,
+            headers=headers,
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid workspace exec job payload: {raw!r}")
+        return ExecJobSnapshot.from_dict(data)
+
+    def list_workspace_exec_jobs(
+        self,
+        workspace_id: str,
+        *,
+        client_call_id: str | None = None,
+        after_seq: int = 0,
+    ) -> list[ExecJobSnapshot]:
+        """List or look up async exec jobs via GET /composable/workspaces/:id/exec/jobs."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        if isinstance(after_seq, bool) or not isinstance(after_seq, int) or after_seq < 0:
+            raise ValueError("after_seq must be a non-negative integer")
+        params: list[tuple[str, str]] = []
+        if client_call_id is not None and client_call_id.strip():
+            params.append(("client_call_id", client_call_id.strip()))
+        if after_seq > 0:
+            params.append(("after_seq", str(after_seq)))
+        qs = f"?{urllib.parse.urlencode(params)}" if params else ""
+        raw = self._request(
+            "GET",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}/exec/jobs{qs}",
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(raw)
+        if isinstance(data, list):
+            return [ExecJobSnapshot.from_dict(item) for item in data if isinstance(item, dict)]
+        if isinstance(data, dict):
+            return [ExecJobSnapshot.from_dict(data)]
+        raise RuntimeError(f"sandbox returned invalid workspace exec jobs payload: {raw!r}")
+
+    def get_workspace_exec_job(
+        self,
+        workspace_id: str,
+        job_id: str,
+        *,
+        after_seq: int = 0,
+    ) -> ExecJobSnapshot:
+        """Poll incremental output chunks and state via GET /composable/workspaces/:id/exec/jobs/:job_id."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        jid = _validate_path_segment(job_id, "job_id")
+        if isinstance(after_seq, bool) or not isinstance(after_seq, int) or after_seq < 0:
+            raise ValueError("after_seq must be a non-negative integer")
+        query = f"?after_seq={after_seq}" if after_seq > 0 else ""
+        raw = self._request(
+            "GET",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}/exec/jobs/{urllib.parse.quote(jid, safe='')}{query}",
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid workspace exec job payload: {raw!r}")
+        return ExecJobSnapshot.from_dict(data)
+
+    poll_workspace_exec_job = get_workspace_exec_job
+
+    def stream_workspace_exec_job(
+        self,
+        workspace_id: str,
+        job_id: str,
+        *,
+        after_seq: int = 0,
+        timeout: float | None = None,
+    ) -> Iterator[ExecStreamEvent]:
+        """Stream live output chunks and terminal status via GET /composable/workspaces/:id/exec/jobs/:job_id/stream."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        jid = _validate_path_segment(job_id, "job_id")
+        if isinstance(after_seq, bool) or not isinstance(after_seq, int) or after_seq < 0:
+            raise ValueError("after_seq must be a non-negative integer")
+        query = f"?after_seq={after_seq}" if after_seq > 0 else ""
+        url_path = (
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}"
+            f"/exec/jobs/{urllib.parse.quote(jid, safe='')}/stream{query}"
+        )
+        return self._stream_exec_job_url(url_path, timeout=timeout)
+
+    def cancel_workspace_exec_job(
+        self,
+        workspace_id: str,
+        job_id: str,
+        *,
+        timeout: float | None = None,
+    ) -> ExecJobSnapshot:
+        """Cancel a running composable exec job via POST /composable/workspaces/:id/exec/jobs/:job_id/cancel."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        jid = _validate_path_segment(job_id, "job_id")
+        raw = self._request(
+            "POST",
+            f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}/exec/jobs/{urllib.parse.quote(jid, safe='')}/cancel",
+            timeout=timeout,
+            allow_redirects=False,
+        )
+        data = _unwrap_envelope(raw)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"sandbox returned invalid workspace exec job payload: {raw!r}")
+        return ExecJobSnapshot.from_dict(data)
+
+    # ------------------------------------------------------------------
+    # Composable Native Binary File & Tar-Archive Transfer (/composable/workspaces/:id/files*)
+    # ------------------------------------------------------------------
+
+    def read_workspace_file(
+        self,
+        workspace_id: str,
+        path: str,
+        *,
+        max_bytes: int | None = None,
+        capability: str | None = None,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+        timeout: float | None = None,
+    ) -> FileReadResult:
+        """Download raw file bytes via GET /composable/workspaces/:id/files."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        norm_path = _validate_native_file_path(path, allow_root=False)
+        if max_bytes is not None and (isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 0):
+            raise ValueError("max_bytes must be a non-negative integer or None")
+        gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if_match_hdr = _format_if_match(if_match)
+        effective_limit = MAX_FILE_TRANSFER_BYTES if max_bytes is None else min(max_bytes, MAX_FILE_TRANSFER_BYTES)
+        params: list[tuple[str, str]] = [("path", norm_path)]
+        if max_bytes is not None:
+            params.append(("max_bytes", str(max(1, effective_limit))))
+        if capability is not None:
+            params.append(("capability", _validate_capability_id(capability)))
+        if gen is not None:
+            params.append(("expected_generation", str(gen)))
+        url_path = f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}/files?{urllib.parse.urlencode(params)}"
+        headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
+        raw, resp_headers = self._request_binary_get(
+            url_path,
+            accept="application/octet-stream",
+            max_bytes=effective_limit,
+            target_label=norm_path,
+            headers=headers,
+            timeout=timeout,
+        )
+        size_hdr = resp_headers.get("x-sandbox-file-size", "").strip()
+        size_bytes = int(size_hdr) if size_hdr.isdigit() else len(raw)
+        sha256 = resp_headers.get("x-sandbox-file-sha256", "").strip()
+        return FileReadResult(
+            path=norm_path,
+            data=raw,
+            size_bytes=size_bytes,
+            sha256=sha256,
+            workspace_generation=_parse_header_generation(resp_headers),
+        )
+
+    def write_workspace_file(
+        self,
+        workspace_id: str,
+        path: str,
+        data: bytes,
+        *,
+        append: bool = False,
+        mode: int | str | None = None,
+        capability: str | None = None,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+        timeout: float | None = None,
+    ) -> FileWriteResult:
+        """Upload raw file bytes atomically via PUT /composable/workspaces/:id/files."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        norm_path = _validate_native_file_path(path, allow_root=False)
+        if not isinstance(data, (bytes, bytearray, memoryview)):
+            raise TypeError("data must be bytes-like")
+        raw_body = bytes(data)
+        if len(raw_body) > MAX_FILE_TRANSFER_BYTES:
+            raise OSError(
+                errno.EFBIG,
+                f"file exceeds limit of {MAX_FILE_TRANSFER_BYTES} bytes ({len(raw_body)} bytes)",
+                norm_path,
+            )
+        mode_str = _validate_file_mode(mode)
+        gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if_match_hdr = _format_if_match(if_match)
+        params: list[tuple[str, str]] = [("path", norm_path)]
+        if append:
+            params.append(("append", "true"))
+        if mode_str is not None:
+            params.append(("mode", mode_str))
+        if capability is not None:
+            params.append(("capability", _validate_capability_id(capability)))
+        if gen is not None:
+            params.append(("expected_generation", str(gen)))
+        url_path = f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}/files?{urllib.parse.urlencode(params)}"
+        headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
+        payload, resp_headers = self._request_raw_put_json(
+            url_path,
+            raw_body,
+            content_type="application/octet-stream",
+            headers=headers,
+            timeout=timeout,
+        )
+        unwrapped = _unwrap_envelope(payload)
+        if not isinstance(unwrapped, dict):
+            raise RuntimeError(f"sandbox returned invalid workspace file write payload: {payload!r}")
+        return FileWriteResult.from_dict(unwrapped, header_generation=_parse_header_generation(resp_headers))
+
+    def delete_workspace_file(
+        self,
+        workspace_id: str,
+        path: str,
+        *,
+        ignore_missing: bool = False,
+        capability: str | None = None,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+        timeout: float | None = None,
+    ) -> FileDeleteResult:
+        """Delete a single regular file via DELETE /composable/workspaces/:id/files."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        norm_path = _validate_native_file_path(path, allow_root=False)
+        gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if_match_hdr = _format_if_match(if_match)
+        params: list[tuple[str, str]] = [("path", norm_path)]
+        if ignore_missing:
+            params.append(("ignore_missing", "true"))
+        if capability is not None:
+            params.append(("capability", _validate_capability_id(capability)))
+        if gen is not None:
+            params.append(("expected_generation", str(gen)))
+        url_path = f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}/files?{urllib.parse.urlencode(params)}"
+        headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
+        payload, resp_headers = self._request_with_headers(
+            "DELETE",
+            url_path,
+            headers=headers,
+            timeout=timeout,
+            allow_redirects=False,
+        )
+        unwrapped = _unwrap_envelope(payload)
+        if not isinstance(unwrapped, dict) or not isinstance(unwrapped.get("deleted"), bool):
+            raise SandboxError(
+                501,
+                "server does not support native workspace file delete",
+                payload={"code": "instance.unsupported"},
+            )
+        return FileDeleteResult.from_dict(unwrapped, header_generation=_parse_header_generation(resp_headers))
+
+    def upload_workspace_archive(
+        self,
+        workspace_id: str,
+        dest: str,
+        archive_bytes: bytes,
+        *,
+        replace: Sequence[str] | None = None,
+        read_only: bool = False,
+        gzipped: bool = False,
+        capability: str | None = None,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+        timeout: float | None = None,
+    ) -> ArchiveUploadResult:
+        """Upload and atomically extract a tar/tar.gz archive via PUT /composable/workspaces/:id/files/archive."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        norm_dest = _validate_native_file_path(dest, allow_root=True)
+        replace_dirs = _validate_replace_dirs(replace)
+        if not isinstance(archive_bytes, (bytes, bytearray, memoryview)):
+            raise TypeError("archive_bytes must be bytes-like")
+        raw_body = bytes(archive_bytes)
+        if len(raw_body) > MAX_FILE_TRANSFER_BYTES:
+            raise OSError(
+                errno.EFBIG,
+                f"archive exceeds limit of {MAX_FILE_TRANSFER_BYTES} bytes ({len(raw_body)} bytes)",
+                norm_dest,
+            )
+        gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if_match_hdr = _format_if_match(if_match)
+        params: list[tuple[str, str]] = [("dest", norm_dest)]
+        if replace_dirs:
+            params.append(("replace", ",".join(replace_dirs)))
+        if read_only:
+            params.append(("read_only", "true"))
+        if capability is not None:
+            params.append(("capability", _validate_capability_id(capability)))
+        if gen is not None:
+            params.append(("expected_generation", str(gen)))
+        url_path = f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}/files/archive?{urllib.parse.urlencode(params)}"
+        headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
+        payload, resp_headers = self._request_raw_put_json(
+            url_path,
+            raw_body,
+            content_type="application/gzip" if gzipped else "application/x-tar",
+            headers=headers,
+            timeout=timeout,
+        )
+        unwrapped = _unwrap_envelope(payload)
+        if not isinstance(unwrapped, dict):
+            raise RuntimeError(f"sandbox returned invalid workspace archive upload payload: {payload!r}")
+        return ArchiveUploadResult.from_dict(unwrapped, header_generation=_parse_header_generation(resp_headers))
+
+    def download_workspace_archive(
+        self,
+        workspace_id: str,
+        path: str,
+        *,
+        max_bytes: int | None = None,
+        max_files: int | None = None,
+        capability: str | None = None,
+        expected_generation: int | None = None,
+        if_match: str | int | None = None,
+        timeout: float | None = None,
+    ) -> ArchiveDownloadResult:
+        """Download a sanitized tar archive via GET /composable/workspaces/:id/files/archive."""
+        ws_id = _validate_path_segment(workspace_id, "workspace_id")
+        norm_path = _validate_native_file_path(path, allow_root=True)
+        if max_bytes is not None and (isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0):
+            raise ValueError("max_bytes must be a positive integer or None")
+        if max_files is not None and (isinstance(max_files, bool) or not isinstance(max_files, int) or max_files <= 0):
+            raise ValueError("max_files must be a positive integer or None")
+        gen = _validate_positive_generation(expected_generation, "expected_generation")
+        if_match_hdr = _format_if_match(if_match)
+        params: list[tuple[str, str]] = [("path", norm_path)]
+        if max_bytes is not None:
+            params.append(("max_bytes", str(min(max_bytes, MAX_FILE_TRANSFER_BYTES))))
+        if max_files is not None:
+            params.append(("max_files", str(min(max_files, DEFAULT_MAX_ARCHIVE_FILES))))
+        if capability is not None:
+            params.append(("capability", _validate_capability_id(capability)))
+        if gen is not None:
+            params.append(("expected_generation", str(gen)))
+        url_path = f"/composable/workspaces/{urllib.parse.quote(ws_id, safe='')}/files/archive?{urllib.parse.urlencode(params)}"
+        headers = {"If-Match": if_match_hdr} if if_match_hdr is not None else None
+        raw, resp_headers = self._request_binary_get(
+            url_path,
+            accept="application/x-tar",
+            max_bytes=_MAX_ARCHIVE_DOWNLOAD_WIRE_BYTES,
+            target_label=norm_path,
+            headers=headers,
+            timeout=timeout,
+        )
+        ct = resp_headers.get("content-type", "application/x-tar").split(";", 1)[0].strip() or "application/x-tar"
+        return ArchiveDownloadResult(
+            path=norm_path,
+            data=raw,
+            content_type=ct,
+            workspace_generation=_parse_header_generation(resp_headers),
+        )
 
     def create_workspace_code_context(
         self,
@@ -2032,7 +3061,7 @@ class SandboxClient:
             )
 
         try:
-            with _NO_REDIRECT_OPENER.open(req, timeout=effective_timeout) as resp:
+            with self._open(req, timeout=effective_timeout, allow_redirects=False) as resp:
                 resp_headers = {k.lower(): v for k, v in resp.headers.items()}
                 raw = resp.read(max_frame_bytes + 1)
                 if len(raw) > max_frame_bytes:
@@ -2422,9 +3451,8 @@ class SandboxClient:
             headers["If-Range"] = if_range
 
         req = urllib.request.Request(url, method=method, headers=headers)
-        opener = urllib.request.build_opener(_NoRedirectHandler())
         try:
-            with opener.open(req, timeout=self.timeout if timeout is None else timeout) as resp:
+            with self._open(req, timeout=self.timeout if timeout is None else timeout, allow_redirects=False) as resp:
                 status = int(resp.status)
                 ct = str(resp.headers.get("Content-Type", "video/webm"))
                 cl_raw = resp.headers.get("Content-Length")
@@ -2586,7 +3614,62 @@ class SandboxSession:
         )
         return f"{result.stdout}{result.stderr}"
 
-    def _read_bytes_unchecked(self, target: str, *, max_bytes: int | None) -> bytes:
+    def _native_read_bytes(self, target: str, *, max_bytes: int | None) -> bytes:
+        res = self._client.read_instance_file(self.id, target, max_bytes=max_bytes)
+        return res.data
+
+    def _native_write_bytes(
+        self, target: str, data: bytes, *, append: bool, mode: int | str | None = None
+    ) -> None:
+        self._client.write_instance_file(self.id, target, data, append=append, mode=mode)
+
+    def _native_delete_file(self, target: str, *, ignore_missing: bool = False) -> bool:
+        res = self._client.delete_instance_file(self.id, target, ignore_missing=ignore_missing)
+        return res.deleted
+
+    def _has_native_file_api(self, op: str) -> bool:
+        mapping = {
+            "read": "read_instance_file",
+            "write": "write_instance_file",
+            "delete": "delete_instance_file",
+            "upload_archive": "upload_instance_archive",
+            "download_archive": "download_instance_archive",
+        }
+        return callable(getattr(self._client, mapping[op], None))
+
+    def _upload_archive_unchecked(
+        self,
+        dest: str,
+        archive_bytes: bytes,
+        *,
+        replace: Sequence[str] | None = None,
+        read_only: bool = False,
+        gzipped: bool = False,
+    ) -> ArchiveUploadResult:
+        return self._client.upload_instance_archive(
+            self.id,
+            dest,
+            archive_bytes,
+            replace=replace,
+            read_only=read_only,
+            gzipped=gzipped,
+        )
+
+    def _download_archive_unchecked(
+        self,
+        path: str,
+        *,
+        max_bytes: int | None = None,
+        max_files: int | None = None,
+    ) -> ArchiveDownloadResult:
+        return self._client.download_instance_archive(
+            self.id,
+            path,
+            max_bytes=max_bytes,
+            max_files=max_files,
+        )
+
+    def _read_bytes_via_exec(self, target: str, *, max_bytes: int | None) -> bytes:
         quoted = shlex.quote(target)
         probe_cmd = (
             f"if [ ! -e {quoted} ]; then echo MISSING; exit 0; fi; "
@@ -2638,7 +3721,19 @@ class SandboxSession:
             raise OSError(f"incomplete read on {target!r}: expected {size} bytes, got {len(result)}")
         return result
 
-    def _write_bytes_unchecked(self, target: str, data: bytes, *, append: bool) -> None:
+    def _read_bytes_unchecked(self, target: str, *, max_bytes: int | None) -> bytes:
+        if _is_native_file_path(target, allow_root=False) and self._has_native_file_api("read"):
+            try:
+                return self._native_read_bytes(target, max_bytes=max_bytes)
+            except SandboxError as exc:
+                if not _is_file_transfer_unsupported(exc):
+                    mapped = _map_file_transfer_error(exc, target)
+                    if mapped is not None:
+                        raise mapped from exc
+                    raise
+        return self._read_bytes_via_exec(target, max_bytes=max_bytes)
+
+    def _write_bytes_via_exec(self, target: str, data: bytes, *, append: bool) -> None:
         parent = posixpath.dirname(target)
         quoted_parent = shlex.quote(parent)
         quoted_target = shlex.quote(target)
@@ -2731,6 +3826,56 @@ class SandboxSession:
                         pass
                 raise
 
+    def _write_bytes_unchecked(
+        self, target: str, data: bytes, *, append: bool, mode: int | str | None = None
+    ) -> None:
+        if _is_native_file_path(target, allow_root=False) and self._has_native_file_api("write"):
+            try:
+                self._native_write_bytes(target, data, append=append, mode=mode)
+                return
+            except SandboxError as exc:
+                if not _is_file_transfer_unsupported(exc):
+                    mapped = _map_file_transfer_error(exc, target)
+                    if mapped is not None:
+                        raise mapped from exc
+                    raise
+        self._write_bytes_via_exec(target, data, append=append)
+
+    def _delete_file_unchecked(self, target: str, *, ignore_missing: bool = False) -> bool:
+        if _is_native_file_path(target, allow_root=False) and self._has_native_file_api("delete"):
+            try:
+                return self._native_delete_file(target, ignore_missing=ignore_missing)
+            except SandboxError as exc:
+                if not _is_file_transfer_unsupported(exc):
+                    mapped = _map_file_transfer_error(exc, target)
+                    if mapped is not None:
+                        raise mapped from exc
+                    raise
+        q = shlex.quote(target)
+        if not ignore_missing:
+            probe = self.exec_raw(
+                f"if [ ! -e {q} ]; then echo MISSING; exit 0; fi; "
+                f"if [ -d {q} ]; then echo ISDIR; exit 0; fi; "
+                f"if [ -L {q} ]; then echo SYMLINK; exit 0; fi; "
+                f"rm -f -- {q}",
+                cwd="/",
+                timeout_seconds=15,
+            )
+            if probe.exit_code != 0:
+                raise OSError(f"failed to delete {target!r}: {probe.stderr.strip() or f'exit {probe.exit_code}'}")
+            status = probe.stdout.strip()
+            if status == "MISSING":
+                raise FileNotFoundError(errno.ENOENT, "No such file or directory", target)
+            if status == "ISDIR":
+                raise IsADirectoryError(errno.EISDIR, "Is a directory", target)
+            if status == "SYMLINK":
+                raise PermissionError(errno.EACCES, "Refusing to delete symlink", target)
+            return True
+        res = self.exec_raw(f"rm -f -- {q}", cwd="/", timeout_seconds=15)
+        if res.exit_code != 0:
+            raise OSError(f"failed to delete {target!r}: {res.stderr.strip() or f'exit {res.exit_code}'}")
+        return True
+
     def download_file(self, path: str, *, max_bytes: int | None = DEFAULT_MAX_DOWNLOAD_BYTES) -> bytes:
         if max_bytes is not None and (isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 0):
             raise ValueError("max_bytes must be a non-negative integer or None")
@@ -2739,9 +3884,7 @@ class SandboxSession:
 
     def read_file(self, path: str) -> str:
         target = normalize_workspace_path(path)
-        return self._read_bytes_unchecked(target, max_bytes=DEFAULT_MAX_DOWNLOAD_BYTES).decode(
-            "utf-8", errors="replace"
-        )
+        return self._read_bytes_unchecked(target, max_bytes=DEFAULT_MAX_DOWNLOAD_BYTES).decode("utf-8")
 
     def write_file(self, path: str, content: str, append: bool = False) -> None:
         target = normalize_workspace_path(path)
@@ -2750,6 +3893,42 @@ class SandboxSession:
     def update_file(self, path: str, content: bytes) -> None:
         target = normalize_workspace_path(path)
         self._write_bytes_unchecked(target, content, append=False)
+
+    def delete_file(self, path: str, *, ignore_missing: bool = False) -> bool:
+        target = normalize_workspace_path(path)
+        return self._delete_file_unchecked(target, ignore_missing=ignore_missing)
+
+    def upload_archive(
+        self,
+        dest: str,
+        archive_bytes: bytes,
+        *,
+        replace: Sequence[str] | None = None,
+        read_only: bool = False,
+        gzipped: bool = False,
+    ) -> ArchiveUploadResult:
+        target = _validate_native_file_path(dest, allow_root=True)
+        return self._upload_archive_unchecked(
+            target,
+            archive_bytes,
+            replace=replace,
+            read_only=read_only,
+            gzipped=gzipped,
+        )
+
+    def download_archive(
+        self,
+        path: str,
+        *,
+        max_bytes: int | None = None,
+        max_files: int | None = None,
+    ) -> ArchiveDownloadResult:
+        target = _validate_native_file_path(path, allow_root=True)
+        return self._download_archive_unchecked(
+            target,
+            max_bytes=max_bytes,
+            max_files=max_files,
+        )
 
     def list_dir(self, path: str, max_depth: int = 2) -> list[str]:
         target = normalize_workspace_path(path)
@@ -2799,6 +3978,102 @@ class ComposableWorkspaceSession(SandboxSession):
             if etag is not None:
                 self._etag = etag
 
+    def _has_native_file_api(self, op: str) -> bool:
+        mapping = {
+            "read": "read_workspace_file",
+            "write": "write_workspace_file",
+            "delete": "delete_workspace_file",
+            "upload_archive": "upload_workspace_archive",
+            "download_archive": "download_workspace_archive",
+        }
+        return callable(getattr(self._client, mapping[op], None))
+
+    def _check_generation(self, expected: int | None, observed: int | None) -> None:
+        if expected and observed and observed != expected:
+            raise SandboxError(409, "workspace generation changed", {"code": "instance.stale_generation"})
+        self._update_meta(observed, None)
+
+    def _native_read_bytes(self, target: str, *, max_bytes: int | None) -> bytes:
+        expected = self.generation if self._fence_exec else None
+        res = self._client.read_workspace_file(
+            self.workspace_id,
+            target,
+            max_bytes=max_bytes,
+            capability=self.default_capability,
+            expected_generation=expected,
+        )
+        self._check_generation(expected, res.workspace_generation)
+        return res.data
+
+    def _native_write_bytes(
+        self, target: str, data: bytes, *, append: bool, mode: int | str | None = None
+    ) -> None:
+        expected = self.generation if self._fence_exec else None
+        res = self._client.write_workspace_file(
+            self.workspace_id,
+            target,
+            data,
+            append=append,
+            mode=mode,
+            capability=self.default_capability,
+            expected_generation=expected,
+        )
+        self._check_generation(expected, res.workspace_generation)
+
+    def _native_delete_file(self, target: str, *, ignore_missing: bool = False) -> bool:
+        expected = self.generation if self._fence_exec else None
+        res = self._client.delete_workspace_file(
+            self.workspace_id,
+            target,
+            ignore_missing=ignore_missing,
+            capability=self.default_capability,
+            expected_generation=expected,
+        )
+        self._check_generation(expected, res.workspace_generation)
+        return res.deleted
+
+    def _upload_archive_unchecked(
+        self,
+        dest: str,
+        archive_bytes: bytes,
+        *,
+        replace: Sequence[str] | None = None,
+        read_only: bool = False,
+        gzipped: bool = False,
+    ) -> ArchiveUploadResult:
+        expected = self.generation if self._fence_exec else None
+        res = self._client.upload_workspace_archive(
+            self.workspace_id,
+            dest,
+            archive_bytes,
+            replace=replace,
+            read_only=read_only,
+            gzipped=gzipped,
+            capability=self.default_capability,
+            expected_generation=expected,
+        )
+        self._check_generation(expected, res.workspace_generation)
+        return res
+
+    def _download_archive_unchecked(
+        self,
+        path: str,
+        *,
+        max_bytes: int | None = None,
+        max_files: int | None = None,
+    ) -> ArchiveDownloadResult:
+        expected = self.generation if self._fence_exec else None
+        res = self._client.download_workspace_archive(
+            self.workspace_id,
+            path,
+            max_bytes=max_bytes,
+            max_files=max_files,
+            capability=self.default_capability,
+            expected_generation=expected,
+        )
+        self._check_generation(expected, res.workspace_generation)
+        return res
+
     def exec_raw(
         self,
         command: str,
@@ -2823,6 +4098,58 @@ class ComposableWorkspaceSession(SandboxSession):
             raise SandboxError(409, "workspace generation changed", {"code": "instance.stale_generation"})
         self._update_meta(res.workspace_generation, res.etag)
         return res.result
+
+    def start_exec_job(
+        self,
+        command: str,
+        *,
+        capability: str | None = None,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        timeout_seconds: int | None = None,
+        idle_timeout_seconds: int | None = None,
+        client_call_id: str | None = None,
+    ) -> ExecJobSnapshot:
+        cap = self.default_capability if capability is None else _validate_capability_id(capability)
+        expected = self.generation if self._fence_exec else None
+        snap = self._client.start_workspace_exec_job(
+            self.workspace_id,
+            command,
+            capability=cap,
+            cwd=cwd,
+            env=env,
+            timeout_seconds=timeout_seconds,
+            idle_timeout_seconds=idle_timeout_seconds,
+            client_call_id=client_call_id,
+            expected_generation=expected,
+        )
+        self._check_generation(expected, snap.workspace_generation or None)
+        return snap
+
+    def list_exec_jobs(
+        self,
+        *,
+        client_call_id: str | None = None,
+        after_seq: int = 0,
+    ) -> list[ExecJobSnapshot]:
+        return self._client.list_workspace_exec_jobs(
+            self.workspace_id,
+            client_call_id=client_call_id,
+            after_seq=after_seq,
+        )
+
+    def get_exec_job(self, job_id: str, *, after_seq: int = 0) -> ExecJobSnapshot:
+        return self._client.get_workspace_exec_job(self.workspace_id, job_id, after_seq=after_seq)
+
+    def stream_exec_job(
+        self, job_id: str, *, after_seq: int = 0, timeout: float | None = None
+    ) -> Iterator[ExecStreamEvent]:
+        return self._client.stream_workspace_exec_job(
+            self.workspace_id, job_id, after_seq=after_seq, timeout=timeout
+        )
+
+    def cancel_exec_job(self, job_id: str, *, timeout: float | None = None) -> ExecJobSnapshot:
+        return self._client.cancel_workspace_exec_job(self.workspace_id, job_id, timeout=timeout)
 
     def inspect(self) -> ComposableWorkspace:
         ws = self._client.inspect_workspace(self.workspace_id)
@@ -2993,9 +4320,18 @@ class SandboxManager:
         api_token: str | None = None,
         timeout: float = 30.0,
         client: SandboxClient | None = None,
+        *,
+        ca_file: str | None = None,
+        client_cert_file: str | None = None,
+        client_key_file: str | None = None,
     ) -> None:
         self._client = client or SandboxClient(
-            endpoint=endpoint, api_token=api_token, timeout=timeout
+            endpoint=endpoint,
+            api_token=api_token,
+            timeout=timeout,
+            ca_file=ca_file,
+            client_cert_file=client_cert_file,
+            client_key_file=client_key_file,
         )
         self._lock = threading.Lock()
         self._key_to_sandbox: dict[str, str] = {}

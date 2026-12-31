@@ -1,0 +1,39 @@
+# Production DeerFlow 2.x sandbox configuration (merge into DeerFlow's config.yaml).
+#
+# Pairs with `examples/deerflow/sandbox-production-config.toml` (`application.mode = "production"`,
+# `backend: instances`) behind an operator TLS/mTLS reverse proxy terminating HTTPS and forwarding
+# to loopback `http://127.0.0.1:8080`.
+#
+# Provides full DeerFlow 2.x parity in production without weakening fail-closed gates:
+#   - Native binary `/instances/:id/files` & tar `/instances/:id/files/archive` I/O
+#   - Bounded `/mnt/skills` tmpfs + atomic fail-closed `sync_agent_skills` (`supports_agent_skill_isolation`)
+#   - Async exec job cancellation (`supports_command_cancellation`) + ADR 0058 process-tree reaping
+#   - Strict UTF-8 `read_file` contract + Debian/glibc `coding-data` runtime
+#   - Verified TLSv1.2+ server CA & optional mTLS client certificate authentication
+#
+# Environment variable fallbacks for TLS/auth:
+#   SANDBOX_URL, SANDBOX_TOKEN, SANDBOX_CA_FILE, SANDBOX_CLIENT_CERT_FILE, SANDBOX_CLIENT_KEY_FILE
+#
+# Tip: Preload `import sandbox.deerflow` during DeerFlow Gateway startup so cold-start
+# capability discovery observes `supports_isolated_bash = True` before the first acquire.
+
+sandbox:
+  use: sandbox.deerflow:DeerFlowSandboxProvider
+  options:
+    backend: instances
+    endpoint: https://sandbox-proxy.internal:8443
+    api_token: $SANDBOX_TOKEN
+    ca_file: /etc/deerflow/certs/sandbox-ca.pem
+    client_cert_file: /etc/deerflow/certs/deerflow-client.pem
+    client_key_file: /etc/deerflow/certs/deerflow-client.key
+    request_timeout: 150
+    bash_command_timeout: 120
+    sync_thread_data: true
+    use_workspace_volume: true
+    volume_prefix: df-ws-
+    volume_key_version: v2
+    skills_container_path: /mnt/skills
+    prefer_bash: true
+    replicas: 16
+    environment:
+      PYTHONUNBUFFERED: "1"

@@ -20,7 +20,10 @@ Configure in DeerFlow's ``config.yaml``::
 
 import atexit
 import base64
+import errno
+import fnmatch
 import hashlib
+import io
 import logging
 import math
 import os
@@ -29,16 +32,18 @@ import re
 import shlex
 import stat
 import sys
+import tarfile
 import tempfile
 import threading
 import time
 import unicodedata
+import urllib.error
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, NamedTuple
 
 try:
     from deerflow.config import get_app_config
@@ -100,66 +105,273 @@ try:
     from deerflow.sandbox.read_file_contract import split_file_lines
 except ImportError:
     def split_file_lines(content: str) -> list[str]:
-        return content.splitlines()
+        if not content:
+            return []
+        lines = content.split("\n")
+        if lines[-1] == "":
+            lines.pop()
+        return [line.rstrip("\r") for line in lines]
+
+_FALLBACK_REPO_IGNORE_PATTERNS = (
+    ".git",
+    ".svn",
+    ".hg",
+    ".bzr",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".env",
+    "env",
+    ".tox",
+    ".nox",
+    ".eggs",
+    "*.egg-info",
+    "site-packages",
+    "dist",
+    "build",
+    ".next",
+    ".nuxt",
+    ".output",
+    ".turbo",
+    "target",
+    "out",
+    ".idea",
+    ".vscode",
+    "*.swp",
+    "*.swo",
+    "*~",
+    ".project",
+    ".classpath",
+    ".settings",
+    ".DS_Store",
+    "Thumbs.db",
+    "desktop.ini",
+    "*.lnk",
+    ".coverage",
+    "coverage",
+    ".nyc_output",
+    "htmlcov",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+)
+_FALLBACK_USER_DATA_PATTERNS = ("*.log", "*.tmp", "*.temp", "*.bak", "*.cache", ".cache", "logs")
+_FALLBACK_STAGING_PATTERNS = (".upload-*.part",)
+_DF_FIND_STATUS_PREFIX = "__DF_FIND_STATUS__:"
+_DF_FIND_MISSING = "missing"
+_DF_FIND_NOTADIR = "notadir"
+_DF_FIND_OK = (0, 141)
+_DF_SEARCH_STATUS_PREFIX = "__DF_SEARCH_STATUS__:"
+_DF_SEARCH_MISSING = "missing"
+_DF_SEARCH_OK_STATUSES: dict[str, tuple[int, ...]] = {
+    "grep": (0, 1, 141),
+    "find": (0, 141),
+}
+_DF_SEARCH_READ_ERROR_STATUS: dict[str, int] = {"grep": 2, "find": 1}
+
+
+class _RemoteSearchOutput(NamedTuple):
+    text: str
+    truncated: bool
+
+
+def _fallback_uses_content_rules(*, glob: str | None, user_data: bool) -> bool:
+    return user_data or (
+        glob is not None
+        and any(
+            fnmatch.fnmatchcase(part, candidate)
+            for part in glob.split("/")
+            for candidate in _FALLBACK_USER_DATA_PATTERNS
+        )
+    )
+
 
 try:
     from deerflow.sandbox.remote_list_dir import parse_remote_list_dir_output, remote_list_dir_command
 except ImportError:
-    def remote_list_dir_command(path: str, max_depth: int, *, user_data: bool = False) -> str:
-        del user_data
-        q = shlex.quote(path)
+    def remote_list_dir_command(
+        path: str,
+        max_depth: int | None = None,
+        *,
+        limit: int = 500,
+        user_data: bool = False,
+        name_glob: str | None = None,
+        files_only: bool = False,
+        glob: str | None = None,
+    ) -> str:
+        quoted = shlex.quote(path)
+        n = int(limit)
+        if _fallback_uses_content_rules(glob=glob, user_data=user_data):
+            patterns = (*_FALLBACK_REPO_IGNORE_PATTERNS, *_FALLBACK_STAGING_PATTERNS)
+        else:
+            patterns = (
+                *_FALLBACK_REPO_IGNORE_PATTERNS,
+                *_FALLBACK_USER_DATA_PATTERNS,
+                *_FALLBACK_STAGING_PATTERNS,
+            )
+        ignored = " -o ".join(f"-name {shlex.quote(pattern)}" for pattern in patterns)
+        prune = f"\\( {ignored} \\) -prune -o " if ignored else ""
+        depth = f"-maxdepth {int(max_depth)} " if max_depth is not None else ""
+        type_test = "-type f" if files_only else "\\( -type f -o -type d \\)"
+        name_clause = f"-name {shlex.quote(name_glob)} " if name_glob else ""
+        root_print = "" if max_depth is None else f"printf '%s\\n' {quoted}; "
+        not_a_dir = (
+            f"if [ ! -d {quoted} ]; then printf '%s\\n' {_DF_FIND_STATUS_PREFIX}{_DF_FIND_NOTADIR}; exit 1; fi; "
+            if max_depth is None
+            else ""
+        )
         return (
-            f"if [ ! -e {q} ]; then echo __DF_MISSING__; exit 2; fi; "
-            f"if [ ! -d {q} ]; then echo __DF_NOTDIR__; exit 3; fi; "
-            f"find {q} -maxdepth {int(max_depth)} -mindepth 1 2>/dev/null | sort"
+            f"set +e; ( if [ ! -e {quoted} ]; then printf '%s\\n' {_DF_FIND_STATUS_PREFIX}{_DF_FIND_MISSING}; exit 1; fi; "
+            f"{not_a_dir}"
+            f"_st=/tmp/df_find_$$; "
+            f"{{ {root_print}find -H {quoted} -mindepth 1 {depth}{prune}{type_test} {name_clause}-print 2>/dev/null; "
+            f'echo $? > "$_st"; }} | head -n {n}; '
+            f'st=$(cat "$_st" 2>/dev/null); '
+            f"printf '\\n%s\\n' {_DF_FIND_STATUS_PREFIX}$st; "
+            f'rm -f "$_st"; exit "${{st:-126}}" )'
         )
 
-    def parse_remote_list_dir_output(raw: str, *, root_path: str = "", user_data: bool = False) -> list[str]:
-        del root_path, user_data
-        lines = [ln for ln in raw.splitlines() if ln]
-        if "__DF_MISSING__" in lines:
-            raise FileNotFoundError("directory not found")
-        if "__DF_NOTDIR__" in lines:
-            raise NotADirectoryError("not a directory")
-        return lines
+    def parse_remote_list_dir_output(
+        stdout: str | None,
+        resolved: str,
+        *,
+        pipeline_exit_code: int | None = None,
+        user_data: bool = False,
+    ) -> list[str]:
+        lines = (stdout or "").split("\n")
+        if lines and lines[-1] == "":
+            lines.pop()
+
+        find_status: int | None = None
+        if lines and lines[-1].startswith(_DF_FIND_STATUS_PREFIX):
+            raw = lines.pop()[len(_DF_FIND_STATUS_PREFIX) :]
+            if raw == _DF_FIND_MISSING:
+                raise FileNotFoundError(resolved)
+            if raw == _DF_FIND_NOTADIR:
+                raise NotADirectoryError(resolved)
+            try:
+                find_status = int(raw)
+            except ValueError:
+                find_status = None
+            if lines and lines[-1] == "":
+                lines.pop()
+
+        if find_status is None:
+            if pipeline_exit_code is not None and pipeline_exit_code not in (*_DF_FIND_OK, 1):
+                raise OSError(f"Failed to list_dir {resolved}: command exited with code {pipeline_exit_code}")
+            raise OSError(f"Failed to list_dir {resolved}: find status marker missing")
+
+        entries = [line for line in lines if line]
+        if find_status == 1:
+            raise OSError(f"Failed to list_dir {resolved}: find exited with code 1")
+        if find_status not in _DF_FIND_OK:
+            raise OSError(f"Failed to list_dir {resolved}: command exited with code {find_status}")
+        if not entries:
+            raise FileNotFoundError(resolved)
+
+        root = resolved.rstrip("/") or "/"
+        prefix = "/" if root == "/" else f"{root}/"
+        kept: list[str] = []
+        for entry in entries:
+            if entry.rstrip("/") == root:
+                kept.append(entry)
+            elif entry.startswith(prefix):
+                if not should_ignore_path_under_root(entry, root, user_data=user_data):
+                    kept.append(entry)
+            else:
+                kept.append(entry)
+        return kept
 
 try:
     from deerflow.sandbox.remote_search import parse_remote_search_output, remote_search_command
 except ImportError:
-    def remote_search_command(
-        mode: str,
-        path: str,
-        pattern: str | None = None,
-        *,
-        include_dirs: bool = False,
-        glob: str | None = None,
-        literal: bool = False,
-        case_sensitive: bool = True,
-        max_results: int = 200,
-    ) -> str:
-        del include_dirs, glob, max_results
-        q_path = shlex.quote(path)
-        if mode == "glob":
-            return f"find {q_path} -mindepth 1 2>/dev/null | sort"
-        flags = "-rn"
-        if literal:
-            flags += "F"
-        if not case_sensitive:
-            flags += "i"
-        q_pat = shlex.quote(pattern or "")
-        return f"grep {flags} -- {q_pat} {q_path} 2>/dev/null || true"
+    def remote_search_command(search: str, root: str, *, limit: int = 100) -> str:
+        quoted = shlex.quote(root)
+        n = int(limit) + 1
+        return (
+            f"set +e; ( if [ ! -e {quoted} ]; then printf '%s\\n' {_DF_SEARCH_STATUS_PREFIX}{_DF_SEARCH_MISSING}; exit 0; fi; "
+            f'_st=/tmp/df_search_$$; {{ {search}; echo $? > "$_st"; }} | head -n {n}; '
+            f'st=$(cat "$_st" 2>/dev/null); rm -f "$_st"; '
+            f"printf '\\n%s\\n' {_DF_SEARCH_STATUS_PREFIX}\"$st\"; exit 0 )"
+        )
 
-    def parse_remote_search_output(raw: str, *, mode: str, max_results: int = 200) -> Any:
-        lines = [ln for ln in raw.splitlines() if ln]
-        truncated = len(lines) > max_results
-        if mode == "glob":
-            return type("_GlobOut", (), {"paths": lines[:max_results], "truncated": truncated})()
-        items: list[tuple[str, int, str]] = []
-        for ln in lines[:max_results]:
-            parts = ln.split(":", 2)
-            if len(parts) == 3 and parts[1].isdigit():
-                items.append((parts[0], int(parts[1]), parts[2]))
-        return type("_GrepOut", (), {"matches": items, "truncated": truncated})()
+    def parse_remote_search_output(
+        stdout: str | None,
+        root: str,
+        *,
+        tool: str = "grep",
+        limit: int = 100,
+    ) -> _RemoteSearchOutput:
+        lines = (stdout or "").split("\n")
+        if lines and lines[-1] == "":
+            lines.pop()
+        if not lines or not lines[-1].startswith(_DF_SEARCH_STATUS_PREFIX):
+            raise OSError(f"Failed to {tool} under {root}: search status marker missing")
+        raw = lines.pop()[len(_DF_SEARCH_STATUS_PREFIX) :]
+        if raw == _DF_SEARCH_MISSING:
+            raise FileNotFoundError(root)
+        if lines and lines[-1] == "":
+            lines.pop()
+        try:
+            status = int(raw)
+        except ValueError:
+            raise OSError(f"Failed to {tool} under {root}: search status unavailable") from None
+        ok_statuses = _DF_SEARCH_OK_STATUSES.get(tool, (0, 141))
+        if status in ok_statuses:
+            return _RemoteSearchOutput("\n".join(lines[:limit]), len(lines) > limit)
+        if status == _DF_SEARCH_READ_ERROR_STATUS.get(tool):
+            raise OSError(f"Failed to {tool} under {root}: {tool} exited with code {status}")
+        raise OSError(f"Failed to {tool} under {root}: command exited with code {status}")
+
+try:
+    from deerflow.sandbox.command_scope import (
+        CommandScopeCancelled,
+        CommandScopes,
+        current_command_scope,
+    )
+except ImportError:
+    class CommandScopeCancelled(RuntimeError):  # type: ignore[no-redef]
+        """An explicitly cancelled execution must not start or retry commands."""
+
+    @dataclass
+    class _FallbackCommandScope:
+        token: str = field(default_factory=lambda: uuid.uuid4().hex)
+        cancelled: threading.Event = field(default_factory=threading.Event)
+        cleaned: threading.Event = field(default_factory=threading.Event)
+        lock: threading.Lock = field(default_factory=threading.Lock)
+        processes: list[Any] = field(default_factory=list)
+
+        def check(self) -> None:
+            if self.cancelled.is_set():
+                raise CommandScopeCancelled("Sandbox execution was cancelled")
+
+    class CommandScopes:  # type: ignore[no-redef]
+        def __init__(self) -> None:
+            self._lock = threading.Lock()
+            self._scopes: dict[str, _FallbackCommandScope] = {}
+
+        def get(self, owner: str) -> _FallbackCommandScope:
+            with self._lock:
+                scope = self._scopes.get(owner)
+                if scope is None:
+                    scope = self._scopes[owner] = _FallbackCommandScope()
+                return scope
+
+        def find(self, owner: str) -> _FallbackCommandScope | None:
+            with self._lock:
+                return self._scopes.get(owner)
+
+        def request_cancel(self, owner: str) -> None:
+            self.get(owner).cancelled.set()
+
+        def release(self, owner: str) -> None:
+            with self._lock:
+                self._scopes.pop(owner, None)
+
+    def current_command_scope(sandbox: object | None = None) -> Any | None:  # type: ignore[misc]
+        del sandbox
+        return None
 
 try:
     from deerflow.sandbox.sandbox import CommandOutput
@@ -191,7 +403,10 @@ try:
 except ImportError:
     def is_user_data_path(path: str) -> bool:
         prefix = VIRTUAL_PATH_PREFIX.rstrip("/")
-        return path == prefix or path.startswith(f"{prefix}/")
+        norm = posixpath.normpath(path.replace("\\", "/"))
+        if norm.startswith("//"):
+            norm = "/" + norm.lstrip("/")
+        return norm == prefix or norm.startswith(f"{prefix}/")
 
 try:
     from deerflow.sandbox.search import should_ignore_path_under_root
@@ -201,11 +416,41 @@ except ImportError:
     except ImportError:
         _should_ignore_path = None
 
-    def should_ignore_path_under_root(path: str, root: str) -> bool:
-        rel = path[len(root) :].lstrip("/") if path.startswith(root) else path
-        if _should_ignore_path is not None:
+    def should_ignore_path_under_root(
+        path: str,
+        root: str,
+        *,
+        glob: str | None = None,
+        user_data: bool = False,
+    ) -> bool:
+        root_clean = posixpath.normpath((root or "/").replace("\\", "/"))
+        if root_clean.startswith("//"):
+            root_clean = "/" + root_clean.lstrip("/")
+        path_clean = posixpath.normpath((path or "").replace("\\", "/")) if path else ""
+        if path_clean.startswith("//"):
+            path_clean = "/" + path_clean.lstrip("/")
+        if path_clean == root_clean:
+            return False
+        prefix = "/" if root_clean == "/" else f"{root_clean}/"
+        rel = path_clean[len(prefix) :] if path_clean.startswith(prefix) else path_clean
+        use_content_rules = _fallback_uses_content_rules(glob=glob, user_data=user_data)
+        if _should_ignore_path is not None and not use_content_rules:
             return bool(_should_ignore_path(rel))
-        return any(seg in {".git", "node_modules", "__pycache__"} for seg in rel.split("/"))
+        patterns = (
+            (*_FALLBACK_REPO_IGNORE_PATTERNS, *_FALLBACK_STAGING_PATTERNS)
+            if use_content_rules
+            else (
+                *_FALLBACK_REPO_IGNORE_PATTERNS,
+                *_FALLBACK_USER_DATA_PATTERNS,
+                *_FALLBACK_STAGING_PATTERNS,
+            )
+        )
+        for seg in rel.split("/"):
+            if not seg:
+                continue
+            if any(fnmatch.fnmatchcase(seg, pat) for pat in patterns):
+                return True
+        return False
 
 from .client import (
     MAX_EXEC_TIMEOUT_SECONDS,
@@ -220,11 +465,16 @@ from .client import (
     ComposableSnapshotDeleteResult,
     ComposableWorkspace,
     ComposableWorkspaceSession,
+    ExecJobSnapshot,
+    ExecResult,
     SandboxClient,
     SandboxError,
     SandboxSession,
     WorkspaceCodeContextInfo,
     WorkspaceCodeExecutionResult,
+    _is_exec_job_unsupported,
+    _is_file_transfer_unsupported,
+    _is_native_file_path,
     _validate_capability_id,
 )
 
@@ -240,6 +490,7 @@ DEFAULT_VOLUME_PREFIX = "df-ws-"
 DEFAULT_VOLUME_KEY_VERSION = "v1"
 DEFAULT_WORKSPACE_BUSY_RETRIES = 3
 DEFAULT_WORKSPACE_BUSY_BACKOFF = 0.5
+DEFAULT_SKILLS_CONTAINER_PATH = "/mnt/skills"
 _BOOTSTRAP_COMMAND = (
     "mkdir -p /mnt/user-data/workspace /mnt/user-data/uploads /mnt/user-data/outputs"
 )
@@ -250,6 +501,31 @@ _MAX_SYNC_FILE_BYTES = 20 * 1024 * 1024
 _MAX_SYNC_TOTAL_BYTES = 64 * 1024 * 1024
 _MAX_SYNC_LISTING_BYTES = 256 * 1024
 _SYNC_DEADLINE_SECONDS = 30.0
+_NATIVE_MAX_SYNC_FILES = 2000
+_NATIVE_MAX_SYNC_FILE_BYTES = 50 * 1024 * 1024
+_NATIVE_MAX_SYNC_ARCHIVE_BYTES = 64 * 1024 * 1024
+_NATIVE_SYNC_DEADLINE_SECONDS = 120.0
+_TERMINAL_EXEC_JOB_STATES = frozenset({"exited", "timed_out", "idle_timed_out", "cancelled", "failed"})
+_FORBIDDEN_SKILLS_TOP_DIRS = frozenset(
+    {
+        "",
+        "bin",
+        "boot",
+        "dev",
+        "etc",
+        "home",
+        "lib",
+        "lib64",
+        "proc",
+        "root",
+        "run",
+        "sbin",
+        "sys",
+        "tmp",
+        "usr",
+        "var",
+    }
+)
 _WORKSPACE_SYNC_IGNORED_DIRS = frozenset(
     {".git", "node_modules", "__pycache__", ".venv", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
 )
@@ -263,7 +539,79 @@ _WINDOWS_RESERVED_NAMES = frozenset(
         *(f"LPT{i}" for i in range(1, 10)),
     }
 )
-_SKILL_CATEGORIES = ("public", "custom", "user")
+_SKILL_CATEGORIES = ("public", "custom", "legacy", "integrations")
+
+
+def _cfg_get(
+    cfg: Any,
+    key: str,
+    *,
+    explicit: Any = None,
+    default: Any = None,
+    env_var: str | None = None,
+    extra_keys: tuple[str, ...] = (),
+) -> Any:
+    """Resolve one provider option with strict precedence:
+
+    explicit kwarg > cfg.options[key] > legacy top-level cfg.<key> > env var > default.
+    """
+    options: Mapping[str, Any] | None = None
+    if cfg is not None:
+        raw_opts = getattr(cfg, "options", None)
+        if raw_opts is not None:
+            if not isinstance(raw_opts, Mapping):
+                raise ValueError(f"sandbox.options must be a mapping, got {type(raw_opts).__name__}")
+            options = raw_opts
+
+    if explicit is not None:
+        return explicit
+
+    keys = (key, *extra_keys)
+    if options is not None:
+        for k in keys:
+            if k in options and options[k] is not None:
+                return options[k]
+
+    if cfg is not None:
+        for k in keys:
+            val = getattr(cfg, k, None)
+            if val is not None:
+                return val
+
+    if env_var is not None:
+        env_val = os.environ.get(env_var)
+        if env_val is not None and env_val != "":
+            return env_val
+
+    return default
+
+
+def _validate_skills_root(raw: str) -> str:
+    if not isinstance(raw, str) or not raw or "\x00" in raw or "\r" in raw or "\n" in raw:
+        raise ValueError(f"invalid skills container path: {raw!r}")
+    normalized_raw = raw.replace("\\", "/")
+    if not normalized_raw.startswith("/"):
+        raise ValueError(f"skills container path must be absolute: {raw!r}")
+    if any(seg == ".." for seg in normalized_raw.split("/")):
+        raise ValueError(f"skills container path must not contain '..': {raw!r}")
+    norm = posixpath.normpath(normalized_raw)
+    if norm.startswith("//"):
+        norm = "/" + norm.lstrip("/")
+    if norm == "/" or norm == "/mnt":
+        raise ValueError(f"skills container path cannot be a system mount root: {raw!r}")
+    parts = [p for p in norm.split("/") if p]
+    if not parts or parts[0] in _FORBIDDEN_SKILLS_TOP_DIRS:
+        raise ValueError(f"skills container path cannot reside under system root '/{parts[0] if parts else ''}': {raw!r}")
+    user_data_root = VIRTUAL_PATH_PREFIX.rstrip("/")
+    if (
+        norm == user_data_root
+        or norm.startswith(f"{user_data_root}/")
+        or user_data_root.startswith(f"{norm}/")
+    ):
+        raise ValueError(
+            f"skills container path {raw!r} must not overlap user-data root {user_data_root!r}"
+        )
+    return norm
 
 
 def _get_deerflow_paths() -> Any | None:
@@ -390,6 +738,352 @@ def _resolve_download_path(path: str) -> str:
     return normalized
 
 
+def _pack_trees_to_tar(
+    sources: Sequence[tuple[Path | None, str, frozenset[str]]],
+    *,
+    max_files: int,
+    max_file_bytes: int,
+    max_archive_bytes: int,
+    deadline: float,
+    dereference_intra_category_symlinks: bool = False,
+    strict: bool = False,
+    include_empty_roots: bool = False,
+    skip_unchanged_digests: dict[str, bytes] | None = None,
+    digest_remote_prefix: str | None = None,
+) -> tuple[bytes, int, int, dict[str, bytes]]:
+    """Pack one or more host directory trees into a single POSIX tar archive.
+
+    Returns ``(tar_bytes, file_count, total_content_bytes, new_upload_digests)``.
+    When ``strict=True``, any escaping/broken symlink, non-regular file, or
+    file/byte/archive/deadline overflow raises ``RuntimeError`` (fail closed).
+    """
+    buf = io.BytesIO()
+    file_count = 0
+    total_bytes = 0
+    new_digests: dict[str, bytes] = {}
+    seen_arcnames: set[str] = set()
+    open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+
+    def _add_dir(tf: tarfile.TarFile, arcname: str) -> None:
+        if arcname in seen_arcnames:
+            return
+        ti = tarfile.TarInfo(name=arcname)
+        ti.type = tarfile.DIRTYPE
+        ti.mode = 0o755
+        ti.uid = 0
+        ti.gid = 0
+        ti.uname = ""
+        ti.gname = ""
+        tf.addfile(ti)
+        seen_arcnames.add(arcname)
+
+    def _add_reg(tf: tarfile.TarFile, arcname: str, data: bytes, mode: int) -> None:
+        nonlocal file_count, total_bytes
+        if arcname in seen_arcnames:
+            if strict:
+                raise RuntimeError(f"Duplicate archive entry: {arcname!r}")
+            return
+        ti = tarfile.TarInfo(name=arcname)
+        ti.type = tarfile.REGTYPE
+        ti.size = len(data)
+        ti.mode = (mode & 0o777) or 0o644
+        ti.uid = 0
+        ti.gid = 0
+        ti.uname = ""
+        ti.gname = ""
+        tf.addfile(ti, io.BytesIO(data))
+        seen_arcnames.add(arcname)
+        file_count += 1
+        total_bytes += len(data)
+        if buf.tell() > max_archive_bytes:
+            raise RuntimeError(
+                f"archive exceeds limit of {max_archive_bytes} bytes"
+            )
+
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tf:
+        limit_hit = False
+        for host_root, arc_prefix, ignore_dirs in sources:
+            if limit_hit:
+                break
+            if host_root is None or not host_root.exists() or not host_root.is_dir():
+                if include_empty_roots:
+                    _add_dir(tf, arc_prefix)
+                continue
+            if _is_link_or_junction(host_root):
+                if strict:
+                    raise RuntimeError(f"Symlinked source directory rejected: {host_root}")
+                logger.warning("Skipping symlinked host directory during tar pack: %s", host_root)
+                if include_empty_roots:
+                    _add_dir(tf, arc_prefix)
+                continue
+            if include_empty_roots:
+                _add_dir(tf, arc_prefix)
+
+            resolved_root = host_root.resolve(strict=True)
+            root_st = resolved_root.stat()
+            stack: list[tuple[Path, tuple[str, ...], frozenset[tuple[int, int]]]] = [
+                (resolved_root, (), frozenset({(root_st.st_dev, root_st.st_ino)}))
+            ]
+
+            while stack and not limit_hit:
+                if time.monotonic() >= deadline:
+                    if strict:
+                        raise RuntimeError(f"Archive pack exceeded deadline for {arc_prefix!r}")
+                    logger.warning("Host-to-sandbox tar sync reached deadline for %s", arc_prefix)
+                    limit_hit = True
+                    break
+
+                cur_dir, rel_parts, ancestor_inodes = stack.pop()
+                try:
+                    with os.scandir(cur_dir) as it:
+                        entries = sorted(it, key=lambda e: e.name)
+                except OSError as exc:
+                    if strict:
+                        raise RuntimeError(f"Could not read directory {cur_dir}: {exc}") from exc
+                    logger.warning("Skipping unreadable directory %s: %s", cur_dir, exc)
+                    continue
+
+                child_dirs: list[tuple[Path, tuple[str, ...], frozenset[tuple[int, int]]]] = []
+                for entry in entries:
+                    if time.monotonic() >= deadline:
+                        if strict:
+                            raise RuntimeError(f"Archive pack exceeded deadline for {arc_prefix!r}")
+                        logger.warning("Host-to-sandbox tar sync reached deadline for %s", arc_prefix)
+                        limit_hit = True
+                        break
+                    name = entry.name
+                    if name in ignore_dirs:
+                        continue
+                    rel_posix = "/".join((*rel_parts, name))
+                    try:
+                        validated_parts = _validate_sync_rel_parts(rel_posix)
+                    except ValueError as exc:
+                        if strict:
+                            raise RuntimeError(f"Unsafe path in archive source: {rel_posix!r}") from exc
+                        continue
+
+                    epath = Path(entry.path)
+                    arcname = "/".join((arc_prefix, *validated_parts))
+                    is_link = _is_link_or_junction(epath)
+
+                    if is_link:
+                        if not dereference_intra_category_symlinks:
+                            continue
+                        try:
+                            resolved_target = epath.resolve(strict=True)
+                        except (OSError, RuntimeError) as exc:
+                            if strict:
+                                raise RuntimeError(f"Broken or invalid symlink rejected: {epath}") from exc
+                            continue
+                        if not resolved_target.is_relative_to(resolved_root):
+                            if strict:
+                                raise RuntimeError(f"Symlink escapes category root {resolved_root}: {epath}")
+                            continue
+                        try:
+                            target_st = resolved_target.lstat()
+                        except OSError as exc:
+                            if strict:
+                                raise RuntimeError(f"Failed to stat symlink target {epath}: {exc}") from exc
+                            continue
+                        if stat.S_ISDIR(target_st.st_mode):
+                            key = (target_st.st_dev, target_st.st_ino)
+                            if key in ancestor_inodes:
+                                if strict:
+                                    raise RuntimeError(f"Symlink directory cycle rejected: {epath}")
+                                continue
+                            child_dirs.append((resolved_target, validated_parts, ancestor_inodes | {key}))
+                            continue
+                        if not stat.S_ISREG(target_st.st_mode):
+                            if strict:
+                                raise RuntimeError(f"Non-regular symlink target rejected: {epath}")
+                            continue
+                        read_path = resolved_target
+                    elif entry.is_dir(follow_symlinks=False):
+                        try:
+                            dst = entry.stat(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        child_dirs.append(
+                            (epath, validated_parts, ancestor_inodes | {(dst.st_dev, dst.st_ino)})
+                        )
+                        continue
+                    elif entry.is_file(follow_symlinks=False):
+                        read_path = epath
+                    else:
+                        if strict:
+                            raise RuntimeError(f"Non-regular file rejected: {epath}")
+                        continue
+
+                    if file_count >= max_files:
+                        if strict:
+                            raise RuntimeError(f"Archive exceeds limit of {max_files} files")
+                        logger.warning("Host-to-sandbox tar sync stopped at %d file limit", max_files)
+                        limit_hit = True
+                        break
+
+                    try:
+                        fd = os.open(read_path, open_flags)
+                        with os.fdopen(fd, "rb") as fh:
+                            opened_st = os.fstat(fh.fileno())
+                            if not stat.S_ISREG(opened_st.st_mode):
+                                if strict:
+                                    raise RuntimeError(f"Source changed to non-regular file: {read_path}")
+                                continue
+                            if opened_st.st_size > max_file_bytes:
+                                if strict:
+                                    raise RuntimeError(
+                                        f"File {epath.name!r} ({opened_st.st_size} bytes) exceeds limit of {max_file_bytes} bytes"
+                                    )
+                                logger.warning(
+                                    "Skipping oversized host file %s (%d bytes) during sandbox restore",
+                                    epath.name,
+                                    opened_st.st_size,
+                                )
+                                continue
+                            data = fh.read(max_file_bytes + 1)
+                            file_mode = opened_st.st_mode
+                    except OSError as exc:
+                        if strict:
+                            raise RuntimeError(f"Could not read source file {read_path}: {exc}") from exc
+                        logger.warning("Could not read host file %s for sandbox restore: %s", read_path, exc)
+                        continue
+
+                    if len(data) > max_file_bytes or total_bytes + len(data) > max_archive_bytes:
+                        if strict:
+                            raise RuntimeError(
+                                f"Archive payload exceeds size limit ({max_archive_bytes} bytes)"
+                            )
+                        logger.warning(
+                            "Skipping oversized host file %s (%d bytes) during sandbox restore",
+                            epath.name,
+                            len(data),
+                        )
+                        continue
+
+                    est_entry_bytes = 2048 + ((len(data) + 511) // 512) * 512
+                    if buf.tell() + est_entry_bytes + 1024 > max_archive_bytes:
+                        if strict:
+                            raise RuntimeError(
+                                f"archive exceeds limit of {max_archive_bytes} bytes"
+                            )
+                        logger.warning(
+                            "Host-to-sandbox tar sync stopped at %d byte archive limit",
+                            max_archive_bytes,
+                        )
+                        limit_hit = True
+                        break
+
+                    if (
+                        skip_unchanged_digests is not None
+                        and digest_remote_prefix is not None
+                        and arc_prefix == "uploads"
+                    ):
+                        remote_path = posixpath.join(digest_remote_prefix, arcname)
+                        digest = hashlib.sha256(data).digest()
+                        if skip_unchanged_digests.get(remote_path) == digest:
+                            continue
+                        new_digests[remote_path] = digest
+
+                    try:
+                        _add_reg(tf, arcname, data, file_mode)
+                    except RuntimeError:
+                        if strict:
+                            raise
+                        logger.warning("Host-to-sandbox tar sync stopped at %d byte archive limit", max_archive_bytes)
+                        limit_hit = True
+                        break
+
+                # Preserve sorted traversal order when popping from stack.
+                stack.extend(reversed(child_dirs))
+
+    tar_bytes = buf.getvalue()
+    if len(tar_bytes) > max_archive_bytes:
+        if strict:
+            raise RuntimeError(f"Archive exceeds limit of {max_archive_bytes} bytes ({len(tar_bytes)} bytes)")
+    return tar_bytes, file_count, total_bytes, new_digests
+
+
+def _unpack_tar_to_host(
+    archive_bytes: bytes,
+    *,
+    host_root: Path,
+    ignore_dirs: frozenset[str],
+    file_count: int,
+    total_bytes: int,
+    max_files: int,
+    max_file_bytes: int,
+    max_total_bytes: int,
+    deadline: float,
+) -> tuple[int, int]:
+    """Safely extract regular files from a sanitized tar archive to ``host_root``."""
+    if not archive_bytes:
+        return file_count, total_bytes
+
+    entries: list[tuple[tarfile.TarInfo, str, tuple[str, ...]]] = []
+    rel_candidates: list[str | None] = []
+    with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:*") as tf:
+        for member in tf.getmembers():
+            if not member.isreg():
+                continue
+            raw_name = member.name.lstrip("./")
+            if raw_name.startswith("/"):
+                continue
+            try:
+                parts = _validate_sync_rel_parts(raw_name)
+            except ValueError:
+                continue
+            if ignore_dirs and any(part in ignore_dirs for part in parts[:-1]):
+                continue
+            rel_posix = "/".join(parts)
+            entries.append((member, rel_posix, parts))
+            rel_candidates.append(rel_posix)
+
+        ambiguous = _ambiguous_rel_paths(rel_candidates)
+        for member, rel_posix, parts in entries:
+            if time.monotonic() >= deadline or file_count >= max_files or total_bytes >= max_total_bytes:
+                logger.warning("Sandbox-to-host archive sync stopped at file, byte, or time limit")
+                break
+            if rel_posix in ambiguous:
+                continue
+            remaining = max_total_bytes - total_bytes
+            limit = min(max_file_bytes, remaining)
+            if limit <= 0:
+                break
+            if member.size > limit:
+                logger.warning("Skipping oversized remote archive entry %s (%d bytes)", rel_posix, member.size)
+                continue
+            extracted = tf.extractfile(member)
+            if extracted is None:
+                continue
+            data = extracted.read(limit + 1)
+            if len(data) > limit:
+                logger.warning("Skipping oversized remote archive entry %s", rel_posix)
+                continue
+            staged: Path | None = None
+            try:
+                target = _safe_host_destination(host_root, parts)
+                with tempfile.NamedTemporaryFile(
+                    prefix=".sandbox-sync-", dir=target.parent, delete=False
+                ) as tmp:
+                    staged = Path(tmp.name)
+                    tmp.write(data)
+                _safe_host_destination(host_root, parts)
+                staged.replace(target)
+                staged = None
+                file_count += 1
+                total_bytes += len(data)
+            except (OSError, ValueError) as exc:
+                logger.warning("Skipping sandbox archive sync for %s: %s", rel_posix, exc)
+            finally:
+                if staged is not None:
+                    try:
+                        staged.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+
+    return file_count, total_bytes
+
+
 class DeerFlowSandbox(Sandbox):
     """DeerFlow :class:`Sandbox` backed by one shell-echo/sandbox instance or composable workspace."""
 
@@ -397,6 +1091,7 @@ class DeerFlowSandbox(Sandbox):
     persistent_shell_sessions = False
     lark_cli_broker = False
     marks_read_failures = True
+    supports_command_cancellation = True
 
     def __init__(
         self,
@@ -416,6 +1111,8 @@ class DeerFlowSandbox(Sandbox):
         ephemeral_warm: bool = False,
     ) -> None:
         super().__init__(id)
+        if not hasattr(self, "_command_scopes") or self._command_scopes is None:
+            self._command_scopes = CommandScopes()
         if backend not in VALID_BACKENDS:
             raise ValueError(f"invalid backend: {backend!r} (expected one of {sorted(VALID_BACKENDS)})")
         self.instance_id = instance_id
@@ -423,6 +1120,8 @@ class DeerFlowSandbox(Sandbox):
         self._backend = backend
         self._ephemeral_warm = bool(ephemeral_warm)
         self._mutation_lock = threading.RLock()
+        self._cancel_lock = threading.Lock()
+        self._active_jobs_by_token: dict[str, set[str]] = {}
         self._inactive = False
         self._upload_digests: dict[str, bytes] = {}
         if session is not None:
@@ -511,6 +1210,226 @@ class DeerFlowSandbox(Sandbox):
             )
         return CommandOutput(output if output else "(no output)", exit_code=res.exit_code)
 
+    def _cancel_remote_jobs(self, job_ids: Sequence[str], *, timeout: float = 5.0) -> None:
+        for jid in job_ids:
+            try:
+                if self._backend == "composable":
+                    if callable(getattr(self._client, "cancel_workspace_exec_job", None)):
+                        self._client.cancel_workspace_exec_job(self.instance_id, jid, timeout=timeout)
+                else:
+                    if callable(getattr(self._client, "cancel_exec_job", None)):
+                        self._client.cancel_exec_job(self.instance_id, jid, timeout=timeout)
+            except SandboxError as exc:
+                if exc.status not in (404, 409):
+                    logger.warning("Failed to cancel exec job %s on sandbox %s: %s", jid, self.id, exc)
+            except Exception as exc:
+                logger.warning("Failed to cancel exec job %s on sandbox %s: %s", jid, self.id, exc)
+
+    def _snapshot_scope_jobs(self, scope: Any) -> list[str]:
+        token = getattr(scope, "token", None)
+        if not token:
+            return []
+        with self._cancel_lock:
+            return list(self._active_jobs_by_token.get(token, ()))
+
+    def request_command_cancel(self, scope_id: str) -> None:
+        """Signal cancellation without blocking the caller or event loop."""
+        scope = self._command_scopes.get(scope_id)
+        scope.cancelled.set()
+        job_ids = self._snapshot_scope_jobs(scope)
+        if job_ids:
+            threading.Thread(
+                target=self._cancel_remote_jobs,
+                args=(job_ids,),
+                kwargs={"timeout": 5.0},
+                name=f"deerflow-cancel-{scope_id[:16]}",
+                daemon=True,
+            ).start()
+
+    def cancel_command_scope(self, scope_id: str) -> None:
+        """Mark scope cancelled and synchronously cancel active remote exec jobs."""
+        scope = self._command_scopes.get(scope_id)
+        scope.cancelled.set()
+        job_ids = self._snapshot_scope_jobs(scope)
+        if job_ids:
+            self._cancel_remote_jobs(job_ids, timeout=5.0)
+        scope.cleaned.set()
+
+    def release_command_scope(self, scope_id: str) -> None:
+        """Forget completed execution scope ownership without stopping unrelated work."""
+        scope = self._command_scopes.find(scope_id)
+        if scope is not None:
+            token = getattr(scope, "token", None)
+            if token:
+                with self._cancel_lock:
+                    self._active_jobs_by_token.pop(token, None)
+        self._command_scopes.release(scope_id)
+
+    def _start_cancellable_job(
+        self,
+        wrapped: str,
+        *,
+        env: dict[str, str] | None,
+        timeout_seconds: int,
+    ) -> ExecJobSnapshot | None:
+        try:
+            if isinstance(self._session, ComposableWorkspaceSession):
+                if not callable(getattr(self._client, "start_workspace_exec_job", None)):
+                    return None
+                return self._session.start_exec_job(
+                    wrapped,
+                    cwd=self._default_cwd,
+                    env=env,
+                    timeout_seconds=timeout_seconds,
+                )
+            if not callable(getattr(self._client, "start_exec_job", None)):
+                return None
+            return self._client.start_exec_job(
+                self.instance_id,
+                wrapped,
+                cwd=self._default_cwd,
+                env=env,
+                timeout_seconds=timeout_seconds,
+            )
+        except SandboxError as exc:
+            if _is_exec_job_unsupported(exc):
+                return None
+            raise
+
+    def _poll_cancellable_job(self, job_id: str, *, after_seq: int) -> ExecJobSnapshot:
+        if isinstance(self._session, ComposableWorkspaceSession):
+            return self._session.get_exec_job(job_id, after_seq=after_seq)
+        return self._client.poll_exec_job(self.instance_id, job_id, after_seq=after_seq)
+
+    def _stream_cancellable_job(self, job_id: str, *, after_seq: int, timeout: float) -> Any | None:
+        if isinstance(self._session, ComposableWorkspaceSession):
+            if not callable(getattr(self._client, "stream_workspace_exec_job", None)):
+                return None
+            return self._session.stream_exec_job(job_id, after_seq=after_seq, timeout=timeout)
+        if not callable(getattr(self._client, "stream_exec_job", None)):
+            return None
+        return self._client.stream_exec_job(self.instance_id, job_id, after_seq=after_seq, timeout=timeout)
+
+    def _execute_cancellable_job(
+        self,
+        wrapped: str,
+        *,
+        scopes: tuple[Any, ...],
+        env: dict[str, str] | None,
+        timeout_seconds: int,
+    ) -> CommandOutput:
+        for s in scopes:
+            s.check()
+
+        snap = self._start_cancellable_job(wrapped, env=env, timeout_seconds=timeout_seconds)
+        if snap is None:
+            # Legacy server without async exec jobs: check cancellation before synchronous fallback.
+            for s in scopes:
+                s.check()
+            res = self._session.exec_raw(
+                wrapped,
+                cwd=self._default_cwd,
+                env=env,
+                timeout_seconds=timeout_seconds,
+            )
+            for s in scopes:
+                s.check()
+            return self._format_command_output(res)
+
+        job_id = snap.job_id
+        tokens = tuple(t for s in scopes if (t := getattr(s, "token", None)))
+        with self._cancel_lock:
+            for token in tokens:
+                self._active_jobs_by_token.setdefault(token, set()).add(job_id)
+
+        stdout_parts: list[str] = []
+        stderr_parts: list[str] = []
+        last_seq = 0
+
+        def _consume_chunks(chunks: Sequence[Any]) -> None:
+            nonlocal last_seq
+            for ch in chunks:
+                if ch.seq <= last_seq:
+                    continue
+                last_seq = ch.seq
+                if ch.stream == "stderr":
+                    stderr_parts.append(ch.data)
+                else:
+                    stdout_parts.append(ch.data)
+
+        try:
+            if any(s.cancelled.is_set() for s in scopes):
+                self._cancel_remote_jobs([job_id], timeout=5.0)
+                raise CommandScopeCancelled("Sandbox execution was cancelled")
+
+            _consume_chunks(snap.chunks)
+            deadline = time.monotonic() + float(timeout_seconds) + 30.0
+
+            if snap.state not in _TERMINAL_EXEC_JOB_STATES:
+                stream_timeout = min(30.0, max(5.0, float(timeout_seconds) + 15.0))
+                stream_iter = self._stream_cancellable_job(job_id, after_seq=last_seq, timeout=stream_timeout)
+                if stream_iter is not None:
+                    try:
+                        for evt in stream_iter:
+                            if evt.event == "chunk":
+                                _consume_chunks((evt.data,))
+                            elif evt.event == "done":
+                                snap = evt.data
+                                break
+                            if any(s.cancelled.is_set() for s in scopes):
+                                self._cancel_remote_jobs([job_id], timeout=5.0)
+                                raise CommandScopeCancelled("Sandbox execution was cancelled")
+                    except CommandScopeCancelled:
+                        raise
+                    except SandboxError as exc:
+                        if not _is_exec_job_unsupported(exc):
+                            raise
+                    except (TimeoutError, urllib.error.URLError, OSError):
+                        # Stream dropped or timed out before terminal event; fall through to poll.
+                        pass
+
+            delay = 0.05
+            while snap.state not in _TERMINAL_EXEC_JOB_STATES:
+                if any(s.cancelled.is_set() for s in scopes):
+                    self._cancel_remote_jobs([job_id], timeout=5.0)
+                    raise CommandScopeCancelled("Sandbox execution was cancelled")
+                if time.monotonic() >= deadline:
+                    self._cancel_remote_jobs([job_id], timeout=5.0)
+                    return CommandOutput("Error: command timed out", exit_code=124)
+                wait_step = 0.05 if len(scopes) > 1 else delay
+                scopes[0].cancelled.wait(wait_step)
+                delay = min(delay * 1.5, 0.25)
+                if any(s.cancelled.is_set() for s in scopes):
+                    self._cancel_remote_jobs([job_id], timeout=5.0)
+                    raise CommandScopeCancelled("Sandbox execution was cancelled")
+                snap = self._poll_cancellable_job(job_id, after_seq=last_seq)
+                _consume_chunks(snap.chunks)
+
+            if snap.state == "cancelled" or any(s.cancelled.is_set() for s in scopes):
+                raise CommandScopeCancelled("Sandbox execution was cancelled")
+
+            stdout = "".join(stdout_parts)
+            stderr = "".join(stderr_parts)
+            if snap.error and snap.error not in stderr:
+                stderr = f"{stderr}\n{snap.error}" if stderr else snap.error
+            if snap.exit_code is not None:
+                exit_code = snap.exit_code
+            elif snap.state in ("timed_out", "idle_timed_out"):
+                exit_code = 124
+            elif snap.state == "exited":
+                exit_code = 0
+            else:
+                exit_code = 1
+            return self._format_command_output(ExecResult(stdout=stdout, stderr=stderr, exit_code=exit_code))
+        finally:
+            with self._cancel_lock:
+                for token in tokens:
+                    jobs = self._active_jobs_by_token.get(token)
+                    if jobs is not None:
+                        jobs.discard(job_id)
+                        if not jobs:
+                            self._active_jobs_by_token.pop(token, None)
+
     def execute_command(
         self,
         command: str,
@@ -522,18 +1441,68 @@ class DeerFlowSandbox(Sandbox):
         timeout_seconds = self._timeout_seconds(timeout)
         wrapped = self._wrap_command(command)
 
+        ctx_scope = current_command_scope(self)
         try:
+            if ctx_scope is not None:
+                return self._execute_cancellable_job(
+                    wrapped,
+                    scopes=(ctx_scope,),
+                    env=merged_env,
+                    timeout_seconds=timeout_seconds,
+                )
             res = self._session.exec_raw(
                 wrapped,
                 cwd=self._default_cwd,
                 env=merged_env,
                 timeout_seconds=timeout_seconds,
             )
+        except CommandScopeCancelled:
+            raise
         except Exception as exc:
             logger.error("Failed to execute command in sandbox %s (%s): %s", self.id, self.instance_id, exc)
             return CommandOutput(f"Error: {exc}", exit_code=1)
 
         return self._format_command_output(res)
+
+    def execute_command_in_scope(
+        self,
+        command: str,
+        env: dict[str, str] | None = None,
+        timeout: float | None = None,
+        *,
+        scope_id: str | None = None,
+    ) -> str:
+        """Execute a command bound to a cancellable execution scope."""
+        if scope_id is None:
+            return self.execute_command(command, env=env, timeout=timeout)
+        _validate_extra_env(env)
+        merged_env = {**self._default_env, **(env or {})} or None
+        timeout_seconds = self._timeout_seconds(timeout)
+        wrapped = self._wrap_command(command)
+
+        scopes: list[Any] = [self._command_scopes.get(scope_id)]
+        ctx_scope = current_command_scope(self)
+        if ctx_scope is not None and ctx_scope not in scopes:
+            scopes.append(ctx_scope)
+
+        try:
+            return self._execute_cancellable_job(
+                wrapped,
+                scopes=tuple(scopes),
+                env=merged_env,
+                timeout_seconds=timeout_seconds,
+            )
+        except CommandScopeCancelled:
+            raise
+        except Exception as exc:
+            logger.error(
+                "Failed to execute scoped command in sandbox %s (%s, scope=%s): %s",
+                self.id,
+                self.instance_id,
+                scope_id,
+                exc,
+            )
+            return CommandOutput(f"Error: {exc}", exit_code=1)
 
     def execute_in_capability(
         self,
@@ -699,8 +1668,11 @@ class DeerFlowSandbox(Sandbox):
         resolved = _resolve_abs_path(path)
         try:
             raw = self._session._read_bytes_unchecked(resolved, max_bytes=DEFAULT_DOWNLOAD_LIMIT)
-            content = raw.decode("utf-8", errors="replace")
-        except FileNotFoundError:
+            content = raw.decode("utf-8")
+        except (urllib.error.URLError, ConnectionError, TimeoutError) as exc:
+            logger.error("Failed to read file %s in sandbox %s: %s", resolved, self.id, exc)
+            return ReadFailureText(f"Error: {exc}")
+        except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError, PermissionError, OSError):
             raise
         except Exception as exc:
             logger.error("Failed to read file %s in sandbox %s: %s", resolved, self.id, exc)
@@ -863,7 +1835,8 @@ class DeerFlowSandboxProvider(SandboxProvider):
     supports_instance_recovery = False
     needs_upload_permission_adjustment = False
     supports_isolated_bash = True
-    supports_agent_skill_isolation = False
+    supports_agent_skill_isolation = True
+    supports_lazy_agent_skill_isolation = False
 
     def __init__(
         self,
@@ -891,102 +1864,171 @@ class DeerFlowSandboxProvider(SandboxProvider):
         network_policy_ref: str | None = None,
         sync_thread_data: bool | None = None,
         idle_park_seconds: float | None = None,
+        ca_file: str | None = None,
+        client_cert_file: str | None = None,
+        client_key_file: str | None = None,
+        skills_container_path: str | None = None,
     ) -> None:
         cfg = self._load_sandbox_config()
-        resolved_backend = str(
-            backend
-            if backend is not None
-            else getattr(cfg, "backend", None) or DEFAULT_BACKEND
-        ).strip().lower()
+        # Validate cfg.options eagerly even if all options are passed explicitly.
+        if cfg is not None:
+            raw_opts = getattr(cfg, "options", None)
+            if raw_opts is not None and not isinstance(raw_opts, Mapping):
+                raise ValueError(f"sandbox.options must be a mapping, got {type(raw_opts).__name__}")
+
+        raw_backend = _cfg_get(cfg, "backend", explicit=backend, default=DEFAULT_BACKEND)
+        resolved_backend = str(raw_backend or DEFAULT_BACKEND).strip().lower()
         if resolved_backend not in VALID_BACKENDS:
             raise ValueError(
                 f"invalid backend: {resolved_backend!r} (expected one of {sorted(VALID_BACKENDS)})"
             )
 
-        resolved_endpoint = (
-            endpoint
-            or getattr(cfg, "endpoint", None)
-            or os.environ.get("SANDBOX_URL")
-            or DEFAULT_ENDPOINT
+        raw_endpoint = _cfg_get(
+            cfg,
+            "endpoint",
+            explicit=endpoint,
+            default=DEFAULT_ENDPOINT,
+            env_var="SANDBOX_URL",
         )
-        resolved_token = (
-            api_token
-            if api_token is not None
-            else getattr(cfg, "api_token", None) or os.environ.get("SANDBOX_TOKEN")
+        resolved_endpoint = str(raw_endpoint).strip() or os.environ.get("SANDBOX_URL") or DEFAULT_ENDPOINT
+
+        raw_token = _cfg_get(
+            cfg,
+            "api_token",
+            explicit=api_token,
+            default=None,
+            env_var="SANDBOX_TOKEN",
         )
-        resolved_req_timeout = float(
-            request_timeout
-            if request_timeout is not None
-            else getattr(cfg, "request_timeout", None) or DEFAULT_REQUEST_TIMEOUT
+        resolved_token = str(raw_token) if raw_token is not None else None
+
+        raw_ca_file = _cfg_get(
+            cfg,
+            "ca_file",
+            explicit=ca_file,
+            default=None,
+            env_var="SANDBOX_CA_FILE",
         )
-        raw_cmd_timeout = (
-            command_timeout
-            if command_timeout is not None
-            else getattr(cfg, "bash_command_timeout", None) or DEFAULT_COMMAND_TIMEOUT
+        resolved_ca_file = str(raw_ca_file).strip() if raw_ca_file is not None and str(raw_ca_file).strip() else None
+
+        raw_client_cert = _cfg_get(
+            cfg,
+            "client_cert_file",
+            explicit=client_cert_file,
+            default=None,
+            env_var="SANDBOX_CLIENT_CERT_FILE",
         )
+        resolved_client_cert = (
+            str(raw_client_cert).strip()
+            if raw_client_cert is not None and str(raw_client_cert).strip()
+            else None
+        )
+
+        raw_client_key = _cfg_get(
+            cfg,
+            "client_key_file",
+            explicit=client_key_file,
+            default=None,
+            env_var="SANDBOX_CLIENT_KEY_FILE",
+        )
+        resolved_client_key = (
+            str(raw_client_key).strip()
+            if raw_client_key is not None and str(raw_client_key).strip()
+            else None
+        )
+
+        raw_req_timeout = _cfg_get(
+            cfg,
+            "request_timeout",
+            explicit=request_timeout,
+            default=DEFAULT_REQUEST_TIMEOUT,
+        )
+        if isinstance(raw_req_timeout, bool):
+            raise ValueError("request_timeout must be a positive number")
+        resolved_req_timeout = float(raw_req_timeout)
+
+        raw_cmd_timeout = _cfg_get(
+            cfg,
+            "command_timeout",
+            explicit=command_timeout,
+            default=DEFAULT_COMMAND_TIMEOUT,
+            extra_keys=("bash_command_timeout",),
+        )
+        if isinstance(raw_cmd_timeout, bool):
+            raise ValueError("command_timeout must be a positive number")
         resolved_cmd_timeout = min(float(raw_cmd_timeout), float(MAX_EXEC_TIMEOUT_SECONDS))
-        if resolved_req_timeout <= 0 or resolved_cmd_timeout <= 0:
+        if (
+            not math.isfinite(resolved_req_timeout)
+            or not math.isfinite(resolved_cmd_timeout)
+            or resolved_req_timeout <= 0
+            or resolved_cmd_timeout <= 0
+        ):
             raise ValueError("timeouts must be positive")
 
-        resolved_env = dict(
-            default_env if default_env is not None else (getattr(cfg, "environment", None) or {})
-        )
+        raw_env = _cfg_get(cfg, "environment", explicit=default_env, default={})
+        if not isinstance(raw_env, Mapping):
+            raise ValueError(f"environment must be a mapping, got {type(raw_env).__name__}")
+        resolved_env = dict(raw_env)
         _validate_extra_env(resolved_env)
 
-        resolved_use_volume = (
-            bool(use_workspace_volume)
-            if use_workspace_volume is not None
-            else bool(getattr(cfg, "use_workspace_volume", True))
+        resolved_use_volume = bool(
+            _cfg_get(cfg, "use_workspace_volume", explicit=use_workspace_volume, default=True)
         )
-        resolved_prefix = (
-            volume_prefix
-            if volume_prefix is not None
-            else str(getattr(cfg, "volume_prefix", DEFAULT_VOLUME_PREFIX))
+        resolved_prefix = str(
+            _cfg_get(cfg, "volume_prefix", explicit=volume_prefix, default=DEFAULT_VOLUME_PREFIX)
         )
         if not _VOLUME_PREFIX_RE.fullmatch(resolved_prefix):
             raise ValueError(f"invalid volume_prefix: {resolved_prefix!r}")
         resolved_key_version = str(
-            volume_key_version
-            if volume_key_version is not None
-            else getattr(cfg, "volume_key_version", DEFAULT_VOLUME_KEY_VERSION)
+            _cfg_get(
+                cfg,
+                "volume_key_version",
+                explicit=volume_key_version,
+                default=DEFAULT_VOLUME_KEY_VERSION,
+            )
         )
         if resolved_key_version not in _VALID_VOLUME_KEY_VERSIONS:
             raise ValueError(f"invalid volume_key_version: {resolved_key_version!r}")
         resolved_busy_retries = int(
-            workspace_busy_retries
-            if workspace_busy_retries is not None
-            else getattr(cfg, "workspace_busy_retries", DEFAULT_WORKSPACE_BUSY_RETRIES)
+            _cfg_get(
+                cfg,
+                "workspace_busy_retries",
+                explicit=workspace_busy_retries,
+                default=DEFAULT_WORKSPACE_BUSY_RETRIES,
+            )
         )
         resolved_busy_backoff = float(
-            workspace_busy_backoff
-            if workspace_busy_backoff is not None
-            else getattr(cfg, "workspace_busy_backoff", DEFAULT_WORKSPACE_BUSY_BACKOFF)
+            _cfg_get(
+                cfg,
+                "workspace_busy_backoff",
+                explicit=workspace_busy_backoff,
+                default=DEFAULT_WORKSPACE_BUSY_BACKOFF,
+            )
         )
         if resolved_busy_retries < 0 or resolved_busy_backoff < 0:
             raise ValueError("workspace_busy_retries and workspace_busy_backoff must be non-negative")
 
-        resolved_prefer_bash = (
-            bool(prefer_bash)
-            if prefer_bash is not None
-            else bool(getattr(cfg, "prefer_bash", True))
+        resolved_prefer_bash = bool(
+            _cfg_get(cfg, "prefer_bash", explicit=prefer_bash, default=True)
         )
-        resolved_replicas = (
-            replicas if replicas is not None else getattr(cfg, "replicas", None)
-        )
-        if resolved_replicas is not None and int(resolved_replicas) <= 0:
+        resolved_replicas = _cfg_get(cfg, "replicas", explicit=replicas, default=None)
+        if resolved_replicas is not None and (isinstance(resolved_replicas, bool) or int(resolved_replicas) <= 0):
             raise ValueError("replicas must be positive")
 
-        raw_base_cap = (
-            base_capability
-            if base_capability is not None
-            else getattr(cfg, "base_capability", None) or DEFAULT_BASE_CAPABILITY
+        raw_base_cap = _cfg_get(
+            cfg,
+            "base_capability",
+            explicit=base_capability,
+            default=DEFAULT_BASE_CAPABILITY,
         )
-        resolved_base_cap = _validate_capability_id(str(raw_base_cap), "base_capability")
+        resolved_base_cap = _validate_capability_id(
+            str(raw_base_cap or DEFAULT_BASE_CAPABILITY), "base_capability"
+        )
 
-        raw_initial_caps = (
-            initial_capabilities
-            if initial_capabilities is not None
-            else getattr(cfg, "initial_capabilities", None)
+        raw_initial_caps = _cfg_get(
+            cfg,
+            "initial_capabilities",
+            explicit=initial_capabilities,
+            default=None,
         )
         resolved_initial_caps: tuple[str, ...] = ()
         if raw_initial_caps is not None:
@@ -999,38 +2041,41 @@ class DeerFlowSandboxProvider(SandboxProvider):
                     deduped.append(cap_id)
             resolved_initial_caps = tuple(deduped)
 
-        raw_warm_cap = (
-            warm_capability
-            if warm_capability is not None
-            else getattr(cfg, "warm_capability", None)
-        )
+        raw_warm_cap = _cfg_get(cfg, "warm_capability", explicit=warm_capability, default=None)
         resolved_warm_cap: str | None = None
         if raw_warm_cap is not None and str(raw_warm_cap).strip() != "":
             resolved_warm_cap = _validate_capability_id(str(raw_warm_cap).strip(), "warm_capability")
 
-        resolved_prefer_warm = (
-            bool(prefer_warm_for_ephemeral)
-            if prefer_warm_for_ephemeral is not None
-            else bool(getattr(cfg, "prefer_warm_for_ephemeral", True))
+        resolved_prefer_warm = bool(
+            _cfg_get(
+                cfg,
+                "prefer_warm_for_ephemeral",
+                explicit=prefer_warm_for_ephemeral,
+                default=True,
+            )
         )
-        resolved_auto_snapshot = (
-            bool(auto_snapshot_on_release)
-            if auto_snapshot_on_release is not None
-            else bool(getattr(cfg, "auto_snapshot_on_release", False))
+        resolved_auto_snapshot = bool(
+            _cfg_get(
+                cfg,
+                "auto_snapshot_on_release",
+                explicit=auto_snapshot_on_release,
+                default=False,
+            )
         )
         # Fail closed by default so multi-process/multi-replica providers sharing
         # a tenant never hijack and destroy another live provider's workspace on
         # HTTP 409 instance.already_exists. Single-owner deployments that want
         # post-crash workspace adoption may opt in explicitly.
-        resolved_adopt_existing = (
-            bool(adopt_existing_workspace)
-            if adopt_existing_workspace is not None
-            else bool(getattr(cfg, "adopt_existing_workspace", False))
+        resolved_adopt_existing = bool(
+            _cfg_get(
+                cfg,
+                "adopt_existing_workspace",
+                explicit=adopt_existing_workspace,
+                default=False,
+            )
         )
-        raw_net_policy = (
-            network_policy_ref
-            if network_policy_ref is not None
-            else getattr(cfg, "network_policy_ref", None)
+        raw_net_policy = _cfg_get(
+            cfg, "network_policy_ref", explicit=network_policy_ref, default=None
         )
         resolved_net_policy: str | None = None
         if raw_net_policy is not None and str(raw_net_policy).strip() != "":
@@ -1039,15 +2084,21 @@ class DeerFlowSandboxProvider(SandboxProvider):
             resolved_net_policy = _validate_capability_id(
                 str(raw_net_policy).strip(), "network_policy_ref"
             )
-        resolved_sync_thread_data = (
-            bool(sync_thread_data)
-            if sync_thread_data is not None
-            else bool(getattr(cfg, "sync_thread_data", True))
+        resolved_sync_thread_data = bool(
+            _cfg_get(cfg, "sync_thread_data", explicit=sync_thread_data, default=True)
         )
 
-        ttl = idle_park_seconds if idle_park_seconds is not None else getattr(cfg, "idle_park_seconds", None)
-        if ttl is None:
-            ttl = 0
+        raw_skills_path = _cfg_get(
+            cfg,
+            "skills_container_path",
+            explicit=skills_container_path,
+            default=None,
+        )
+        resolved_skills_path: str | None = None
+        if raw_skills_path is not None and str(raw_skills_path).strip() != "":
+            resolved_skills_path = _validate_skills_root(str(raw_skills_path).strip())
+
+        ttl = _cfg_get(cfg, "idle_park_seconds", explicit=idle_park_seconds, default=0)
         if (
             isinstance(ttl, bool)
             or not isinstance(ttl, (int, float))
@@ -1060,6 +2111,9 @@ class DeerFlowSandboxProvider(SandboxProvider):
             endpoint=resolved_endpoint,
             api_token=resolved_token,
             timeout=resolved_req_timeout,
+            ca_file=resolved_ca_file,
+            client_cert_file=resolved_client_cert,
+            client_key_file=resolved_client_key,
         )
         self._backend = resolved_backend
         self._base_capability = resolved_base_cap
@@ -1070,6 +2124,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
         self._adopt_existing_workspace = resolved_adopt_existing
         self._network_policy_ref = resolved_net_policy
         self._sync_thread_data = resolved_sync_thread_data
+        self._skills_container_path = resolved_skills_path
         self._command_timeout = resolved_cmd_timeout
         self._default_env = resolved_env
         self._use_workspace_volume = resolved_use_volume
@@ -1565,6 +2620,10 @@ class DeerFlowSandboxProvider(SandboxProvider):
                     sb, thread_id=normalized_thread_id, user_id=user_id or ""
                 )
 
+            self._upload_shared_skills(
+                sb, thread_id=normalized_thread_id, user_id=user_id or ""
+            )
+
             with self._lock:
                 self._reserved -= 1
                 reservation_held = False
@@ -1923,16 +2982,47 @@ class DeerFlowSandboxProvider(SandboxProvider):
         paths = _get_deerflow_paths()
         if paths is None:
             return
+        base_prefix = VIRTUAL_PATH_PREFIX.rstrip("/")
+        mappings = (
+            ("sandbox_uploads_dir", "uploads", f"{base_prefix}/uploads", frozenset()),
+            ("sandbox_work_dir", "workspace", f"{base_prefix}/workspace", _WORKSPACE_SYNC_IGNORED_DIRS),
+            ("sandbox_outputs_dir", "outputs", f"{base_prefix}/outputs", frozenset()),
+        )
+        selected = mappings[:1] if uploads_only else mappings
+
+        if _is_native_file_path(base_prefix, allow_root=True) and sb._session._has_native_file_api("upload_archive"):
+            sources: list[tuple[Path | None, str, frozenset[str]]] = []
+            for method_name, arc_prefix, _remote_root, ignore_dirs in selected:
+                host_dir = _resolve_host_thread_dir(paths, method_name, thread_id, user_id)
+                sources.append((host_dir, arc_prefix, ignore_dirs))
+            native_deadline = time.monotonic() + _NATIVE_SYNC_DEADLINE_SECONDS
+            tar_bytes, file_count, _total_bytes, new_digests = _pack_trees_to_tar(
+                sources,
+                max_files=_NATIVE_MAX_SYNC_FILES,
+                max_file_bytes=_NATIVE_MAX_SYNC_FILE_BYTES,
+                max_archive_bytes=_NATIVE_MAX_SYNC_ARCHIVE_BYTES,
+                deadline=native_deadline,
+                dereference_intra_category_symlinks=False,
+                strict=False,
+                include_empty_roots=False,
+                skip_unchanged_digests=sb._upload_digests if self._idle_park_seconds else None,
+                digest_remote_prefix=base_prefix,
+            )
+            if file_count == 0:
+                return
+            try:
+                sb._session._upload_archive_unchecked(base_prefix, tar_bytes)
+                if self._idle_park_seconds and new_digests:
+                    sb._upload_digests.update(new_digests)
+                return
+            except SandboxError as exc:
+                if not _is_file_transfer_unsupported(exc):
+                    raise
+
         deadline = time.monotonic() + _SYNC_DEADLINE_SECONDS
         file_count = 0
         total_bytes = 0
-        base_prefix = VIRTUAL_PATH_PREFIX.rstrip("/")
-        mappings = (
-            ("sandbox_uploads_dir", f"{base_prefix}/uploads", frozenset()),
-            ("sandbox_work_dir", f"{base_prefix}/workspace", _WORKSPACE_SYNC_IGNORED_DIRS),
-            ("sandbox_outputs_dir", f"{base_prefix}/outputs", frozenset()),
-        )
-        for method_name, remote_root, ignore_dirs in (mappings[:1] if uploads_only else mappings):
+        for method_name, _arc_prefix, remote_root, ignore_dirs in selected:
             host_dir = _resolve_host_thread_dir(paths, method_name, thread_id, user_id)
             if host_dir is None:
                 continue
@@ -2053,15 +3143,72 @@ class DeerFlowSandboxProvider(SandboxProvider):
         paths = _get_deerflow_paths()
         if paths is None:
             return
-        deadline = time.monotonic() + _SYNC_DEADLINE_SECONDS
-        file_count = 0
-        total_bytes = 0
         base_prefix = VIRTUAL_PATH_PREFIX.rstrip("/")
         # Mirror outputs first (always prioritized for artifact preview), then workspace.
         mappings = (
             ("sandbox_outputs_dir", f"{base_prefix}/outputs", frozenset()),
             ("sandbox_work_dir", f"{base_prefix}/workspace", _WORKSPACE_SYNC_IGNORED_DIRS),
         )
+
+        use_native = sb._session._has_native_file_api("download_archive")
+        if use_native:
+            native_deadline = time.monotonic() + _NATIVE_SYNC_DEADLINE_SECONDS
+            file_count = 0
+            total_bytes = 0
+            fell_back = False
+            for idx, (method_name, remote_root, ignore_dirs) in enumerate(mappings):
+                host_dir = _resolve_host_thread_dir(paths, method_name, thread_id, user_id)
+                if host_dir is None:
+                    continue
+                remaining_files = _NATIVE_MAX_SYNC_FILES - file_count
+                remaining_bytes = _NATIVE_MAX_SYNC_ARCHIVE_BYTES - total_bytes
+                if remaining_files <= 0 or remaining_bytes <= 0 or time.monotonic() >= native_deadline:
+                    break
+                try:
+                    archive_res = sb._session._download_archive_unchecked(
+                        remote_root,
+                        max_bytes=remaining_bytes,
+                        max_files=remaining_files,
+                    )
+                    file_count, total_bytes = _unpack_tar_to_host(
+                        archive_res.data,
+                        host_root=host_dir,
+                        ignore_dirs=ignore_dirs,
+                        file_count=file_count,
+                        total_bytes=total_bytes,
+                        max_files=_NATIVE_MAX_SYNC_FILES,
+                        max_file_bytes=_NATIVE_MAX_SYNC_FILE_BYTES,
+                        max_total_bytes=_NATIVE_MAX_SYNC_ARCHIVE_BYTES,
+                        deadline=native_deadline,
+                    )
+                except SandboxError as exc:
+                    if _is_file_transfer_unsupported(exc):
+                        # Legacy server lacks /files/archive: fall back cleanly for remaining roots.
+                        legacy_deadline = time.monotonic() + _SYNC_DEADLINE_SECONDS
+                        for rem_method, rem_root, rem_ignore in mappings[idx:]:
+                            rem_host = _resolve_host_thread_dir(paths, rem_method, thread_id, user_id)
+                            if rem_host is None:
+                                continue
+                            file_count, total_bytes = self._sync_remote_dir_to_host(
+                                sb,
+                                remote_root=rem_root,
+                                host_root=rem_host,
+                                ignore_dirs=rem_ignore,
+                                file_count=file_count,
+                                total_bytes=total_bytes,
+                                deadline=legacy_deadline,
+                            )
+                        fell_back = True
+                        break
+                    if exc.status == 404 and exc.code == "instance.file_not_found":
+                        continue
+                    logger.warning("Skipping native archive sync for %s: %s", remote_root, exc)
+            if fell_back or use_native:
+                return
+
+        deadline = time.monotonic() + _SYNC_DEADLINE_SECONDS
+        file_count = 0
+        total_bytes = 0
         for method_name, remote_root, ignore_dirs in mappings:
             host_dir = _resolve_host_thread_dir(paths, method_name, thread_id, user_id)
             if host_dir is None:
@@ -2093,9 +3240,7 @@ class DeerFlowSandboxProvider(SandboxProvider):
             remote_path = f"{VIRTUAL_PATH_PREFIX.rstrip('/')}/uploads/{filename}"
             sb._upload_digests.pop(remote_path, None)
             try:
-                res = sb._session.exec_raw(f"rm -f -- {shlex.quote(remote_path)}", cwd="/", timeout_seconds=15)
-                if res.exit_code != 0:
-                    raise OSError("failed to delete sandbox upload")
+                sb._session._delete_file_unchecked(remote_path, ignore_missing=True)
             except BaseException:
                 if parked:
                     with self._lock:
@@ -2119,6 +3264,173 @@ class DeerFlowSandboxProvider(SandboxProvider):
                     return
             self._release_internal(sid, sync_to_host=False)
 
+    def _resolve_and_validate_skills_root(self) -> str:
+        if self._skills_container_path is not None:
+            return _validate_skills_root(self._skills_container_path)
+        configured_root: Any = None
+        try:
+            app_cfg = get_app_config()
+            skills_cfg = getattr(app_cfg, "skills", None)
+            configured_root = getattr(skills_cfg, "container_path", None)
+        except Exception:
+            configured_root = None
+        if configured_root is not None and str(configured_root).strip() != "":
+            return _validate_skills_root(str(configured_root).strip())
+        return DEFAULT_SKILLS_CONTAINER_PATH
+
+    def _upload_skill_projection(
+        self,
+        sb: DeerFlowSandbox,
+        projection: Any,
+        *,
+        strict: bool,
+    ) -> None:
+        skills_root = self._resolve_and_validate_skills_root()
+        categories: list[str] = list(_SKILL_CATEGORIES)
+        legacy_user_dir = getattr(projection, "user", None)
+        if legacy_user_dir is not None:
+            categories.append("user")
+
+        sources: list[tuple[Path | None, str, frozenset[str]]] = []
+        for cat in categories:
+            raw_dir = getattr(projection, cat, None)
+            sources.append((Path(raw_dir) if raw_dir is not None else None, cat, frozenset()))
+
+        deadline = time.monotonic() + _NATIVE_SYNC_DEADLINE_SECONDS
+        tar_bytes, _file_count, _total_bytes, _digests = _pack_trees_to_tar(
+            sources,
+            max_files=_NATIVE_MAX_SYNC_FILES,
+            max_file_bytes=_NATIVE_MAX_SYNC_FILE_BYTES,
+            max_archive_bytes=_NATIVE_MAX_SYNC_ARCHIVE_BYTES,
+            deadline=deadline,
+            dereference_intra_category_symlinks=True,
+            strict=strict,
+            include_empty_roots=True,
+        )
+
+        if _is_native_file_path(skills_root, allow_root=True) and sb._session._has_native_file_api("upload_archive"):
+            try:
+                sb._session._upload_archive_unchecked(
+                    skills_root,
+                    tar_bytes,
+                    replace=tuple(categories),
+                    read_only=True,
+                )
+                return
+            except SandboxError as exc:
+                if not _is_file_transfer_unsupported(exc):
+                    if exc.status == 403:
+                        raise RuntimeError(
+                            f"failed to sync skills to {skills_root!r} (HTTP 403 {exc.code or 'forbidden'}): "
+                            "ensure the container mounts a writable bounded projected tmpfs at /mnt/skills "
+                            "(runtime.docker.projected_tmpfs_bytes + runtime.docker.projected_mount_path or capability tmpfs)"
+                        ) from exc
+                    if exc.status == 413:
+                        raise RuntimeError(
+                            f"failed to sync skills to {skills_root!r}: archive exceeds server size limit (HTTP 413)"
+                        ) from exc
+                    raise RuntimeError(
+                        f"failed to sync skills to {skills_root!r}: {exc}"
+                    ) from exc
+            except Exception as exc:
+                raise RuntimeError(f"failed to sync skills to {skills_root!r}: {exc}") from exc
+
+        # Legacy server fallback without /files/archive: fail closed on ANY non-zero exit code.
+        for cat in categories:
+            remote_cat_dir = posixpath.join(skills_root, cat)
+            q_cat = shlex.quote(remote_cat_dir)
+            prep = sb._session.exec_raw(
+                f"chmod -R u+w -- {q_cat} 2>/dev/null || true; rm -rf -- {q_cat} && mkdir -p -- {q_cat}",
+                cwd="/",
+                timeout_seconds=15,
+            )
+            if prep.exit_code != 0:
+                detail = prep.stderr.strip() or prep.stdout.strip() or f"exit {prep.exit_code}"
+                raise RuntimeError(
+                    f"failed to prepare skill directory {remote_cat_dir!r} ({detail}); "
+                    "ensure /mnt/skills is mounted writable (runtime.docker.projected_tmpfs_bytes + runtime.docker.projected_mount_path or capability tmpfs)"
+                )
+
+        with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:") as tf:
+            for member in tf.getmembers():
+                if not member.isreg():
+                    continue
+                extracted = tf.extractfile(member)
+                if extracted is None:
+                    continue
+                remote_path = posixpath.join(skills_root, member.name)
+                try:
+                    sb.update_file(remote_path, extracted.read())
+                except Exception as exc:
+                    raise RuntimeError(
+                        f"failed to upload skill file {remote_path!r}: {exc}"
+                    ) from exc
+
+    def _upload_shared_skills(
+        self,
+        sb: DeerFlowSandbox,
+        *,
+        thread_id: str | None,
+        user_id: str,
+    ) -> None:
+        """Best effort: upload shared enabled skills projection on acquire().
+
+        Skips when a thread-scoped policy view directory already exists so a
+        scoped agent never observes the unrestricted shared skill tree before
+        ``sync_agent_skills`` runs.
+        """
+        paths = _get_deerflow_paths()
+        if paths is None:
+            return
+        if thread_id is not None and user_id:
+            thread_skills_fn = getattr(paths, "thread_skills_view_dir", None)
+            if callable(thread_skills_fn):
+                try:
+                    thread_view = thread_skills_fn(thread_id, user_id=user_id)
+                except Exception as exc:
+                    logger.warning(
+                        "Could not check thread skill view for sandbox %s; skipping shared skills upload: %s",
+                        sb.id,
+                        exc,
+                    )
+                    return
+                if thread_view is not None and Path(thread_view).exists():
+                    return
+        try:
+            from deerflow.skills.projection import ensure_skill_projections
+            from deerflow.skills.storage import (
+                get_or_new_skill_storage,
+                get_or_new_user_skill_storage,
+            )
+        except ImportError:
+            return
+
+        try:
+            app_cfg = get_app_config()
+        except FileNotFoundError:
+            return
+        except Exception as exc:
+            logger.warning(
+                "Could not load DeerFlow config for shared skills projection on sandbox %s: %s",
+                sb.id,
+                exc,
+            )
+            return
+
+        try:
+            if user_id:
+                storage = get_or_new_user_skill_storage(user_id, app_config=app_cfg)
+            else:
+                storage = get_or_new_skill_storage(app_config=app_cfg)
+            projection = ensure_skill_projections(storage)
+            self._upload_skill_projection(sb, projection, strict=False)
+        except Exception as exc:
+            logger.warning(
+                "Could not upload shared skills projection for sandbox %s: %s",
+                sb.id,
+                exc,
+            )
+
     def sync_agent_skills(
         self,
         sandbox_id: str,
@@ -2127,42 +3439,14 @@ class DeerFlowSandboxProvider(SandboxProvider):
         user_id: str,
         projection: Any,
     ) -> None:
-        """Upload a prepared DeerFlow skill projection into the active sandbox."""
-        sb = self.get_scoped(sandbox_id, thread_id=thread_id, user_id=user_id)
-        if sb is None:
-            raise RuntimeError(f"sandbox {sandbox_id!r} is not active for this skill projection scope")
-        skills_root = "/mnt/skills"
-        try:
-            app_cfg = get_app_config()
-            skills_cfg = getattr(app_cfg, "skills", None)
-            configured_root = getattr(skills_cfg, "container_path", None)
-            if isinstance(configured_root, str) and configured_root.startswith("/"):
-                skills_root = posixpath.normpath(configured_root)
-        except Exception:
-            pass
-
-        deadline = time.monotonic() + _SYNC_DEADLINE_SECONDS
-        file_count = 0
-        total_bytes = 0
-        for category in _SKILL_CATEGORIES:
-            raw_dir = getattr(projection, category, None)
-            if raw_dir is None:
-                continue
-            host_dir = Path(raw_dir)
-            remote_cat_dir = posixpath.join(skills_root, category)
-            sb._session.exec_raw(
-                f"rm -rf -- {shlex.quote(remote_cat_dir)} && mkdir -p -- {shlex.quote(remote_cat_dir)}",
-                cwd="/",
-                timeout_seconds=15,
-            )
-            file_count, total_bytes = self._upload_host_dir_to_sandbox(
-                sb,
-                host_root=host_dir,
-                remote_root=remote_cat_dir,
-                file_count=file_count,
-                total_bytes=total_bytes,
-                deadline=deadline,
-            )
+        """Atomically upload a prepared DeerFlow skill projection into the active sandbox."""
+        with self._transition(sandbox_id):
+            sb = self.get_scoped(sandbox_id, thread_id=thread_id, user_id=user_id)
+            if sb is None:
+                raise RuntimeError(
+                    f"sandbox {sandbox_id!r} is not active for this skill projection scope"
+                )
+            self._upload_skill_projection(sb, projection, strict=True)
 
     def release(self, sandbox_id: str) -> None:
         with self._transition(sandbox_id):

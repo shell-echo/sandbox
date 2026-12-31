@@ -5,8 +5,11 @@
 # ephemeral checkouts, and bearer token authentication.
 #
 # Prerequisites:
-#   1. Build the lean coding-dev image (~100 MiB vs ~1.8 GiB full / ~12 GiB AIO):
+#   1. Build the lean coding-dev image (~226 MiB vs ~1.8 GiB full / ~12 GiB AIO):
 #        docker build -t sandbox/coding-dev:local profiles/coding-dev/image
+#      Or build the Debian/glibc coding-data image (~350-450 MiB, native manylinux
+#      wheels + preinstalled pandas/matplotlib/openpyxl/docx/pptx/duckdb/pdfplumber/uv):
+#        docker build -t sandbox/coding-data:local profiles/coding-data/image
 #   2. Create a mode-0600 credentials file (e.g. /run/sandbox/deerflow-auth.json):
 #        {
 #          "version": 1,
@@ -50,6 +53,8 @@ pull_policy = "never"
 memory_bytes = 1073741824
 nano_cpus = 2000000000
 pids_limit = 512
+projected_tmpfs_bytes = 67108864 # 64 MiB bounded nosuid,nodev projected tmpfs for standalone /instances
+projected_mount_path = "/mnt/skills" # Authorizes /mnt/skills for DeerFlow across both /instances and /composable
 operation_timeout_seconds = 30
 pull_timeout_seconds = 120
 stop_timeout_seconds = 5
@@ -58,12 +63,20 @@ command = ["/bin/sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600 & wa
 namespace = "deerflow-comp"
 controller_id = "deerflow-composable-local"
 
+# Workspace storage backend:
+# - Native Linux (`posix`): enables SHA-256 verified workspace snapshots. Requires
+#   `sandbox serve`'s host process UID, `runtime.docker.user`, and
+#   `composable.default_workload_user` to match the same numeric UID (e.g. 1000:1000).
+#   Verify alignment before startup with: `./sandbox doctor --config <this-file>`
+# - macOS Docker Desktop (or hosts where UID alignment is inconvenient): switch to
+#   `mode = "docker_volume"` (comment out the `[runtime.docker.workspace_storage.posix]`
+#   table below) so Docker initializes volume ownership automatically.
 [runtime.docker.workspace_storage]
 mode = "posix"
 
 [runtime.docker.workspace_storage.posix]
 root = "/var/lib/sandbox/deerflow-composable-workspaces" # Replace with any writable absolute path on your host
-require_mount = false   # Set true with a dedicated mount point in production
+require_mount = false   # Set true with a dedicated mount point on persistent hosts
 
 [composable]
 enabled = true
@@ -73,7 +86,7 @@ max_total_memory_bytes = 8589934592
 max_workspace_slots = 4
 max_workspace_memory_bytes = 4294967296
 slot_idle_ttl_seconds = 600
-slot_idle_protected_capabilities = ["coding-dev", "coding", "full"]
+slot_idle_protected_capabilities = ["coding-dev", "coding-data", "coding", "full"]
 
 [composable.live]
 # Ready-to-use on-demand live terminal (product-terminal.v1), native RFB (product-rfb.v1,
@@ -125,19 +138,31 @@ timeout_seconds = 10
 # encoder_threads = 1
 # retention_seconds = 3600
 
-# Lean persistent CLI base for thread-scoped DeerFlow workspaces (shared /mnt/user-data + snapshots)
+# Lean persistent CLI base for thread-scoped DeerFlow workspaces (shared /mnt/user-data + /mnt/skills tmpfs + snapshots)
 [capabilities.coding-dev]
 enabled = true
 image = "sandbox/coding-dev:local"
 workspace_mount_mode = "rw"
+tmpfs = { "/tmp" = "rw,nosuid,nodev,size=128m,mode=1777", "/home/sandbox/.cache" = "rw,nosuid,nodev,size=256m,mode=0700", "/mnt/skills" = "rw,nosuid,nodev,size=64m,mode=0755" }
 warm_min_ready = 0
 warm_max_idle = 0
+
+# Optional Debian/glibc data/document runtime (manylinux wheels + data/document libraries + /mnt/skills tmpfs).
+# Build with `docker build -t sandbox/coding-data:local profiles/coding-data/image`, enable below,
+# and set `base_capability: coding-data` under `sandbox.options:` in DeerFlow's config.yaml:
+# [capabilities.coding-data]
+# enabled = true
+# image = "sandbox/coding-data:local"
+# workspace_mount_mode = "rw"
+# tmpfs = { "/tmp" = "rw,nosuid,nodev,size=256m,mode=1777", "/home/sandbox/.cache" = "rw,nosuid,nodev,size=256m,mode=0700", "/mnt/skills" = "rw,nosuid,nodev,size=64m,mode=0755" }
+# warm_min_ready = 0
+# warm_max_idle = 0
 
 # Stateless WarmPool standby capability for instant (<50ms) ephemeral DeerFlow sessions
 [capabilities.coding-dev-warm]
 enabled = true
 adapter = "exec"
-description = "Pre-warmed stateless coding-dev slot with ephemeral tmpfs /mnt/user-data"
+description = "Pre-warmed stateless coding-dev slot with ephemeral tmpfs /mnt/user-data and /mnt/skills"
 image = "sandbox/coding-dev:local"
 command = ["/bin/sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"]
 working_directory = "/mnt/user-data"
@@ -148,7 +173,7 @@ pids_limit = 512
 warm_min_ready = 2
 warm_max_idle = 4
 warm_max_age_seconds = 300
-tmpfs = { "/tmp" = "rw,nosuid,nodev,size=128m,mode=1777", "/home/sandbox/.cache" = "rw,nosuid,nodev,size=256m,mode=0700", "/mnt/user-data" = "rw,nosuid,nodev,size=256m,mode=0770" }
+tmpfs = { "/tmp" = "rw,nosuid,nodev,size=128m,mode=1777", "/home/sandbox/.cache" = "rw,nosuid,nodev,size=256m,mode=0700", "/mnt/user-data" = "rw,nosuid,nodev,size=256m,mode=0770", "/mnt/skills" = "rw,nosuid,nodev,size=64m,mode=0755" }
 
 # Minimal Alpine coding slot (on-demand zero-resident plug-in)
 [capabilities.coding]

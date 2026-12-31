@@ -1,16 +1,22 @@
 # DeerFlow sandbox configuration snippet (merge into DeerFlow's config.yaml).
 # Install the zero-dependency Python SDK into DeerFlow's Python environment first:
 #   pip install -e ./sdk/python
+#
+# Uses canonical DeerFlow 2.x `sandbox.options:` nesting (legacy top-level keys
+# directly under `sandbox:` remain supported for backward compatibility).
 
 sandbox:
   use: sandbox.deerflow:DeerFlowSandboxProvider
-  endpoint: http://127.0.0.1:8080
-  # api_token: $SANDBOX_TOKEN   # Optional Bearer token for an authenticating reverse proxy (local /instances binds 127.0.0.1 for trusted local callers)
-  request_timeout: 150          # Keep >= bash_command_timeout + 15s (SDK also raises per-exec HTTP timeout automatically)
-  bash_command_timeout: 120     # Clamped to /instances/:id/exec max (300s)
-  use_workspace_volume: true    # Persists /mnt/user-data per (user_id, thread_id)
-  volume_prefix: df-ws-
-  prefer_bash: true
-  replicas: 8
-  environment:
-    PYTHONUNBUFFERED: "1"
+  options:
+    endpoint: http://127.0.0.1:8080
+    # api_token: $SANDBOX_TOKEN   # Optional Bearer token for bearer_file auth or an authenticating reverse proxy
+    request_timeout: 150          # Keep >= bash_command_timeout + 15s (SDK also raises per-exec HTTP timeout automatically)
+    bash_command_timeout: 120     # Clamped to /instances/:id/exec max (300s)
+    use_workspace_volume: true    # Persists /mnt/user-data per (user_id, thread_id)
+    volume_prefix: df-ws-
+    # volume_key_version: v2      # Recommended for new deployments (128-bit length-prefixed key)
+    skills_container_path: /mnt/skills
+    prefer_bash: true
+    replicas: 8
+    environment:
+      PYTHONUNBUFFERED: "1"

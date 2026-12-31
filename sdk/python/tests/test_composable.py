@@ -1042,6 +1042,273 @@ class TestPythonComposableSDK(unittest.TestCase):
         finally:
             self.client._request = orig_req  # type: ignore[method-assign]
 
+    def test_composable_native_files_archive_and_async_exec_jobs(self) -> None:
+        import errno
+        import hashlib
+        import io
+        import tarfile
+
+        from sandbox import ComposableWorkspaceSession
+
+        store: dict[str, bytes] = {}
+        gen_state = {"gen": 3}
+        jobs: dict[str, dict] = {}
+        seen_requests: list[tuple[str, str, dict]] = []
+
+        class _ComposableFilesAndJobsHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):  # noqa: A002
+                return
+
+            def _send_json(self, code: int, payload: dict, extra_headers: dict[str, str] | None = None):
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                for k, v in (extra_headers or {}).items():
+                    self.send_header(k, v)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _check_gen(self, qs: dict, body_gen=None) -> bool:
+                raw_q = qs.get("expected_generation", [None])[0]
+                expected = int(raw_q) if raw_q is not None else body_gen
+                if expected is not None and int(expected) != gen_state["gen"]:
+                    self._send_json(409, {"code": "instance.stale_generation", "message": "stale"})
+                    return False
+                return True
+
+            def do_GET(self):
+                parsed = urlparse(self.path)
+                qs = parse_qs(parsed.query)
+                seen_requests.append(("GET", parsed.path, qs))
+                if parsed.path == "/composable/workspaces/ws-nat/files":
+                    if not self._check_gen(qs):
+                        return
+                    target = qs.get("path", [""])[0]
+                    if target == "/mnt/user-data/workspace":
+                        self._send_json(409, {"code": "instance.file_is_directory", "message": "is dir"})
+                        return
+                    if target not in store:
+                        self._send_json(404, {"code": "instance.file_not_found", "message": "missing"})
+                        return
+                    data = store[target]
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("X-Sandbox-File-Size", str(len(data)))
+                    self.send_header("X-Sandbox-File-Sha256", hashlib.sha256(data).hexdigest())
+                    self.send_header("X-Sandbox-Workspace-Generation", str(gen_state["gen"]))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+                if parsed.path == "/composable/workspaces/ws-nat/files/archive":
+                    if not self._check_gen(qs):
+                        return
+                    target = qs.get("path", [""])[0]
+                    prefix = target.rstrip("/") + "/"
+                    buf = io.BytesIO()
+                    with tarfile.open(fileobj=buf, mode="w") as tf:
+                        for fpath, fbytes in sorted(store.items()):
+                            if fpath.startswith(prefix):
+                                ti = tarfile.TarInfo(name=fpath[len(prefix) :])
+                                ti.size = len(fbytes)
+                                tf.addfile(ti, io.BytesIO(fbytes))
+                    raw = buf.getvalue()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-tar")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.send_header("X-Sandbox-Workspace-Generation", str(gen_state["gen"]))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+                if parsed.path == "/composable/workspaces/ws-nat/exec/jobs":
+                    call_id = qs.get("client_call_id", [None])[0]
+                    items = [j for j in jobs.values() if call_id is None or j.get("client_call_id") == call_id]
+                    self._send_json(200, {"success": True, "data": items})
+                    return
+                if parsed.path == "/composable/workspaces/ws-nat/exec/jobs/job-c1/stream":
+                    sse = (
+                        "id: 1\nevent: chunk\ndata: {\"seq\":1,\"stream\":\"stdout\",\"data\":\"hi composable\\n\"}\n\n"
+                        "id: 1\nevent: done\ndata: {\"job_id\":\"job-c1\",\"workspace_id\":\"ws-nat\",\"workspace_generation\":3,\"capability\":\"coding-dev\",\"state\":\"exited\",\"exit_code\":0,\"next_seq\":1}\n\n"
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Content-Length", str(len(sse)))
+                    self.end_headers()
+                    self.wfile.write(sse)
+                    return
+                if parsed.path == "/composable/workspaces/ws-nat/exec/jobs/job-c1":
+                    self._send_json(200, {"success": True, "data": jobs["job-c1"]})
+                    return
+                self._send_json(404, {"error": "not found"})
+
+            def do_PUT(self):
+                parsed = urlparse(self.path)
+                qs = parse_qs(parsed.query)
+                seen_requests.append(("PUT", parsed.path, qs))
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                raw = self.rfile.read(length) if length else b""
+                if not self._check_gen(qs):
+                    return
+                if parsed.path == "/composable/workspaces/ws-nat/files":
+                    target = qs.get("path", [""])[0]
+                    store[target] = raw
+                    self._send_json(
+                        200,
+                        {
+                            "success": True,
+                            "data": {
+                                "path": target,
+                                "size_bytes": len(raw),
+                                "sha256": hashlib.sha256(raw).hexdigest(),
+                                "appended": qs.get("append", ["false"])[0] == "true",
+                                "workspace_generation": gen_state["gen"],
+                            },
+                        },
+                    )
+                    return
+                if parsed.path == "/composable/workspaces/ws-nat/files/archive":
+                    dest = qs.get("dest", [""])[0]
+                    replace_list = [r for r in qs.get("replace", [""])[0].split(",") if r]
+                    files_ext = 0
+                    bytes_ext = 0
+                    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:*") as tf:
+                        for member in tf.getmembers():
+                            if member.isreg():
+                                ef = tf.extractfile(member)
+                                assert ef is not None
+                                data = ef.read()
+                                store[f"{dest.rstrip('/')}/{member.name.lstrip('./')}"] = data
+                                files_ext += 1
+                                bytes_ext += len(data)
+                    self._send_json(
+                        200,
+                        {
+                            "success": True,
+                            "data": {
+                                "dest": dest,
+                                "files_extracted": files_ext,
+                                "bytes_extracted": bytes_ext,
+                                "replaced": replace_list,
+                                "workspace_generation": gen_state["gen"],
+                            },
+                        },
+                    )
+                    return
+                self._send_json(404, {"error": "not found"})
+
+            def do_DELETE(self):
+                parsed = urlparse(self.path)
+                qs = parse_qs(parsed.query)
+                seen_requests.append(("DELETE", parsed.path, qs))
+                if not self._check_gen(qs):
+                    return
+                if parsed.path == "/composable/workspaces/ws-nat/files":
+                    target = qs.get("path", [""])[0]
+                    existed = target in store
+                    store.pop(target, None)
+                    self._send_json(
+                        200,
+                        {
+                            "success": True,
+                            "data": {
+                                "path": target,
+                                "deleted": existed,
+                                "workspace_generation": gen_state["gen"],
+                            },
+                        },
+                    )
+                    return
+                self._send_json(404, {"error": "not found"})
+
+            def do_POST(self):
+                parsed = urlparse(self.path)
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                seen_requests.append(("POST", parsed.path, body))
+                if parsed.path == "/composable/workspaces/ws-nat/exec/jobs":
+                    if not self._check_gen({}, body.get("expected_generation")):
+                        return
+                    snap = {
+                        "job_id": "job-c1",
+                        "workspace_id": "ws-nat",
+                        "workspace_generation": gen_state["gen"],
+                        "capability": body.get("capability", "coding-dev"),
+                        "provided_by": body.get("capability", "coding-dev"),
+                        "slot_id": "slot-1",
+                        "state": "running",
+                        "client_call_id": body.get("client_call_id", ""),
+                    }
+                    jobs["job-c1"] = snap
+                    self._send_json(200, {"success": True, "data": snap})
+                    return
+                if parsed.path == "/composable/workspaces/ws-nat/exec/jobs/job-c1/cancel":
+                    jobs["job-c1"]["state"] = "cancelled"
+                    self._send_json(200, {"success": True, "data": jobs["job-c1"]})
+                    return
+                self._send_json(404, {"error": "not found"})
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _ComposableFilesAndJobsHandler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            client = SandboxClient(endpoint=f"http://127.0.0.1:{srv.server_address[1]}", timeout=5.0)
+            sess = ComposableWorkspaceSession(
+                "ws-nat", client, default_capability="coding-dev", generation=3, fence_exec=True
+            )
+
+            sess.write_file("/mnt/user-data/workspace/app.py", "print(1)\n")
+            self.assertEqual(sess.read_file("/mnt/user-data/workspace/app.py"), "print(1)\n")
+            self.assertTrue(sess.delete_file("/mnt/user-data/workspace/app.py"))
+            with self.assertRaises(FileNotFoundError):
+                sess.download_file("/mnt/user-data/workspace/app.py")
+            with self.assertRaises(IsADirectoryError):
+                sess._read_bytes_unchecked("/mnt/user-data/workspace", max_bytes=1024)
+
+            # Archive upload/download with capability & expected_generation
+            tar_buf = io.BytesIO()
+            with tarfile.open(fileobj=tar_buf, mode="w") as tf:
+                ti = tarfile.TarInfo(name="workspace/a.txt")
+                ti.size = 2
+                tf.addfile(ti, io.BytesIO(b"ok"))
+            up = sess.upload_archive("/mnt/user-data", tar_buf.getvalue())
+            self.assertEqual(up.files_extracted, 1)
+            self.assertEqual(up.workspace_generation, 3)
+            dl = sess.download_archive("/mnt/user-data/workspace", max_bytes=1024, max_files=10)
+            self.assertEqual(dl.workspace_generation, 3)
+            with tarfile.open(fileobj=io.BytesIO(dl.data), mode="r:") as tf:
+                self.assertEqual([m.name for m in tf.getmembers()], ["a.txt"])
+
+            # Composable async exec jobs: start, list, get, stream, cancel
+            started = sess.start_exec_job("echo hi", client_call_id="call-1", timeout_seconds=30)
+            self.assertEqual(started.job_id, "job-c1")
+            self.assertEqual(started.workspace_generation, 3)
+            self.assertEqual(started.capability, "coding-dev")
+            listed = sess.list_exec_jobs(client_call_id="call-1")
+            self.assertEqual(len(listed), 1)
+            self.assertEqual(listed[0].job_id, "job-c1")
+            events = list(sess.stream_exec_job("job-c1"))
+            self.assertEqual(len(events), 2)
+            self.assertEqual(events[0].event, "chunk")
+            self.assertEqual(events[0].data.data, "hi composable\n")  # type: ignore[union-attr]
+            self.assertEqual(events[1].event, "done")
+            self.assertEqual(events[1].data.exit_code, 0)  # type: ignore[union-attr]
+            polled = sess.get_exec_job("job-c1", after_seq=1)
+            self.assertEqual(polled.job_id, "job-c1")
+            cancelled = sess.cancel_exec_job("job-c1")
+            self.assertEqual(cancelled.state, "cancelled")
+
+            # Stale generation conflict propagates (NEVER silently falls back!)
+            gen_state["gen"] = 4
+            with self.assertRaises(SandboxError) as stale_ctx:
+                sess.write_file("/mnt/user-data/workspace/stale.txt", "no")
+            self.assertEqual(stale_ctx.exception.status, 409)
+            self.assertEqual(stale_ctx.exception.code, "instance.stale_generation")
+            self.assertNotEqual(stale_ctx.exception.status, errno.ENOENT)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

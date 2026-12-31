@@ -26,6 +26,8 @@ pull_policy = "never"
 memory_bytes = 1073741824
 nano_cpus = 2000000000
 pids_limit = 512
+projected_tmpfs_bytes = 67108864
+projected_mount_path = "/mnt/skills" # Authorizes /mnt/skills for DeerFlow across [capabilities.full] and /files
 operation_timeout_seconds = 30
 pull_timeout_seconds = 120
 stop_timeout_seconds = 5
@@ -94,10 +96,17 @@ enabled = true
 image = "sandbox/full:local"
 workspace_mount_mode = "rw"
 env = { FULL_ENABLE_X11 = "1", FULL_ENABLE_CDP = "1", FULL_SCREEN = "1920x1080x24" }
+tmpfs = { "/tmp" = "rw,nosuid,nodev,size=512m,mode=1777", "/mnt/skills" = "rw,nosuid,nodev,size=64m,mode=0755" }
 warm_min_ready = 0
 warm_max_idle = 0
 
-# Optional native Linux web slots. Remove everything below on Docker Desktop.
+# Optional web IDE slots (vscode / jupyter).
+# - Native Linux local Docker uses `linux_uds` (default) with `[composable.uds]` below.
+# - On macOS Docker Desktop (or remote Docker / gVisor / Kata), either omit the four
+#   tables below OR keep `[capabilities.vscode]` / `[capabilities.jupyter]`, remove
+#   `[composable.uds]`, and configure `[composable.gateway]` with:
+#     transport = "docker_exec_mux"
+#     slot_shim_binary = "/usr/local/bin/sandbox-slot-shim"   # static Linux ELF (ADR 0066)
 [composable.uds]
 socket_root = "/run/sandbox-uds"
 

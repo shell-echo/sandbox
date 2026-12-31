@@ -1,6 +1,8 @@
 """Zero-dependency Python SDK for sandbox."""
 
 from .client import (
+    ArchiveDownloadResult,
+    ArchiveUploadResult,
     CodeContextDeleteResult,
     CodeContextInfo,
     CodeDisplayItem,
@@ -32,6 +34,11 @@ from .client import (
     ExecOutputChunk,
     ExecResult,
     ExecStreamEvent,
+    FileDeleteResult,
+    FileReadResult,
+    FileWriteResult,
+    MAX_FILE_TRANSFER_BYTES,
+    NATIVE_FILE_ROOTS,
     ObservationFeatures,
     RecordingMediaInfo,
     RecordingMediaStart,
@@ -49,7 +56,14 @@ from .client import (
 from .execution_env import ExecOutput, WorkspaceExecutionEnv
 
 __all__ = [
+    "ArchiveDownloadResult",
+    "ArchiveUploadResult",
     "ExecOutput",
+    "FileDeleteResult",
+    "FileReadResult",
+    "FileWriteResult",
+    "MAX_FILE_TRANSFER_BYTES",
+    "NATIVE_FILE_ROOTS",
     "WorkspaceExecutionEnv",
     "CodeContextDeleteResult",
     "CodeContextInfo",

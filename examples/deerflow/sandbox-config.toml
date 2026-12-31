@@ -1,6 +1,9 @@
-# Starter sandbox serve configuration for DeerFlow integration.
-# Build the full composite image first:
-#   docker build -t sandbox-full:local profiles/full
+# Starter sandbox serve configuration for DeerFlow integration (/instances backend).
+# Build the runtime image first:
+#   # Full composite image (Coding + Chromium CDP + XFCE/RFB Desktop):
+#   docker build -t sandbox/full:local profiles/full
+#   # Or leaner headless Debian/glibc data/document runtime (~350-450 MiB):
+#   docker build -t sandbox/coding-data:local profiles/coding-data/image
 #
 # Run:
 #   ./sandbox serve --config examples/deerflow/sandbox-config.toml
@@ -26,11 +29,13 @@ path = "data/deerflow-instances.json"
 driver = "docker"
 
 [runtime.docker]
-image = "sandbox-full:local"
+image = "sandbox/full:local" # Or "sandbox/coding-data:local" for headless Debian/glibc workloads
 pull_policy = "never"
-memory_bytes = 1073741824
+memory_bytes = 2147483648
 nano_cpus = 2000000000
-pids_limit = 256
+pids_limit = 512
+projected_tmpfs_bytes = 67108864 # 64 MiB bounded nosuid,nodev projected tmpfs (keeps ReadonlyRootfs=true)
+projected_mount_path = "/mnt/skills" # Mount target matching DeerFlow's skills_container_path
 operation_timeout_seconds = 30
 pull_timeout_seconds = 120
 stop_timeout_seconds = 5

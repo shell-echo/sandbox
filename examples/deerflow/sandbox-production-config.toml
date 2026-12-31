@@ -1,0 +1,90 @@
+# Hardened production sandbox serve configuration for DeerFlow 2.x (`backend: instances`).
+#
+# Passes all `application.mode = "production"` fail-closed gates (ADR 0047/0066):
+#   - Loopback control-plane listener (`127.0.0.1:8080`) behind an operator TLS/mTLS reverse proxy
+#   - Scoped `bearer_file` authentication (mode 0600, SIGHUP hot-reloadable)
+#   - Persistent file repository + real local Docker runtime
+#   - Immutable `@sha256:`-pinned `coding-data` Debian/glibc image
+#   - Bounded 64 MiB `nosuid,nodev` projected tmpfs at `/mnt/skills` with `ReadonlyRootfs=true` intact
+#   - Local `[composable]` explicitly disabled (Local Composable is dev-only per ADR 0047/0066)
+#
+# Prerequisites:
+#   1. Build, push, and record the immutable digest of `profiles/coding-data/image`:
+#        docker build -t registry.example.com/sandbox/coding-data:1.0.0 profiles/coding-data/image
+#        docker push registry.example.com/sandbox/coding-data:1.0.0
+#        docker inspect --format='{{index .RepoDigests 0}}' registry.example.com/sandbox/coding-data:1.0.0
+#      Replace the placeholder `@sha256:...` digest below with the actual RepoDigest.
+#   2. Create a private mode-0600 credentials file at `/run/sandbox/deerflow-auth.json`:
+#        {
+#          "version": 1,
+#          "principals": [
+#            {
+#              "subject": "deerflow-prod",
+#              "tenant_id": "deerflow-prod",
+#              "token_sha256": "<lowercase-sha256-hex-of-bearer-token>",
+#              "scopes": ["instances:admin"]
+#            }
+#          ]
+#        }
+#   3. Place an authenticating TLS/mTLS reverse proxy (e.g. Nginx/Envoy/Caddy) in front
+#      of `http://127.0.0.1:8080` and configure DeerFlow with
+#      `examples/deerflow/deerflow-production-config.yaml`.
+#   4. Validate before startup:
+#        ./sandbox doctor --config examples/deerflow/sandbox-production-config.toml
+#        ./sandbox serve --config examples/deerflow/sandbox-production-config.toml
+
+[application]
+name = "sandbox"
+mode = "production"
+
+[server.api]
+# Production mode requires loopback binding; terminate TLS/mTLS at a host-local reverse proxy.
+host = "127.0.0.1"
+port = 8080
+
+[server.api_auth]
+mode = "bearer_file"
+credentials_file = "/run/sandbox/deerflow-auth.json" # Mode 0600 absolute path
+
+[repository]
+driver = "file"
+
+[repository.file]
+path = "/var/lib/sandbox/deerflow-prod-state/instances.json"
+
+[runtime]
+driver = "docker"
+
+[runtime.docker]
+# Replace with the real immutable @sha256: RepoDigest of your built coding-data image.
+image = "registry.example.com/sandbox/coding-data@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+pull_policy = "if_not_present"
+memory_bytes = 2147483648
+nano_cpus = 2000000000
+pids_limit = 512
+projected_tmpfs_bytes = 67108864 # 64 MiB bounded nosuid,nodev projected tmpfs (valid: 1 MiB..256 MiB)
+projected_mount_path = "/mnt/skills" # Mount target matching DeerFlow's skills_container_path
+operation_timeout_seconds = 30
+pull_timeout_seconds = 120
+stop_timeout_seconds = 5
+user = "1000:1000"
+command = ["/bin/sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"]
+namespace = "deerflow-prod"
+controller_id = "deerflow-prod-node-1"
+
+[runtime.docker.workspace_storage]
+# Supported in production: "docker_volume" (default), "posix" (requires require_mount=true and
+# host UID alignment verified by `sandbox doctor`), or "s3".
+mode = "docker_volume"
+
+# Example hardened POSIX alternative (uncomment and set mode = "posix" above):
+# [runtime.docker.workspace_storage.posix]
+# root = "/mnt/sandbox-workspaces" # Dedicated mount point; must not overlap repository.file.path
+# require_mount = true             # Mandatory in application.mode = "production"
+
+[composable]
+# Local Composable / Web IDE MUST remain disabled in production mode (ADR 0047/0066).
+enabled = false
+
+[logger]
+level = "info"
