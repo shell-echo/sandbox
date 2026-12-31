@@ -45,10 +45,10 @@ func NormalizeRuntimeKind(raw string) RuntimeKind {
 // feature capabilities without exposing socket paths, hostnames, OS banners, or
 // daemon diagnostic strings.
 type RuntimeTelemetryInfo struct {
-	Kind                 RuntimeKind
-	IsolationProfile     string // "standard" | "hardened" | "microvm" | "unknown"
-	Healthy              bool
-	Version              string   // major.minor(.patch) only; never socket paths/hostnames/banners
+	Kind                    RuntimeKind
+	IsolationProfile        string // "standard" | "hardened" | "microvm" | "unknown"
+	Healthy                 bool
+	Version                 string   // major.minor(.patch) only; never socket paths/hostnames/banners
 	Capabilities            []string // closed feature slugs
 	ExecBrokerEnabled       bool
 	ProjectedMountSupported bool
@@ -58,12 +58,12 @@ type RuntimeTelemetryInfo struct {
 // ContainerResourceStats captures bounded, sanitized per-container resource
 // telemetry keyed strictly by logical instance or slot ID (never backend IDs).
 type ContainerResourceStats struct {
-	Available        bool
-	CPUPercent       float64 // >= 0
-	MemoryUsedBytes  int64
-	MemoryLimitBytes int64
-	PIDsUsed         int64
-	PIDsLimit        int64
+	Available          bool
+	CPUPercent         float64 // >= 0
+	MemoryUsedBytes    int64
+	MemoryLimitBytes   int64
+	PIDsUsed           int64
+	PIDsLimit          int64
 	UptimeSeconds      int64
 	NetworkMode        string
 	ProjectedMountMode string
@@ -99,10 +99,10 @@ type ObservedFileSecurityCounters struct {
 	SymlinkBlocked       int64
 	PathTraversalBlocked int64
 	PermissionDenied     int64
-	SizeLimitBlocked    int64
-	ArchiveRejected     int64
-	ProjectedSyncOps    int64
-	ProjectedSyncErrors int64
+	SizeLimitBlocked     int64
+	ArchiveRejected      int64
+	ProjectedSyncOps     int64
+	ProjectedSyncErrors  int64
 }
 
 // Add accumulates other into c.
@@ -142,10 +142,10 @@ type FileTransferCounters struct {
 	SymlinkBlocked       atomic.Int64
 	PathTraversalBlocked atomic.Int64
 	PermissionDenied     atomic.Int64
-	SizeLimitBlocked    atomic.Int64
-	ArchiveRejected     atomic.Int64
-	ProjectedSyncOps    atomic.Int64
-	ProjectedSyncErrors atomic.Int64
+	SizeLimitBlocked     atomic.Int64
+	ArchiveRejected      atomic.Int64
+	ProjectedSyncOps     atomic.Int64
+	ProjectedSyncErrors  atomic.Int64
 }
 
 // Snapshot returns a copy-safe point-in-time reading of all atomic counters.
@@ -165,10 +165,10 @@ func (c *FileTransferCounters) Snapshot() ObservedFileSecurityCounters {
 		SymlinkBlocked:       c.SymlinkBlocked.Load(),
 		PathTraversalBlocked: c.PathTraversalBlocked.Load(),
 		PermissionDenied:     c.PermissionDenied.Load(),
-		SizeLimitBlocked:    c.SizeLimitBlocked.Load(),
-		ArchiveRejected:     c.ArchiveRejected.Load(),
-		ProjectedSyncOps:    c.ProjectedSyncOps.Load(),
-		ProjectedSyncErrors: c.ProjectedSyncErrors.Load(),
+		SizeLimitBlocked:     c.SizeLimitBlocked.Load(),
+		ArchiveRejected:      c.ArchiveRejected.Load(),
+		ProjectedSyncOps:     c.ProjectedSyncOps.Load(),
+		ProjectedSyncErrors:  c.ProjectedSyncErrors.Load(),
 	}
 }
 
@@ -220,21 +220,21 @@ type ObservedExecJobTotals struct {
 // ObservedInstanceSummary is a strictly read-only, sanitized operational
 // snapshot of one standalone instance.
 type ObservedInstanceSummary struct {
-	ID               string
-	State            State
-	Workload         WorkloadType
-	IsolationProfile string
+	ID                  string
+	State               State
+	Workload            WorkloadType
+	IsolationProfile    string
 	RuntimeKind         RuntimeKind
 	StorageBackend      string
 	ProjectedMountMode  string
 	ProjectedTmpfsBytes int64
 	CreatedAt           time.Time
-	UpdatedAt        time.Time
-	StartedAt        time.Time
-	ActiveExecJobs   int
-	RecentExecJobs   []ObservedInstanceExecJob
-	FileSecurity     ObservedFileSecurityCounters
-	ResourceStats    ContainerResourceStats
+	UpdatedAt           time.Time
+	StartedAt           time.Time
+	ActiveExecJobs      int
+	RecentExecJobs      []ObservedInstanceExecJob
+	FileSecurity        ObservedFileSecurityCounters
+	ResourceStats       ContainerResourceStats
 }
 
 // ObservedInstancesSnapshot is a strictly read-only point-in-time inventory of
@@ -411,13 +411,13 @@ func (s *service) ObserveInstances(ctx context.Context) (ObservedInstancesSnapsh
 			StorageBackend:      storageBackend,
 			ProjectedMountMode:  projectedMode,
 			ProjectedTmpfsBytes: projectedTmpfsBytes,
-			CreatedAt:        rec.CreatedAt,
-			UpdatedAt:        rec.UpdatedAt,
-			StartedAt:        started,
-			ActiveExecJobs:   activeJobsByID[rec.ID],
-			RecentExecJobs:   recentJobsByID[rec.ID],
-			FileSecurity:     fileByID[rec.ID],
-			ResourceStats:    resStats,
+			CreatedAt:           rec.CreatedAt,
+			UpdatedAt:           rec.UpdatedAt,
+			StartedAt:           started,
+			ActiveExecJobs:      activeJobsByID[rec.ID],
+			RecentExecJobs:      recentJobsByID[rec.ID],
+			FileSecurity:        fileByID[rec.ID],
+			ResourceStats:       resStats,
 		})
 	}
 	slices.SortFunc(summaries, func(a, b ObservedInstanceSummary) int {

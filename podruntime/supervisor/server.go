@@ -75,17 +75,17 @@ type privateLedgerState struct {
 
 // Server is the embeddable in-pod control-plane supervisor.
 type Server struct {
-	cfg         Config
-	probes      *podboot.ProbeController
-	auth        *podboot.Authenticator
-	coord       *podws.Coordinator
-	transfers   *podws.TransferManager
-	store       *podws.GenerationalStore
+	cfg            Config
+	probes         *podboot.ProbeController
+	auth           *podboot.Authenticator
+	coord          *podws.Coordinator
+	transfers      *podws.TransferManager
+	store          *podws.GenerationalStore
 	fileStore      *podfiles.Store
 	projectedStore *podfiles.Store
 	fileStager     *fileStageManager
-	execStreams *execStreamTracker
-	extensions  *podext.Manager
+	execStreams    *execStreamTracker
+	extensions     *podext.Manager
 
 	// Supervisor-private durable execution evidence (isolated from worker).
 	ledgerMu    sync.Mutex
@@ -200,24 +200,24 @@ func NewServer(cfg Config) (*Server, error) {
 
 	srvCtx, srvCancel := context.WithCancel(context.Background())
 	s := &Server{
-		cfg:         cfg,
-		probes:      podboot.NewProbeController(cfg.BootGeneration),
-		auth:        auth,
-		coord:       podws.NewCoordinator(cfg.InitialReady),
-		transfers:   transfers,
-		store:       store,
+		cfg:            cfg,
+		probes:         podboot.NewProbeController(cfg.BootGeneration),
+		auth:           auth,
+		coord:          podws.NewCoordinator(cfg.InitialReady),
+		transfers:      transfers,
+		store:          store,
 		fileStore:      fStore,
 		projectedStore: projectedStore,
 		fileStager:     fileStager,
-		execStreams: newExecStreamTracker(),
-		extensions:  extMgr,
-		inFlightOps: make(map[string]string),
-		receipts:    make(map[string]podexec.Result),
-		tombstones:  make(map[string]int64),
-		files:       fileSvc,
-		extHandlers: make(map[string]http.Handler),
-		srvCtx:      srvCtx,
-		srvCancel:   srvCancel,
+		execStreams:    newExecStreamTracker(),
+		extensions:     extMgr,
+		inFlightOps:    make(map[string]string),
+		receipts:       make(map[string]podexec.Result),
+		tombstones:     make(map[string]int64),
+		files:          fileSvc,
+		extHandlers:    make(map[string]http.Handler),
+		srvCtx:         srvCtx,
+		srvCancel:      srvCancel,
 	}
 	if err := s.loadPrivateLedger(); err != nil {
 		_ = fileSvc.Close()

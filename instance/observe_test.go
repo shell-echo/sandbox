@@ -35,10 +35,10 @@ func newFullObserveDriver() *fullObserveDriver {
 	return &fullObserveDriver{
 		states: make(map[string]instance.RuntimeState),
 		rtInfo: instance.RuntimeTelemetryInfo{
-			Kind:                 instance.RuntimeKindDocker,
-			IsolationProfile:     "hardened",
-			Healthy:              true,
-			Version:              "27.5.1",
+			Kind:                    instance.RuntimeKindDocker,
+			IsolationProfile:        "hardened",
+			Healthy:                 true,
+			Version:                 "27.5.1",
 			Capabilities:            []string{"file_transfer", "exec_stream", "projected_tmpfs"},
 			ExecBrokerEnabled:       true,
 			ProjectedMountSupported: true,
@@ -322,16 +322,16 @@ func TestServiceObserveInstancesReadOnlyTelemetryJobsAndFileCounters(t *testing.
 
 	drv.mu.Lock()
 	drv.statsMap[inst1.ID] = instance.ContainerResourceStats{
-		Available:        true,
-		CPUPercent:       12.5,
-		MemoryUsedBytes:  128 << 20,
-		MemoryLimitBytes: 512 << 20,
-		PIDsUsed:         14,
-		PIDsLimit:        256,
-		UptimeSeconds:    42,
-		NetworkMode:      "none",
+		Available:          true,
+		CPUPercent:         12.5,
+		MemoryUsedBytes:    128 << 20,
+		MemoryLimitBytes:   512 << 20,
+		PIDsUsed:           14,
+		PIDsLimit:          256,
+		UptimeSeconds:      42,
+		NetworkMode:        "none",
 		ProjectedMountMode: "ro",
-		SampledAt:        clock(),
+		SampledAt:          clock(),
 	}
 	drv.mu.Unlock()
 
