@@ -130,8 +130,9 @@ Core packages: `internal/egresscore`, `internal/egressgateway/`, `internal/egres
 
 | Workflow | Trigger | Scope & Supply-Chain Boundary |
 | :--- | :--- | :--- |
-| `.github/workflows/ci.yml` | Auto on PR / `main` push | Locked Provider/Product contracts & conformance, `go test -race -shuffle=on`, `go vet`, `go run ./cmd/verify-posture -root .`, SDK/example tests, PostgreSQL, Docker, and real-binary `product-execution-integration` E2E tests |
-| `.github/workflows/composable-e2e.yml` | Auto on PR / `main` push | Runs `scripts/linux-composable-smoke.sh` on Linux |
+| `.github/workflows/ci.yml` | PR / `main` push (path-gated) + nightly full sweep | Locked Provider/Product contracts & conformance, 4-shard parallel `go test -race -shuffle=on`, `go vet`, `nofleet` & `verify-posture`, SDK/example tests, plus path-gated PostgreSQL, Docker, macOS supervisor, GHCR provenance, and real-binary `product-execution-integration` E2E tests |
+| `.github/workflows/composable-e2e.yml` | PR / `main` push (Composable paths) + nightly | Runs `scripts/linux-composable-smoke.sh` on Linux |
+| `.github/workflows/postgres-witness-integration.yml` | PR / `main` push (`gateway/**`) + nightly | Runs least-privilege PostgreSQL witness + Valkey rollback integration tests |
 | `.github/workflows/application-image.yml` | Manual dispatch | Generates CycloneDX SBOMs, SLSA provenance, license compliance reports, signed supply-chain evidence bundles, and tamper-negative checks; production roles support fail-closed startup preflight (`internal/artifactverify`) |
 | `.github/workflows/dockerhub.yml` | Tag push / manual validation | Builds and verifies multi-arch profile images (`full`, `coding-dev`, `egress-gateway`, `vscode`, `jupyter`). Manual dispatch validates locally; matching tag pushes publish to Docker Hub with digest verification and smoke checks. Uses `provenance: false` (does **not** claim the SLSA bundle from `application-image.yml`) |
 

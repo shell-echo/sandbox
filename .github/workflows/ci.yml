@@ -4,6 +4,16 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    # Nightly full-matrix sweep (04:00 UTC) so path-gated integration and
+    # cross-OS jobs still execute daily even without path-matching commits.
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'Run full CI matrix regardless of changed paths'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -13,7 +23,163 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.filter.outputs.go }}
+      contract: ${{ steps.filter.outputs.contract }}
+      sdk: ${{ steps.filter.outputs.sdk }}
+      qualification_supervisor: ${{ steps.filter.outputs.qualification_supervisor }}
+      browser_provenance: ${{ steps.filter.outputs.browser_provenance }}
+      product_postgres: ${{ steps.filter.outputs.product_postgres }}
+      docker_integration: ${{ steps.filter.outputs.docker_integration }}
+      product_execution: ${{ steps.filter.outputs.product_execution }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Verify docs conformance command hygiene
+        run: |
+          if grep -rn 'go run ./cmd/run-conformance' docs/ README*.md; then
+            echo "ERROR: docs must use VCS-built run-conformance instead of 'go run ./cmd/run-conformance'" >&2
+            exit 1
+          fi
+      - name: Classify changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_FULL: ${{ inputs.full }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess
+
+          ALL_KEYS = (
+              "go",
+              "contract",
+              "sdk",
+              "qualification_supervisor",
+              "browser_provenance",
+              "product_postgres",
+              "docker_integration",
+              "product_execution",
+          )
+
+          def emit(flags):
+              out = os.environ["GITHUB_OUTPUT"]
+              with open(out, "a", encoding="utf-8") as fh:
+                  for k in ALL_KEYS:
+                      val = "true" if flags[k] else "false"
+                      fh.write(f"{k}={val}\n")
+                      print(f"  {k}={val}")
+
+          def all_true(reason):
+              print(f"Enabling full CI matrix: {reason}")
+              emit({k: True for k in ALL_KEYS})
+              raise SystemExit(0)
+
+          event = os.environ.get("EVENT_NAME", "")
+          if event == "schedule":
+              all_true("scheduled nightly run")
+          if event == "workflow_dispatch" and os.environ.get("DISPATCH_FULL", "true").lower() != "false":
+              all_true("workflow_dispatch with full=true")
+
+          head = os.environ.get("HEAD_SHA", "HEAD") or "HEAD"
+          diff_args = None
+          if event == "pull_request":
+              base = os.environ.get("PR_BASE_SHA", "")
+              if base and set(base) != {"0"}:
+                  rc = subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"]).returncode
+                  if rc == 0:
+                      diff_args = ["git", "diff", "--name-only", f"{base}...HEAD"]
+          elif event == "push":
+              base = os.environ.get("PUSH_BEFORE_SHA", "")
+              if base and set(base) != {"0"}:
+                  rc = subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"]).returncode
+                  if rc == 0:
+                      diff_args = ["git", "diff", "--name-only", base, head]
+
+          if diff_args is None:
+              all_true("base commit unavailable (fail-open)")
+
+          changed = [
+              line.strip()
+              for line in subprocess.check_output(diff_args, text=True).splitlines()
+              if line.strip()
+          ]
+          if not changed:
+              all_true("no changed paths detected (fail-open)")
+
+          print(f"Changed files ({len(changed)}):")
+          for path in changed[:30]:
+              print(f"  - {path}")
+          if len(changed) > 30:
+              print(f"  ... and {len(changed) - 30} more")
+
+          FULL_TRIGGERS = re.compile(r"^(go\.(mod|sum)|\.github/workflows/ci\.yml)$")
+          if any(FULL_TRIGGERS.match(p) for p in changed):
+              all_true("go.mod/go.sum or ci.yml changed")
+
+          PURE_DOC_RE = re.compile(r"^(.+\.md|docs/assets/.+|LICENSE|NOTICE)$")
+          LOCKED_DOC_RE = re.compile(r"^(contract/|product-contract/|compatibility/|qualification/external-caller-|docs/audits/|docs/qualification/)")
+
+          def is_pure_doc(p):
+              return bool(PURE_DOC_RE.match(p)) and not bool(LOCKED_DOC_RE.match(p))
+
+          code_changed = [p for p in changed if not is_pure_doc(p)]
+          if not code_changed:
+              print("Docs-only change detected; skipping code, SDK, and integration jobs.")
+              emit({k: False for k in ALL_KEYS})
+              raise SystemExit(0)
+
+          NON_GO_ONLY_RE = re.compile(
+              r"^(sdk/(python|typescript|viewer)/|examples/(demo|sdk-quickstart|composable|agent-integrations|deerflow|curl-quickstart\.sh)|benchmarks/|deploy/)"
+          )
+
+          MATCHERS = {
+              "go": lambda p: not bool(NON_GO_ONLY_RE.match(p)),
+              "contract": re.compile(
+                  r"^(contract/|product-contract/|compatibility/|qualification/|providerapi/|provider/|productapi/|product/|"
+                  r"internal/(contractlock|productcontract|conformance|evidencefiles|qualification|suitedigest|jsonschemaecma|productphase|rolecandidate|desktopcandidate|securityprofile)/|"
+                  r"cmd/(verify-|run-conformance|run-remote-conformance|run-external-caller-qualification))"
+              ).match,
+              "sdk": re.compile(
+                  r"^(sdk/|examples/|server/api/|internal/composable/|profiles/)"
+              ).match,
+              "qualification_supervisor": re.compile(
+                  r"^(internal/(qualificationsupervisor|qualification|contractlock|evidencefiles|jsonschemaecma|suitedigest)/|qualification/|contract/|compatibility/)"
+              ).match,
+              "browser_provenance": re.compile(
+                  r"^(provider/browser/|provider/network/restricted/|profiles/browser/|internal/(egress|netpolicy|sandboxidentity)/)"
+              ).match,
+              "product_postgres": re.compile(
+                  r"^(product/|productapi/|product-contract/|capabilities/|config/|gateway/|provider/|profiles/|logger/|option/|"
+                  r"internal/(controlstorage|browser|desktop|handoff|codingidentity|provideridentity|sandboxidentity|egress|netpolicy|s3client|secret|security|workload|fdloader|credentialbackend|ingressrelay))"
+              ).match,
+              "docker_integration": re.compile(
+                  r"^(driver/docker/|driver/internal/|provider/(lifecycle/driver/docker|network|artifact|terminal|admission)/|"
+                  r"cmd/(main\.go|root\.go|serve|provider|sandbox-egress-gateway|[^/]*_integration_test\.go)|"
+                  r"config/|instance/|internal/(egress|netpolicy|composable)/|profiles/|storage/)"
+              ).match,
+              "product_execution": re.compile(
+                  r"^(product/|productapi/|product-contract/|provider/|providerapi/|contract/|compatibility/|"
+                  r"cmd/(main\.go|root\.go|product|provider|role|workload|certificate|sandbox-egress|egress|terminal|doctor|init|[^/]*_integration_test\.go)|"
+                  r"config/|roleprocess/|profiles/coding-shell/|"
+                  r"internal/(workload|secret|artifact|security|controlstorage|codingidentity|provideridentity|sandboxidentity|egress|netpolicy|product|contractlock))"
+              ).match,
+          }
+
+          flags = {k: any(bool(fn(p)) for p in code_changed) for k, fn in MATCHERS.items()}
+          print("Computed job gates:")
+          emit(flags)
+          PY
+
   provider-contract:
+    needs: [changes]
+    if: needs.changes.outputs.contract == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -45,9 +211,16 @@ jobs:
           go build -buildvcs=true -o "${runner_dir}/run-conformance" ./cmd/run-conformance
           "${runner_dir}/run-conformance" -source-root .
 
-  test:
+  go-test-unit:
+    name: go-test-unit (shard ${{ matrix.shard }}/4)
+    needs: [changes]
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,9 +229,59 @@ jobs:
         with:
           go-version: 1.26.8
           cache: true
-      - run: go mod download
-      - run: go test -race -shuffle=on -count=1 ./...
-      - run: go vet ./...
+      - name: Run sharded Go unit tests (-race -shuffle=on)
+        env:
+          SHARD: ${{ matrix.shard }}
+          TOTAL_SHARDS: "4"
+        run: |
+          set -euo pipefail
+          mapfile -t pkgs < <(python3 - <<'PY'
+          import os, subprocess
+
+          shard_idx = int(os.environ["SHARD"]) - 1
+          total = int(os.environ["TOTAL_SHARDS"])
+          raw = subprocess.check_output(
+              ["go", "list", "-f", "{{len .TestGoFiles}} {{len .XTestGoFiles}} {{.ImportPath}}", "./..."],
+              text=True,
+          ).splitlines()
+
+          items = []
+          for line in raw:
+              t1, t2, pkg = line.split(None, 2)
+              items.append((int(t1) + int(t2), pkg))
+          # Deterministic greedy bin-packing by test-file count (heaviest first)
+          # guarantees every package runs in exactly one shard with balanced load.
+          items.sort(key=lambda x: (-x[0], x[1]))
+
+          loads = [0] * total
+          buckets = [[] for _ in range(total)]
+          for weight, pkg in items:
+              target = min(range(total), key=lambda i: (loads[i], len(buckets[i]), i))
+              buckets[target].append(pkg)
+              loads[target] += max(weight, 1)
+
+          for pkg in sorted(buckets[shard_idx]):
+              print(pkg)
+          PY
+          )
+          echo "Running shard ${SHARD}/${TOTAL_SHARDS} (${#pkgs[@]} packages)"
+          go test -race -shuffle=on -count=1 "${pkgs[@]}"
+
+  go-checks:
+    needs: [changes]
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: 1.26.8
+          cache: true
+      - name: Run go vet
+        run: go vet ./...
       - name: Verify nofleet build and architecture boundaries
         run: |
           go vet -tags nofleet ./...
@@ -66,17 +289,41 @@ jobs:
           go build -tags nofleet -o /dev/null .
       - name: Verify security posture
         run: go run ./cmd/verify-posture -root .
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
-        with:
-          python-version: "3.15"
-      - name: Verify Python SDK
-        run: PYTHONPATH=sdk/python python3 -W error -m unittest discover -s sdk/python/tests -v
       - name: Verify production-coding onboarding example (--check)
-        run: ./examples/production-coding/run.sh --check
+        run: |
+          go build -o "${RUNNER_TEMP}/sandbox" .
+          SANDBOX_BIN="${RUNNER_TEMP}/sandbox" ./examples/production-coding/run.sh --check
       - name: Verify retained Product Phase 5 Desktop evidence
         run: go run ./cmd/verify-product-phase5-evidence -manifest docs/audits/product-phase-5-desktop-evidence.json
 
+  # Preserves the canonical `test` status check name for branch protection rules.
+  test:
+    needs: [changes, go-test-unit, go-checks]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify Go test & static gate outcomes
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          UNIT_RESULT: ${{ needs.go-test-unit.result }}
+          CHECKS_RESULT: ${{ needs.go-checks.result }}
+        run: |
+          echo "changes=${CHANGES_RESULT} go-test-unit=${UNIT_RESULT} go-checks=${CHECKS_RESULT}"
+          if [ "${CHANGES_RESULT}" != "success" ]; then
+            echo "ERROR: changes/docs-guard job failed (${CHANGES_RESULT})" >&2
+            exit 1
+          fi
+          for res in "${UNIT_RESULT}" "${CHECKS_RESULT}"; do
+            if [ "${res}" != "success" ] && [ "${res}" != "skipped" ]; then
+              echo "ERROR: Go verification failed (unit=${UNIT_RESULT}, checks=${CHECKS_RESULT})" >&2
+              exit 1
+            fi
+          done
+
   sdk-and-examples:
+    needs: [changes]
+    if: needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -87,6 +334,10 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "26"
+          cache: npm
+          cache-dependency-path: sdk/typescript/package-lock.json
+      - name: Verify Python SDK
+        run: PYTHONPATH=sdk/python python3 -W error -m unittest discover -s sdk/python/tests -v
       - name: Verify TypeScript SDK build, types, dist sync, and tests
         working-directory: sdk/typescript
         run: |
@@ -111,13 +362,11 @@ jobs:
           bash -n examples/curl-quickstart.sh
           bash -n examples/demo/run-workbench.sh
           bash -n examples/production-coding/run.sh
-          if grep -rn 'go run ./cmd/run-conformance' docs/ README*.md; then
-            echo "ERROR: docs must use VCS-built run-conformance instead of 'go run ./cmd/run-conformance'" >&2
-            exit 1
-          fi
 
   qualification-supervisor-runtime:
     name: qualification-supervisor-runtime (${{ matrix.os }})
+    needs: [changes]
+    if: needs.changes.outputs.qualification_supervisor == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
@@ -132,11 +381,12 @@ jobs:
         with:
           go-version: 1.26.8
           cache: true
-      - run: go mod download
       - name: Run real adapter helper-process matrix
         run: go test -race -shuffle=on -count=1 ./internal/qualificationsupervisor
 
   browser-provenance:
+    needs: [changes]
+    if: needs.changes.outputs.browser_provenance == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -160,6 +410,8 @@ jobs:
         run: go test -tags=integration -count=1 ./provider/browser/provenance/ghcli
 
   product-postgres-integration:
+    needs: [changes]
+    if: needs.changes.outputs.product_postgres == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -181,13 +433,14 @@ jobs:
         with:
           go-version: 1.26.8
           cache: true
-      - run: go mod download
       - name: Run Product PostgreSQL integration tests
         env:
           SANDBOX_PRODUCT_POSTGRES_URL: postgres://postgres:postgres-test-password@127.0.0.1:5432/sandbox_product?sslmode=disable
         run: go test -tags=integration -race -shuffle=on -count=1 ./product/adapter/postgres
 
   docker-integration:
+    needs: [changes]
+    if: needs.changes.outputs.docker_integration == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -196,13 +449,14 @@ jobs:
         with:
           go-version: 1.26.8
           cache: true
-      - run: go mod download
       - name: Run Docker integration test
         env:
           SANDBOX_DOCKER_INTEGRATION: "1"
         run: go test -tags=integration -count=1 ./cmd ./cmd/sandbox-egress-gateway ./driver/docker ./provider/lifecycle/driver/docker
 
   product-execution-integration:
+    needs: [changes]
+    if: needs.changes.outputs.product_execution == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -213,7 +467,6 @@ jobs:
         with:
           go-version: 1.26.8
           cache: true
-      - run: go mod download
       - name: Vet integration packages
         run: go vet -tags=integration ./cmd ./product/adapter/postgres
       - name: Run real-binary Product -> Provider Coding execution E2E (amd64)

@@ -2,8 +2,44 @@ name: Composable Linux E2E
 
 on:
   pull_request:
+    paths:
+      - 'internal/composable/**'
+      - 'server/**'
+      - 'driver/docker/**'
+      - 'driver/internal/**'
+      - 'instance/**'
+      - 'storage/workspace/**'
+      - 'profiles/**'
+      - 'examples/plugins/**'
+      - 'cmd/**'
+      - 'config/**'
+      - 'sdk/python/**'
+      - 'scripts/linux-composable-smoke.sh'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/composable-e2e.yml'
+      - '!**/*.md'
   push:
     branches: [main]
+    paths:
+      - 'internal/composable/**'
+      - 'server/**'
+      - 'driver/docker/**'
+      - 'driver/internal/**'
+      - 'instance/**'
+      - 'storage/workspace/**'
+      - 'profiles/**'
+      - 'examples/plugins/**'
+      - 'cmd/**'
+      - 'config/**'
+      - 'sdk/python/**'
+      - 'scripts/linux-composable-smoke.sh'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/composable-e2e.yml'
+      - '!**/*.md'
+  schedule:
+    - cron: '0 4 * * *'
   workflow_dispatch:
 
 permissions:

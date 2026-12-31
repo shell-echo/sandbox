@@ -130,8 +130,9 @@
 
 | 工作流 | 触发方式 | 验证范围与供应链声明 |
 | :--- | :--- | :--- |
-| `.github/workflows/ci.yml` | PR / `main` push 自动运行 | 锁定 Provider/Product 契约与一致性套件、`go test -race -shuffle=on`、`go vet`、`go run ./cmd/verify-posture -root .`、SDK/示例测试、PostgreSQL、Docker 与真实双进程 `product-execution-integration` E2E 测试 |
-| `.github/workflows/composable-e2e.yml` | PR / `main` push 自动运行 | 在 Linux 上执行 `scripts/linux-composable-smoke.sh` |
+| `.github/workflows/ci.yml` | PR / `main` push（按改动路径门控）+ 每日定时全量 | 锁定 Provider/Product 契约与一致性套件、4 分片并行 `go test -race -shuffle=on`、`go vet`、`nofleet` 与 `verify-posture`、SDK/示例测试，以及按路径触发的 PostgreSQL、Docker、macOS supervisor、GHCR 溯源与真实双进程 `product-execution-integration` E2E |
+| `.github/workflows/composable-e2e.yml` | PR / `main` push（Composable 相关路径）+ 每日定时 | 在 Linux 上执行 `scripts/linux-composable-smoke.sh` |
+| `.github/workflows/postgres-witness-integration.yml` | PR / `main` push（`gateway/**`）+ 每日定时 | 执行最小权限 PostgreSQL 见证表与 Valkey 回滚集成测试 |
 | `.github/workflows/application-image.yml` | 手动触发 | 生成 CycloneDX SBOM、SLSA 溯源、许可证合规清单、签名证据包并执行篡改负向校验；生产角色支持启动期 fail-closed 预检（`internal/artifactverify`） |
 | `.github/workflows/dockerhub.yml` | Tag 推送 / 手动验证 | 构建并校验多架构 Profile 镜像（`full`、`coding-dev`、`egress-gateway`、`vscode`、`jupyter`）。手动运行仅做本地构建与烟测，匹配 Tag 推送才发布至 Docker Hub 并核验摘要；配置了 `provenance: false`（**不宣称**与 `application-image.yml` 同等的 SLSA 溯源包） |
 

@@ -2,8 +2,22 @@ name: PostgreSQL Action-History Witness
 
 on:
   pull_request:
+    paths:
+      - 'gateway/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/postgres-witness-integration.yml'
+      - '!**/*.md'
   push:
     branches: [main]
+    paths:
+      - 'gateway/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/postgres-witness-integration.yml'
+      - '!**/*.md'
+  schedule:
+    - cron: '0 4 * * *'
   workflow_dispatch:
 
 permissions:
@@ -49,9 +63,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: Download Go modules
-        run: go mod download
 
       - name: Apply the witness migration and least-privilege test roles
         env:
