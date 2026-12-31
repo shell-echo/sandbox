@@ -105,6 +105,7 @@ var (
 type SessionState string
 
 const (
+	SessionHydrating   SessionState = "hydrating"
 	SessionActive      SessionState = "active"
 	SessionDraining    SessionState = "draining"
 	SessionReleased    SessionState = "released"
@@ -114,7 +115,34 @@ const (
 // IsValidSessionState reports whether s is a known WorkspaceSession state.
 func IsValidSessionState(s SessionState) bool {
 	switch s {
-	case SessionActive, SessionDraining, SessionReleased, SessionQuarantined:
+	case SessionHydrating, SessionActive, SessionDraining, SessionReleased, SessionQuarantined:
+		return true
+	default:
+		return false
+	}
+}
+
+// SyncState reports the durability/synchronization state of a workspace session
+// or observed workspace storage attachment.
+type SyncState string
+
+const (
+	SyncStateLocalOnly     SyncState = "local_only"
+	SyncStateHydrated      SyncState = "hydrated"
+	SyncStateSyncing       SyncState = "syncing"
+	SyncStateCommitted     SyncState = "committed"
+	SyncStateCommitPending SyncState = "commit_pending"
+	SyncStateConflict      SyncState = "conflict"
+	SyncStateFenced        SyncState = "fenced"
+	SyncStateQuarantined   SyncState = "quarantined"
+)
+
+// IsValidSyncState reports whether s is a known SyncState value.
+func IsValidSyncState(s SyncState) bool {
+	switch s {
+	case SyncStateLocalOnly, SyncStateHydrated, SyncStateSyncing,
+		SyncStateCommitted, SyncStateCommitPending, SyncStateConflict,
+		SyncStateFenced, SyncStateQuarantined:
 		return true
 	default:
 		return false
@@ -155,25 +183,35 @@ type SessionMember struct {
 }
 
 // WorkspaceSession owns storage access for a multi-slot Composable Workspace on
-// docker_volume or posix backends. At most one active owner (ActiveInstanceID
-// XOR ActiveSessionID) may hold a physical WorkspaceRecord at any time.
+// docker_volume, posix, or multi-slot s3 backends. At most one active owner
+// (ActiveInstanceID XOR ActiveSessionID) may hold a physical WorkspaceRecord at
+// any time.
 type WorkspaceSession struct {
-	SessionID        string                    `json:"session_id"`
-	WorkspaceID      string                    `json:"workspace_id"`
-	LogicalID        string                    `json:"logical_id"`
-	OwnerSubject     string                    `json:"owner_subject,omitempty"`
-	TenantID         string                    `json:"tenant_id"`
-	Namespace        string                    `json:"namespace"`
-	VolumeName       string                    `json:"volume_name"`
-	Backend          BackendKind               `json:"backend"`
-	StorageProfileID string                    `json:"storage_profile_id"`
-	FormatVersion    uint32                    `json:"format_version"`
-	Generation       uint64                    `json:"generation"`
-	Fence            uint64                    `json:"fence"`
-	State            SessionState              `json:"state"`
-	Members          map[string]*SessionMember `json:"members"`
-	CreatedAt        time.Time                 `json:"created_at"`
-	UpdatedAt        time.Time                 `json:"updated_at"`
+	SessionID               string                    `json:"session_id"`
+	WorkspaceID             string                    `json:"workspace_id"`
+	LogicalID               string                    `json:"logical_id"`
+	OwnerSubject            string                    `json:"owner_subject,omitempty"`
+	TenantID                string                    `json:"tenant_id"`
+	Namespace               string                    `json:"namespace"`
+	VolumeName              string                    `json:"volume_name"`
+	Backend                 BackendKind               `json:"backend"`
+	StorageProfileID        string                    `json:"storage_profile_id"`
+	FormatVersion           uint32                    `json:"format_version"`
+	Generation              uint64                    `json:"generation"`
+	Fence                   uint64                    `json:"fence"`
+	State                   SessionState              `json:"state"`
+	BaseRevision            string                    `json:"base_revision,omitempty"`
+	BaseETag                string                    `json:"base_etag,omitempty"`
+	SnapshotDigest          string                    `json:"snapshot_digest,omitempty"`
+	MaterializationComplete bool                      `json:"materialization_complete,omitempty"`
+	WritePossible           bool                      `json:"write_possible,omitempty"`
+	PendingCommit           *PendingCommit            `json:"pending_commit,omitempty"`
+	ChunkManifestID         string                    `json:"chunk_manifest_id,omitempty"`
+	LastFlushedAt           *time.Time                `json:"last_flushed_at,omitempty"`
+	SyncState               SyncState                 `json:"sync_state,omitempty"`
+	Members                 map[string]*SessionMember `json:"members"`
+	CreatedAt               time.Time                 `json:"created_at"`
+	UpdatedAt               time.Time                 `json:"updated_at"`
 }
 
 // RecoveryLabels builds the non-sensitive Docker recovery labels for members of s.

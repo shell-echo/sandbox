@@ -346,3 +346,393 @@ func itoa(v int) string {
 	}
 	return string(buf[i:])
 }
+
+type fakeMultiSlotS3Backend struct {
+	enabled         bool
+	hydrateCalls    int
+	flushCalls      int
+	cleanupCalls    int
+	prepareCalls    int
+	hydrateErr      error
+	flushErr        error
+	cleanupErr      error
+	onHydrate       func(sess *workspace.WorkspaceSession, rec *workspace.WorkspaceRecord, hooks workspace.HydrateHooks) error
+	onFlush         func(sess *workspace.WorkspaceSession, rec *workspace.WorkspaceRecord, hooks workspace.CommitHooks) error
+	profileOverride string
+}
+
+func (f *fakeMultiSlotS3Backend) Kind() workspace.BackendKind { return workspace.BackendS3 }
+func (f *fakeMultiSlotS3Backend) StorageProfileID() string {
+	if f.profileOverride != "" {
+		return f.profileOverride
+	}
+	return workspace.DeriveStorageProfileID(workspace.BackendS3, "fake-multislot")
+}
+func (f *fakeMultiSlotS3Backend) PrepareMount(_ context.Context, b workspace.Binding) (instance.WorkspaceMountPlan, error) {
+	f.prepareCalls++
+	return instance.WorkspaceMountPlan{
+		Kind:   instance.WorkspaceMountBind,
+		Source: "/tmp/fake-s3-mounts/" + b.AttachmentID,
+		Target: instance.WorkspaceTargetPath,
+		Labels: b.RecoveryLabels(),
+	}, nil
+}
+func (f *fakeMultiSlotS3Backend) ValidateMountEvidence(_ context.Context, b workspace.Binding, ev instance.WorkspaceMountEvidence) error {
+	if !ev.Present || ev.Kind != instance.WorkspaceMountBind || ev.Source != "/tmp/fake-s3-mounts/"+b.AttachmentID {
+		return instance.ErrOwnershipMismatch
+	}
+	return nil
+}
+func (f *fakeMultiSlotS3Backend) Hydrate(context.Context, *workspace.Binding, *workspace.WorkspaceRecord, workspace.HydrateHooks) error {
+	return nil
+}
+func (f *fakeMultiSlotS3Backend) Commit(context.Context, *workspace.Binding, *workspace.WorkspaceRecord, workspace.CommitHooks) error {
+	return nil
+}
+func (f *fakeMultiSlotS3Backend) CleanupOnAbort(context.Context, workspace.Binding) error { return nil }
+func (f *fakeMultiSlotS3Backend) CleanupAfterRemove(context.Context, workspace.Binding) error {
+	return nil
+}
+func (f *fakeMultiSlotS3Backend) SupportsMultiSlotSession() bool { return f.enabled }
+func (f *fakeMultiSlotS3Backend) HydrateSession(_ context.Context, sess *workspace.WorkspaceSession, rec *workspace.WorkspaceRecord, hooks workspace.HydrateHooks) error {
+	f.hydrateCalls++
+	if f.onHydrate != nil {
+		return f.onHydrate(sess, rec, hooks)
+	}
+	if f.hydrateErr != nil {
+		return f.hydrateErr
+	}
+	sess.ChunkManifestID = "cm-init-1"
+	return nil
+}
+func (f *fakeMultiSlotS3Backend) FlushSession(_ context.Context, sess *workspace.WorkspaceSession, rec *workspace.WorkspaceRecord, hooks workspace.CommitHooks) error {
+	f.flushCalls++
+	if f.onFlush != nil {
+		return f.onFlush(sess, rec, hooks)
+	}
+	if f.flushErr != nil {
+		return f.flushErr
+	}
+	commitID := "c-" + itoa(f.flushCalls) + "-deadbeef"
+	manifestKey := "prefix/" + workspace.DeriveScopeHash(sess.Namespace) + "/" + sess.WorkspaceID + "/manifests/" + commitID + ".json"
+	digest := "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	if hooks.PersistPendingCommit != nil {
+		if err := hooks.PersistPendingCommit(context.Background(), workspace.PendingCommit{
+			CommitID:         commitID,
+			ArchiveDigest:    digest,
+			ManifestKey:      manifestKey,
+			ExpectedBaseETag: sess.BaseETag,
+		}); err != nil {
+			return err
+		}
+	}
+	etag := `"0123456789abcdef0123456789abcde` + itoa(f.flushCalls) + `"`
+	sess.BaseRevision = commitID
+	sess.BaseETag = etag
+	sess.SnapshotDigest = digest
+	sess.ChunkManifestID = "cm-flush-" + itoa(f.flushCalls)
+	rec.Initialized = true
+	rec.RemoteObserved = true
+	rec.LastCommitID = commitID
+	rec.LastETag = etag
+	return nil
+}
+func (f *fakeMultiSlotS3Backend) CleanupSessionScratch(context.Context, workspace.WorkspaceSession) error {
+	f.cleanupCalls++
+	return f.cleanupErr
+}
+
+func TestSessionLifecycleBackendOpenAttachFlushCloseAndRegistryValidation(t *testing.T) {
+	ctx := context.Background()
+	regPath := filepath.Join(t.TempDir(), "bindings.json")
+	reg, err := workspace.OpenRegistry(regPath)
+	if err != nil {
+		t.Fatalf("OpenRegistry: %v", err)
+	}
+	defer func() { _ = reg.Close() }()
+
+	// Disabled SessionLifecycleBackend fails closed.
+	disabled := &fakeMultiSlotS3Backend{enabled: false}
+	mgrDisabled, err := workspace.NewManager("ns-s3", disabled, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mgrDisabled.SupportsMultiSlotSessions() {
+		t.Fatal("expected SupportsMultiSlotSessions=false when SupportsMultiSlotSession() is false")
+	}
+	if _, err := mgrDisabled.OpenSession(ctx, "ws-s3", "alice", "t1"); !errors.Is(err, workspace.ErrMultiSlotUnsupported) {
+		t.Fatalf("expected ErrMultiSlotUnsupported, got %v", err)
+	}
+
+	// Enabled SessionLifecycleBackend hydrates under lock before marking SessionActive.
+	now := time.Date(2026, 12, 31, 4, 0, 0, 0, time.UTC)
+	var stateDuringHydrate workspace.SessionState
+	var matDuringHydrate bool
+	backend := &fakeMultiSlotS3Backend{enabled: true}
+	backend.onHydrate = func(sess *workspace.WorkspaceSession, rec *workspace.WorkspaceRecord, _ workspace.HydrateHooks) error {
+		cur, ok := reg.GetSession(sess.SessionID)
+		if !ok {
+			return errors.New("session not persisted before HydrateSession")
+		}
+		stateDuringHydrate = cur.State
+		matDuringHydrate = cur.MaterializationComplete
+		sess.ChunkManifestID = "cm-hydrated-1"
+		return nil
+	}
+	mgr, err := workspace.NewManager("ns-s3", backend, reg, workspace.WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !mgr.SupportsMultiSlotSessions() {
+		t.Fatal("expected SupportsMultiSlotSessions=true for enabled SessionLifecycleBackend")
+	}
+
+	sess, err := mgr.OpenSession(ctx, "ws-cloud", "alice", "tenant-1")
+	if err != nil {
+		t.Fatalf("OpenSession: %v", err)
+	}
+	if stateDuringHydrate != workspace.SessionHydrating || matDuringHydrate {
+		t.Fatalf("during HydrateSession got state=%s mat=%v, want hydrating/false", stateDuringHydrate, matDuringHydrate)
+	}
+	if sess.State != workspace.SessionActive || !sess.MaterializationComplete || sess.WritePossible || sess.SyncState != workspace.SyncStateHydrated || sess.ChunkManifestID != "cm-hydrated-1" {
+		t.Fatalf("unexpected active session after OpenSession: %+v", sess)
+	}
+
+	// RO attach must NOT flip WritePossible to true.
+	planRO, err := mgr.AttachSessionMember(ctx, sess.SessionID, "slot-ro", "browser", 1, true)
+	if err != nil {
+		t.Fatalf("AttachSessionMember RO: %v", err)
+	}
+	gotRO, _ := reg.GetSession(sess.SessionID)
+	if gotRO.WritePossible {
+		t.Fatal("RO attach must not set WritePossible=true")
+	}
+	if err := mgr.ConfirmSessionMemberActive(ctx, sess.SessionID, "slot-ro", instance.WorkspaceMountEvidence{
+		Present: true, Kind: planRO.Kind, Source: planRO.Source, Target: planRO.Target, ReadWrite: false, Labels: planRO.Labels,
+	}); err != nil {
+		t.Fatalf("ConfirmSessionMemberActive RO: %v", err)
+	}
+
+	// RW attach MUST durably set WritePossible=true BEFORE returning mount plan.
+	planRW, err := mgr.AttachSessionMember(ctx, sess.SessionID, "slot-rw", "coding", 2, false)
+	if err != nil {
+		t.Fatalf("AttachSessionMember RW: %v", err)
+	}
+	gotRW, _ := reg.GetSession(sess.SessionID)
+	if !gotRW.WritePossible {
+		t.Fatal("RW attach must durably set WritePossible=true")
+	}
+	if err := mgr.ConfirmSessionMemberActive(ctx, sess.SessionID, "slot-rw", instance.WorkspaceMountEvidence{
+		Present: true, Kind: planRW.Kind, Source: planRW.Source, Target: planRW.Target, ReadWrite: true, Labels: planRW.Labels,
+	}); err != nil {
+		t.Fatalf("ConfirmSessionMemberActive RW on uninitialized S3 workspace: %v", err)
+	}
+
+	// Mid-session FlushSession while RW slot is active commits and retains WritePossible=true!
+	now = now.Add(5 * time.Minute)
+	if err := mgr.FlushSession(ctx, sess.SessionID); err != nil {
+		t.Fatalf("FlushSession mid-session: %v", err)
+	}
+	flushed, _ := reg.GetSession(sess.SessionID)
+	if flushed.SyncState != workspace.SyncStateCommitted || flushed.LastFlushedAt == nil || !flushed.WritePossible || flushed.PendingCommit != nil {
+		t.Fatalf("unexpected session after mid-session FlushSession: %+v", flushed)
+	}
+
+	// Verify S3 session survives persistence reload from disk.
+	if err := reg.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reg2, err := workspace.OpenRegistry(regPath)
+	if err != nil {
+		t.Fatalf("OpenRegistry reload S3 session: %v", err)
+	}
+	defer func() { _ = reg2.Close() }()
+	reloaded, ok := reg2.GetSession(sess.SessionID)
+	if !ok || reloaded.Backend != workspace.BackendS3 || reloaded.ChunkManifestID != "cm-flush-1" || reloaded.LastFlushedAt == nil {
+		t.Fatalf("unexpected reloaded S3 session: ok=%v sess=%+v", ok, reloaded)
+	}
+
+	mgr2, err := workspace.NewManager("ns-s3", backend, reg2, workspace.WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr2.DetachSessionMember(ctx, sess.SessionID, "slot-ro"); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr2.DetachSessionMember(ctx, sess.SessionID, "slot-rw"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Transient flush failure on CloseSession -> commit_pending, retains session & skips cleanup.
+	backend.flushErr = errors.New("transient s3 503")
+	if err := mgr2.CloseSession(ctx, sess.SessionID); err == nil {
+		t.Fatal("expected CloseSession to fail on transient flush error")
+	}
+	if backend.cleanupCalls != 0 {
+		t.Fatalf("CleanupSessionScratch called %d times on failed flush, want 0", backend.cleanupCalls)
+	}
+	pendingSess, ok := reg2.GetSession(sess.SessionID)
+	if !ok || pendingSess.SyncState != workspace.SyncStateCommitPending || !pendingSess.WritePossible {
+		t.Fatalf("expected commit_pending session retained, got ok=%v sess=%+v", ok, pendingSess)
+	}
+
+	// Retry CloseSession after transient error clears -> commits, cleans scratch, releases session!
+	backend.flushErr = nil
+	if err := mgr2.CloseSession(ctx, sess.SessionID); err != nil {
+		t.Fatalf("CloseSession retry: %v", err)
+	}
+	if backend.cleanupCalls != 1 {
+		t.Fatalf("cleanupCalls = %d, want 1", backend.cleanupCalls)
+	}
+	if _, still := reg2.GetSession(sess.SessionID); still {
+		t.Fatal("session should be removed after confirmed CloseSession")
+	}
+}
+
+func TestRegistryValidationRejectsMalformedS3Sessions(t *testing.T) {
+	dir := t.TempDir()
+	ns := "ns-s3-val"
+	vol := workspace.DeriveComposableVolumeName(ns, "tenant-1", "ws-1")
+	wsID := workspace.DeriveWorkspaceID(ns, vol)
+	scopeHash := workspace.DeriveScopeHash(ns)
+	validManifest := "prefix/" + scopeHash + "/" + wsID + "/manifests/c-1-abc.json"
+	validDigest := "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+	type doc struct {
+		Version    int                           `json:"version"`
+		Bindings   []*workspace.Binding          `json:"bindings"`
+		Workspaces []*workspace.WorkspaceRecord  `json:"workspaces"`
+		Sessions   []*workspace.WorkspaceSession `json:"sessions"`
+	}
+	baseline := func() doc {
+		return doc{
+			Version: 2,
+			Workspaces: []*workspace.WorkspaceRecord{{
+				WorkspaceID:      wsID,
+				Namespace:        ns,
+				VolumeName:       vol,
+				Backend:          workspace.BackendS3,
+				StorageProfileID: "prof-s3",
+				ActiveSessionID:  "sess-1",
+				Generation:       1,
+				Fence:            1,
+			}},
+			Sessions: []*workspace.WorkspaceSession{{
+				SessionID:               "sess-1",
+				WorkspaceID:             wsID,
+				LogicalID:               "ws-1",
+				TenantID:                "tenant-1",
+				Namespace:               ns,
+				VolumeName:              vol,
+				Backend:                 workspace.BackendS3,
+				StorageProfileID:        "prof-s3",
+				FormatVersion:           workspace.FormatVersionV1,
+				Generation:              1,
+				Fence:                   1,
+				State:                   workspace.SessionActive,
+				BaseETag:                `"0123456789abcdef"`,
+				SnapshotDigest:          validDigest,
+				MaterializationComplete: true,
+				WritePossible:           true,
+				ChunkManifestID:         "cm-sess-1",
+				SyncState:               workspace.SyncStateHydrated,
+				Members:                 map[string]*workspace.SessionMember{},
+			}},
+		}
+	}
+	writeAndOpen := func(name string, d doc) error {
+		raw, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(dir, name+".json")
+		if err := os.WriteFile(p, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r, err := workspace.OpenRegistry(p)
+		if r != nil {
+			_ = r.Close()
+		}
+		return err
+	}
+
+	if err := writeAndOpen("baseline", baseline()); err != nil {
+		t.Fatalf("valid S3 session baseline failed: %v", err)
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(*doc)
+	}{
+		{"invalid_sync_state", func(d *doc) { d.Sessions[0].SyncState = "bogus" }},
+		{"weak_base_etag", func(d *doc) { d.Sessions[0].BaseETag = `W/"abc"` }},
+		{"bad_snapshot_digest", func(d *doc) { d.Sessions[0].SnapshotDigest = "md5:1234" }},
+		{"bad_chunk_manifest_id", func(d *doc) { d.Sessions[0].ChunkManifestID = "../escape" }},
+		{"hydrating_with_mat_true", func(d *doc) {
+			d.Sessions[0].State = workspace.SessionHydrating
+			d.Sessions[0].MaterializationComplete = true
+		}},
+		{"active_s3_without_mat", func(d *doc) { d.Sessions[0].MaterializationComplete = false }},
+		{"commit_pending_without_write_possible", func(d *doc) {
+			d.Sessions[0].SyncState = workspace.SyncStateCommitPending
+			d.Sessions[0].WritePossible = false
+		}},
+		{"pending_commit_outside_scope", func(d *doc) {
+			d.Sessions[0].PendingCommit = &workspace.PendingCommit{
+				CommitID:         "c-1-abc",
+				ArchiveDigest:    validDigest,
+				ManifestKey:      "other/manifests/c-1-abc.json",
+				ExpectedBaseETag: `"0123456789abcdef"`,
+			}
+		}},
+		{"pending_commit_etag_mismatch", func(d *doc) {
+			d.Sessions[0].PendingCommit = &workspace.PendingCommit{
+				CommitID:         "c-1-abc",
+				ArchiveDigest:    validDigest,
+				ManifestKey:      validManifest,
+				ExpectedBaseETag: `"other-etag"`,
+			}
+		}},
+		{"pending_commit_on_posix", func(d *doc) {
+			d.Workspaces[0].Backend = workspace.BackendPOSIX
+			d.Sessions[0].Backend = workspace.BackendPOSIX
+			d.Sessions[0].PendingCommit = &workspace.PendingCommit{
+				CommitID:         "c-1-abc",
+				ArchiveDigest:    validDigest,
+				ManifestKey:      validManifest,
+				ExpectedBaseETag: `"0123456789abcdef"`,
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := baseline()
+			tc.mutate(&d)
+			if err := writeAndOpen(tc.name, d); err == nil {
+				t.Fatalf("expected OpenRegistry to reject mutation %s", tc.name)
+			}
+		})
+	}
+}
+
+func TestFlushSessionNoOpOnLocalBackends(t *testing.T) {
+	ctx := context.Background()
+	reg, err := workspace.OpenRegistry("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr, err := workspace.NewManager("default", dockervolume.New(), reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := mgr.OpenSession(ctx, "ws-local", "u1", "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.FlushSession(ctx, sess.SessionID); err != nil {
+		t.Fatalf("FlushSession on docker_volume: %v", err)
+	}
+	if err := mgr.CloseSession(ctx, sess.SessionID); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -18,11 +18,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/shell-echo/sandbox/instance"
 	"github.com/shell-echo/sandbox/internal/s3client"
 	"github.com/shell-echo/sandbox/storage/workspace"
+	"github.com/shell-echo/sandbox/storage/workspace/chunkstore"
 	"github.com/shell-echo/sandbox/storage/workspace/snapshot"
 )
 
@@ -43,20 +46,49 @@ type Config struct {
 	Limits                 snapshot.Limits
 	MaxConcurrentTransfers int
 	Now                    func() time.Time
+
+	// Optional multi-slot chunkstore configuration (safe defaults when zero).
+	ChunkSize              int
+	ChunkCacheMaxBytes     int64
+	ChunkCacheWatermarkPct int
+	ChunkCacheTTL          time.Duration
+	ChunkSubPrefix         string
+	DisableMultiSlot       bool
 }
 
-// Backend implements workspace.Backend over an S3-compatible object store with
-// os.OpenRoot-confined local scratch directories under ScratchRoot.
+// Backend implements workspace.Backend, workspace.SessionLifecycleBackend,
+// workspace.SessionSnapshotBackend, and workspace.StorageTelemetryBackend over
+// an S3-compatible object store with os.OpenRoot-confined local scratch
+// directories under ScratchRoot.
 type Backend struct {
-	client         *s3client.Client
-	scratchRoot    string
-	profileID      string
-	leafDirPerm    os.FileMode
-	hydrateTimeout time.Duration
-	flushTimeout   time.Duration
-	limits         snapshot.Limits
-	transferSem    chan struct{}
-	now            func() time.Time
+	client             *s3client.Client
+	scratchRoot        string
+	profileID          string
+	leafDirPerm        os.FileMode
+	hydrateTimeout     time.Duration
+	flushTimeout       time.Duration
+	limits             snapshot.Limits
+	transferSem        chan struct{}
+	now                func() time.Time
+	multiSlotEnabled   bool
+	chunkSize          int
+	chunkCacheMaxBytes int64
+	chunkOrigin        *deltaS3ChunkOrigin
+	chunkStore         *chunkstore.Store
+	hydrator           *chunkstore.MultiSlotHydrator
+
+	pinMu             sync.Mutex
+	sessionPins       map[string]*activeSessionPin
+	manifestPinCounts map[string]int
+
+	hydrateFlightMu sync.Mutex
+	hydrateFlights  map[string]*hydrateSessionCall
+
+	hydrateOps       atomic.Int64
+	flushOps         atomic.Int64
+	flushFailures    atomic.Int64
+	conflictCount    atomic.Int64
+	quarantinedCount atomic.Int64
 }
 
 // New validates cfg, verifies workload UID/GID directory access, prepares
@@ -109,17 +141,64 @@ func New(cfg Config) (*Backend, error) {
 		nowFn = func() time.Time { return time.Now().UTC() }
 	}
 
+	chunkSize := cfg.ChunkSize
+	if chunkSize <= 0 {
+		chunkSize = chunkstore.DefaultChunkBytes
+	}
+	cacheMaxBytes := cfg.ChunkCacheMaxBytes
+	if cacheMaxBytes <= 0 {
+		cacheMaxBytes = defaultChunkCacheMaxBytes
+	}
+	watermarkPct := cfg.ChunkCacheWatermarkPct
+	if watermarkPct <= 0 {
+		watermarkPct = chunkstore.DefaultWatermarkPct
+	}
+	cacheTTL := cfg.ChunkCacheTTL
+	if cacheTTL <= 0 {
+		cacheTTL = chunkstore.DefaultCacheTTL
+	}
+	subPrefix := strings.TrimSpace(cfg.ChunkSubPrefix)
+	if subPrefix == "" {
+		subPrefix = defaultChunkSubPrefix
+	}
+	chunkOrigin, err := newDeltaS3ChunkOrigin(cfg.Client, subPrefix)
+	if err != nil {
+		return nil, fmt.Errorf("initialize s3 chunkstore origin: %w", err)
+	}
+	chunkStore, err := chunkstore.NewStore(chunkOrigin, chunkSize, chunkstore.CacheConfig{
+		MaxBytes:     cacheMaxBytes,
+		WatermarkPct: watermarkPct,
+		TTL:          cacheTTL,
+		Now:          nowFn,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("initialize s3 chunkstore cache: %w", err)
+	}
+	hydrator, err := chunkstore.NewMultiSlotHydrator(chunkStore)
+	if err != nil {
+		return nil, fmt.Errorf("initialize s3 multi-slot hydrator: %w", err)
+	}
+
 	profileParts := append(cfg.Client.ProfileComponents(), cfg.ScratchRoot, "scratch-v1")
 	return &Backend{
-		client:         cfg.Client,
-		scratchRoot:    cfg.ScratchRoot,
-		profileID:      workspace.DeriveStorageProfileID(workspace.BackendS3, profileParts...),
-		leafDirPerm:    leafPerm,
-		hydrateTimeout: hydrateTimeout,
-		flushTimeout:   flushTimeout,
-		limits:         cfg.Limits.Normalized(),
-		transferSem:    make(chan struct{}, concurrency),
-		now:            nowFn,
+		client:             cfg.Client,
+		scratchRoot:        cfg.ScratchRoot,
+		profileID:          workspace.DeriveStorageProfileID(workspace.BackendS3, profileParts...),
+		leafDirPerm:        leafPerm,
+		hydrateTimeout:     hydrateTimeout,
+		flushTimeout:       flushTimeout,
+		limits:             cfg.Limits.Normalized(),
+		transferSem:        make(chan struct{}, concurrency),
+		now:                nowFn,
+		multiSlotEnabled:   !cfg.DisableMultiSlot,
+		chunkSize:          chunkSize,
+		chunkCacheMaxBytes: cacheMaxBytes,
+		chunkOrigin:        chunkOrigin,
+		chunkStore:         chunkStore,
+		hydrator:           hydrator,
+		sessionPins:        make(map[string]*activeSessionPin),
+		manifestPinCounts:  make(map[string]int),
+		hydrateFlights:     make(map[string]*hydrateSessionCall),
 	}, nil
 }
 
@@ -167,7 +246,7 @@ func (b *Backend) ValidateMountEvidence(ctx context.Context, binding workspace.B
 	}
 	expectedHost := filepath.Join(b.scratchRoot, filepath.FromSlash(relMount))
 	if !evidence.Present || evidence.Kind != instance.WorkspaceMountBind || filepath.Clean(evidence.Source) != expectedHost {
-		return fmt.Errorf("s3 scratch bind mount source mismatch")
+		return fmt.Errorf("%w: s3 scratch bind mount source mismatch", instance.ErrOwnershipMismatch)
 	}
 	rootFS, err := os.OpenRoot(b.scratchRoot)
 	if err != nil {
@@ -175,8 +254,14 @@ func (b *Backend) ValidateMountEvidence(ctx context.Context, binding workspace.B
 	}
 	defer rootFS.Close()
 	info, err := rootFS.Lstat(relMount)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("s3 scratch mount directory missing or replaced")
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: s3 scratch mount directory missing", instance.ErrOwnershipMismatch)
+		}
+		return fmt.Errorf("lstat s3 scratch mount directory: %w", err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: s3 scratch mount directory replaced", instance.ErrOwnershipMismatch)
 	}
 	return nil
 }
@@ -184,7 +269,12 @@ func (b *Backend) ValidateMountEvidence(ctx context.Context, binding workspace.B
 // Hydrate downloads the remote HEAD snapshot into an os.OpenRoot-confined
 // staging area, verifies strong ETag, byte size, and SHA-256 through EOF,
 // extracts safely, and publishes into the container's stable mount path.
-func (b *Backend) Hydrate(ctx context.Context, binding *workspace.Binding, record *workspace.WorkspaceRecord, hooks workspace.HydrateHooks) error {
+// It supports both legacy FormatVersionV1 monolithic .tar HEADs and
+// FormatVersionV2 chunked manifests seamlessly.
+func (b *Backend) Hydrate(ctx context.Context, binding *workspace.Binding, record *workspace.WorkspaceRecord, hooks workspace.HydrateHooks) (retErr error) {
+	b.hydrateOps.Add(1)
+	defer func() { b.recordHydrateResult(retErr) }()
+
 	release, err := b.acquireTransfer(ctx)
 	if err != nil {
 		return err
@@ -247,12 +337,28 @@ func (b *Backend) Hydrate(ctx context.Context, binding *workspace.Binding, recor
 	if err := decodeStrictJSON(headBytes, &head); err != nil {
 		return fmt.Errorf("%w: invalid remote HEAD JSON: %v", workspace.ErrQuarantined, err)
 	}
-	if head.FormatVersion != snapshot.FormatVersionV1 || head.CommitID == "" || !isValidDigest(head.ArchiveSHA256) {
+	if (head.FormatVersion != snapshot.FormatVersionV1 && head.FormatVersion != FormatVersionV2) ||
+		head.CommitID == "" || !isValidDigest(head.ArchiveSHA256) {
 		return fmt.Errorf("%w: remote HEAD metadata is invalid", workspace.ErrQuarantined)
 	}
 	expectedManifestKey := wsPrefix + "/manifests/" + head.CommitID + ".json"
 	if head.ManifestKey != expectedManifestKey {
 		return fmt.Errorf("%w: remote HEAD manifest key outside workspace scope", workspace.ErrQuarantined)
+	}
+
+	if head.FormatVersion == FormatVersionV2 {
+		digest, err := b.hydrateV2IntoMount(opCtx, rootFS, relMount, binding.AttachmentID, head, false)
+		if err != nil {
+			return err
+		}
+		binding.BaseRevision = head.CommitID
+		binding.BaseETag = headMeta.ETag
+		binding.SnapshotDigest = digest
+		record.Initialized = true
+		record.RemoteObserved = true
+		record.LastCommitID = head.CommitID
+		record.LastETag = headMeta.ETag
+		return nil
 	}
 
 	manifestBytes, _, err := b.client.GetObjectBounded(opCtx, head.ManifestKey, maxControlJSONBytes)
@@ -332,7 +438,10 @@ func (b *Backend) Hydrate(ctx context.Context, binding *workspace.Binding, recor
 // immutable snapshot object exists with verified full SHA-256 (P0-R3), durably
 // records PendingCommit before updating remote HEAD (P1-R1), and performs a
 // conditional CAS update of HEAD.
-func (b *Backend) Commit(ctx context.Context, binding *workspace.Binding, record *workspace.WorkspaceRecord, hooks workspace.CommitHooks) error {
+func (b *Backend) Commit(ctx context.Context, binding *workspace.Binding, record *workspace.WorkspaceRecord, hooks workspace.CommitHooks) (retErr error) {
+	b.flushOps.Add(1)
+	defer func() { b.recordFlushResult(retErr) }()
+
 	release, err := b.acquireTransfer(ctx)
 	if err != nil {
 		return err
@@ -583,7 +692,7 @@ func (b *Backend) checkPendingCommitOnHead(ctx context.Context, headKey string, 
 	if err := decodeStrictJSON(data, &ptr); err != nil {
 		return s3client.ObjectMeta{}, false, fmt.Errorf("%w: invalid remote HEAD JSON during recovery", workspace.ErrQuarantined)
 	}
-	if ptr.FormatVersion != snapshot.FormatVersionV1 {
+	if ptr.FormatVersion != snapshot.FormatVersionV1 && ptr.FormatVersion != FormatVersionV2 {
 		return s3client.ObjectMeta{}, false, fmt.Errorf("%w: unsupported remote HEAD format version %d during recovery", workspace.ErrQuarantined, ptr.FormatVersion)
 	}
 	if ptr.CommitID == pending.CommitID &&

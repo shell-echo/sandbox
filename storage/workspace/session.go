@@ -24,6 +24,17 @@ type SessionSnapshotBackend interface {
 	RestoreWorkspace(ctx context.Context, binding Binding, src io.Reader) (snapshot.RestoreStats, error)
 }
 
+// SessionLifecycleBackend is a focused optional interface implemented by
+// workspace backends (such as S3 with chunkstore) that support multi-slot
+// WorkspaceSession sharing with explicit hydration, durable delta flushing,
+// and scratch cleanup.
+type SessionLifecycleBackend interface {
+	SupportsMultiSlotSession() bool
+	HydrateSession(ctx context.Context, session *WorkspaceSession, record *WorkspaceRecord, hooks HydrateHooks) error
+	FlushSession(ctx context.Context, session *WorkspaceSession, record *WorkspaceRecord, hooks CommitHooks) error
+	CleanupSessionScratch(ctx context.Context, session WorkspaceSession) error
+}
+
 // SupportsSnapshots reports whether the active workspace backend implements
 // SessionSnapshotBackend.
 func (m *Manager) SupportsSnapshots() bool {
@@ -58,6 +69,9 @@ func (m *Manager) ArchiveSession(ctx context.Context, sessionID string, dst io.W
 	if sess.State != SessionActive {
 		return snapshot.ArchiveStats{}, fmt.Errorf("%w: session %q is %s", instance.ErrWorkspaceBusy, sessionID, sess.State)
 	}
+	if sess.Backend == BackendS3 && !sess.MaterializationComplete {
+		return snapshot.ArchiveStats{}, fmt.Errorf("%w: session %q materialization is incomplete", instance.ErrWorkspaceProtected, sessionID)
+	}
 	if err := m.checkProfileMatch(sess.Backend, sess.Namespace, sess.StorageProfileID); err != nil {
 		return snapshot.ArchiveStats{}, err
 	}
@@ -91,10 +105,35 @@ func (m *Manager) RestoreSession(ctx context.Context, sessionID string, src io.R
 	if sess.State != SessionActive {
 		return snapshot.RestoreStats{}, fmt.Errorf("%w: session %q is %s", instance.ErrWorkspaceBusy, sessionID, sess.State)
 	}
+	if sess.Backend == BackendS3 {
+		if !sess.MaterializationComplete || sess.PendingCommit != nil || isProtectedSyncState(sess.SyncState) {
+			return snapshot.RestoreStats{}, fmt.Errorf("%w: session %q cannot restore snapshot in sync state %s", instance.ErrWorkspaceProtected, sessionID, sess.SyncState)
+		}
+	}
 	if err := m.checkProfileMatch(sess.Backend, sess.Namespace, sess.StorageProfileID); err != nil {
 		return snapshot.RestoreStats{}, err
 	}
-	return snapBackend.RestoreWorkspace(ctx, sessionSyntheticBinding(sess), src)
+	stats, err := snapBackend.RestoreWorkspace(ctx, sessionSyntheticBinding(sess), src)
+	if err != nil {
+		return snapshot.RestoreStats{}, err
+	}
+	if sess.Backend == BackendS3 {
+		if txErr := m.registry.TransactFull(ctx, func(_ map[string]*Binding, _ map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
+			cur, exists := sessions[sessionID]
+			if !exists {
+				return fmt.Errorf("%w: workspace session %q", instance.ErrNotFound, sessionID)
+			}
+			cur.WritePossible = true
+			if cur.SyncState == SyncStateCommitted || cur.SyncState == "" {
+				cur.SyncState = SyncStateHydrated
+			}
+			cur.UpdatedAt = m.now()
+			return nil
+		}); txErr != nil {
+			return snapshot.RestoreStats{}, txErr
+		}
+	}
+	return stats, nil
 }
 
 // BackendKind returns the active storage backend kind managed by m.
@@ -103,17 +142,27 @@ func (m *Manager) BackendKind() BackendKind {
 }
 
 // SupportsMultiSlotSessions reports whether the active storage backend supports
-// Phase 1 WorkspaceSession multi-slot sharing (docker_volume and posix only;
-// s3 remains single-instance exclusive).
+// multi-slot WorkspaceSession sharing: docker_volume, posix, or any backend
+// implementing SessionLifecycleBackend with SupportsMultiSlotSession() == true.
 func (m *Manager) SupportsMultiSlotSessions() bool {
+	if m == nil || m.backend == nil {
+		return false
+	}
 	kind := m.backend.Kind()
-	return kind == BackendDockerVolume || kind == BackendPOSIX
+	if kind == BackendDockerVolume || kind == BackendPOSIX {
+		return true
+	}
+	if slb, ok := m.backend.(SessionLifecycleBackend); ok {
+		return slb.SupportsMultiSlotSession()
+	}
+	return false
 }
 
 // OpenSession acquires exclusive storage ownership of a server-derived physical
-// workspace for a Composable WorkspaceSession on docker_volume or posix.
-// S3 backends fail closed with ErrMultiSlotUnsupported before any container
-// creation can occur (P0-01 Plan B).
+// workspace for a Composable WorkspaceSession. Backends implementing
+// SessionLifecycleBackend (such as multi-slot S3) perform single-flight
+// hydration under the workspace lock and pin their chunk manifest before the
+// session is marked MaterializationComplete=true and SessionActive.
 func (m *Manager) OpenSession(ctx context.Context, logicalWorkspaceID, ownerSubject, tenantID string) (WorkspaceSession, error) {
 	if err := instance.ValidateID(logicalWorkspaceID); err != nil {
 		return WorkspaceSession{}, err
@@ -122,7 +171,7 @@ func (m *Manager) OpenSession(ctx context.Context, logicalWorkspaceID, ownerSubj
 		return WorkspaceSession{}, fmt.Errorf("%w: tenant_id is required", instance.ErrInvalidSpec)
 	}
 	if !m.SupportsMultiSlotSessions() {
-		return WorkspaceSession{}, fmt.Errorf("%w: backend %q keeps single-instance exclusive semantics in Phase 1", ErrMultiSlotUnsupported, m.backend.Kind())
+		return WorkspaceSession{}, fmt.Errorf("%w: backend %q keeps single-instance exclusive semantics", ErrMultiSlotUnsupported, m.backend.Kind())
 	}
 
 	physicalVol := DeriveComposableVolumeName(m.namespace, tenantID, logicalWorkspaceID)
@@ -139,6 +188,8 @@ func (m *Manager) OpenSession(ctx context.Context, logicalWorkspaceID, ownerSubj
 		return WorkspaceSession{}, fmt.Errorf("generate session id: %w", err)
 	}
 	now := m.now()
+
+	slb, hasLifecycle := m.sessionLifecycleBackend()
 
 	var created WorkspaceSession
 	err = m.registry.TransactFullIfHealthy(ctx, func(_ map[string]*Binding, workspaces map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
@@ -170,23 +221,37 @@ func (m *Manager) OpenSession(ctx context.Context, logicalWorkspaceID, ownerSubj
 		rec.ActiveSessionID = sessID
 		rec.LastAttachedAt = now
 
+		initialState := SessionActive
+		initialSync := SyncStateLocalOnly
+		materialized := true
+		if hasLifecycle {
+			initialState = SessionHydrating
+			initialSync = SyncStateSyncing
+			materialized = false
+		}
+
 		sess := &WorkspaceSession{
-			SessionID:        sessID,
-			WorkspaceID:      wsID,
-			LogicalID:        logicalWorkspaceID,
-			OwnerSubject:     ownerSubject,
-			TenantID:         tenantID,
-			Namespace:        m.namespace,
-			VolumeName:       physicalVol,
-			Backend:          m.backend.Kind(),
-			StorageProfileID: m.storageProfileID,
-			FormatVersion:    FormatVersionV1,
-			Generation:       rec.Generation,
-			Fence:            rec.Fence,
-			State:            SessionActive,
-			Members:          make(map[string]*SessionMember),
-			CreatedAt:        now,
-			UpdatedAt:        now,
+			SessionID:               sessID,
+			WorkspaceID:             wsID,
+			LogicalID:               logicalWorkspaceID,
+			OwnerSubject:            ownerSubject,
+			TenantID:                tenantID,
+			Namespace:               m.namespace,
+			VolumeName:              physicalVol,
+			Backend:                 m.backend.Kind(),
+			StorageProfileID:        m.storageProfileID,
+			FormatVersion:           FormatVersionV1,
+			Generation:              rec.Generation,
+			Fence:                   rec.Fence,
+			State:                   initialState,
+			BaseRevision:            rec.LastCommitID,
+			BaseETag:                rec.LastETag,
+			MaterializationComplete: materialized,
+			WritePossible:           false,
+			SyncState:               initialSync,
+			Members:                 make(map[string]*SessionMember),
+			CreatedAt:               now,
+			UpdatedAt:               now,
 		}
 		sessions[sessID] = sess
 		created = *cloneSession(sess)
@@ -195,12 +260,89 @@ func (m *Manager) OpenSession(ctx context.Context, logicalWorkspaceID, ownerSubj
 	if err != nil {
 		return WorkspaceSession{}, err
 	}
-	return created, nil
+	if !hasLifecycle {
+		return created, nil
+	}
+
+	sessCopy := created
+	recCopy, _ := m.registry.GetWorkspace(wsID)
+	hooks := HydrateHooks{
+		MarkRemoteObserved: func(hctx context.Context) error {
+			return m.registry.TransactFull(hctx, func(_ map[string]*Binding, workspaces map[string]*WorkspaceRecord, _ map[string]*WorkspaceSession) error {
+				if w, exists := workspaces[wsID]; exists && !w.RemoteObserved {
+					w.RemoteObserved = true
+				}
+				return nil
+			})
+		},
+	}
+
+	if err := slb.HydrateSession(ctx, &sessCopy, &recCopy, hooks); err != nil {
+		m.abortOpenSessionLocked(context.WithoutCancel(ctx), slb, sessCopy)
+		if errors.Is(err, ErrQuarantined) || errors.Is(err, ErrRemoteMissing) {
+			return WorkspaceSession{}, fmt.Errorf("%w: %w", instance.ErrWorkspaceProtected, err)
+		}
+		return WorkspaceSession{}, err
+	}
+
+	var active WorkspaceSession
+	if err := m.registry.TransactFull(ctx, func(_ map[string]*Binding, workspaces map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
+		cur, exists := sessions[sessID]
+		if !exists {
+			return fmt.Errorf("%w: workspace session %q", instance.ErrNotFound, sessID)
+		}
+		ts := m.now()
+		cur.BaseRevision = sessCopy.BaseRevision
+		cur.BaseETag = sessCopy.BaseETag
+		cur.SnapshotDigest = sessCopy.SnapshotDigest
+		cur.ChunkManifestID = sessCopy.ChunkManifestID
+		cur.MaterializationComplete = true
+		cur.WritePossible = false
+		cur.State = SessionActive
+		cur.SyncState = SyncStateHydrated
+		cur.UpdatedAt = ts
+		if w, exists := workspaces[wsID]; exists {
+			w.Initialized = recCopy.Initialized
+			if recCopy.RemoteObserved {
+				w.RemoteObserved = true
+			}
+			w.LastCommitID = recCopy.LastCommitID
+			w.LastETag = recCopy.LastETag
+		}
+		active = *cloneSession(cur)
+		return nil
+	}); err != nil {
+		m.abortOpenSessionLocked(context.WithoutCancel(ctx), slb, sessCopy)
+		return WorkspaceSession{}, err
+	}
+	return active, nil
+}
+
+func (m *Manager) abortOpenSessionLocked(ctx context.Context, slb SessionLifecycleBackend, sess WorkspaceSession) {
+	cleanupErr := slb.CleanupSessionScratch(ctx, sess)
+	_ = m.registry.TransactFull(ctx, func(_ map[string]*Binding, workspaces map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
+		if cleanupErr != nil {
+			if cur, exists := sessions[sess.SessionID]; exists {
+				cur.State = SessionQuarantined
+				cur.SyncState = SyncStateQuarantined
+				cur.UpdatedAt = m.now()
+			}
+			return nil
+		}
+		delete(sessions, sess.SessionID)
+		if rec, exists := workspaces[sess.WorkspaceID]; exists && rec.ActiveSessionID == sess.SessionID {
+			rec.ActiveSessionID = ""
+			rec.LastDetachedAt = m.now()
+		}
+		return nil
+	})
 }
 
 // AttachSessionMember durably registers one Composable slot as a member of an
 // active WorkspaceSession and produces its server-authoritative mount plan
-// (including ReadOnly flag and session recovery labels).
+// (including ReadOnly flag and session recovery labels). For multi-slot cloud
+// backends, WritePossible=true is durably recorded BEFORE returning a writable
+// mount plan while sibling hot-mounted slots reuse the hydrated mount directly.
 func (m *Manager) AttachSessionMember(ctx context.Context, sessionID, slotID, capabilityID string, slotGen uint64, readOnly bool) (instance.WorkspaceMountPlan, error) {
 	if !m.SupportsMultiSlotSessions() {
 		return instance.WorkspaceMountPlan{}, fmt.Errorf("%w: backend %q", ErrMultiSlotUnsupported, m.backend.Kind())
@@ -219,7 +361,13 @@ func (m *Manager) AttachSessionMember(ctx context.Context, sessionID, slotID, ca
 	}
 	defer unlock()
 
-	var synthetic Binding
+	_, hasLifecycle := m.sessionLifecycleBackend()
+	var (
+		synthetic         Binding
+		prevWritePossible bool
+		prevSyncState     SyncState
+		flippedWrite      bool
+	)
 	err = m.registry.TransactFullIfHealthy(ctx, func(_ map[string]*Binding, _ map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
 		sess, exists := sessions[sessionID]
 		if !exists {
@@ -231,10 +379,32 @@ func (m *Manager) AttachSessionMember(ctx context.Context, sessionID, slotID, ca
 		if sess.State != SessionActive {
 			return fmt.Errorf("%w: session %q is %s", instance.ErrWorkspaceBusy, sessionID, sess.State)
 		}
+		if hasLifecycle {
+			if !sess.MaterializationComplete {
+				return fmt.Errorf("%w: session %q materialization is incomplete", instance.ErrWorkspaceProtected, sessionID)
+			}
+			if isProtectedSyncState(sess.SyncState) {
+				return fmt.Errorf("%w: session %q is in protected sync state %s", instance.ErrWorkspaceProtected, sessionID, sess.SyncState)
+			}
+			if !readOnly && sess.PendingCommit != nil {
+				return fmt.Errorf("%w: session %q has an unconfirmed pending commit", instance.ErrWorkspaceProtected, sessionID)
+			}
+		}
 		if _, dup := sess.Members[slotID]; dup {
 			return fmt.Errorf("%w: slot %q is already a member of session %q", instance.ErrAlreadyExists, slotID, sessionID)
 		}
 		now := m.now()
+		prevWritePossible = sess.WritePossible
+		prevSyncState = sess.SyncState
+		if !readOnly && hasLifecycle {
+			if !sess.WritePossible {
+				flippedWrite = true
+			}
+			sess.WritePossible = true
+			if sess.SyncState == SyncStateCommitted || sess.SyncState == "" {
+				sess.SyncState = SyncStateHydrated
+			}
+		}
 		sess.Members[slotID] = &SessionMember{
 			SlotID:                slotID,
 			CapabilityID:          capabilityID,
@@ -255,7 +425,7 @@ func (m *Manager) AttachSessionMember(ctx context.Context, sessionID, slotID, ca
 	plan, err := m.backend.PrepareMount(ctx, synthetic)
 	if err != nil {
 		// Roll back reserved member on mount preparation failure (already holds workspace lock).
-		_ = m.detachSessionMemberLocked(context.WithoutCancel(ctx), sessionID, slotID)
+		_ = m.rollbackAttachSessionMemberLocked(context.WithoutCancel(ctx), sessionID, slotID, flippedWrite, prevWritePossible, prevSyncState)
 		return instance.WorkspaceMountPlan{}, err
 	}
 	plan.ReadOnly = readOnly
@@ -267,6 +437,22 @@ func (m *Manager) AttachSessionMember(ctx context.Context, sessionID, slotID, ca
 		}
 	}
 	return plan, nil
+}
+
+func (m *Manager) rollbackAttachSessionMemberLocked(ctx context.Context, sessionID, slotID string, flippedWrite, prevWritePossible bool, prevSyncState SyncState) error {
+	return m.registry.TransactFull(ctx, func(_ map[string]*Binding, _ map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
+		sess, exists := sessions[sessionID]
+		if !exists {
+			return nil
+		}
+		delete(sess.Members, slotID)
+		if flippedWrite {
+			sess.WritePossible = prevWritePossible
+			sess.SyncState = prevSyncState
+		}
+		sess.UpdatedAt = m.now()
+		return nil
+	})
 }
 
 // ConfirmSessionMemberActive strictly verifies the runtime's observed workspace
@@ -322,7 +508,7 @@ func (m *Manager) ConfirmSessionMemberActive(ctx context.Context, sessionID, slo
 		cur.MountEvidenceVerified = true
 		cur.UpdatedAt = now
 		sess.UpdatedAt = now
-		if rec, ok := workspaces[sess.WorkspaceID]; ok {
+		if rec, ok := workspaces[sess.WorkspaceID]; ok && rec.Backend != BackendS3 {
 			rec.Initialized = true
 		}
 		return nil
@@ -386,8 +572,173 @@ func (m *Manager) detachSessionMemberLocked(ctx context.Context, sessionID, slot
 	})
 }
 
+// FlushSession triggers a durable delta flush of an active (or draining)
+// multi-slot WorkspaceSession to remote storage when supported by the active
+// backend. For local-only backends (docker_volume, posix) it validates session
+// health and returns nil.
+func (m *Manager) FlushSession(ctx context.Context, sessionID string) error {
+	if sessionID == "" {
+		return fmt.Errorf("%w: session_id is required", instance.ErrInvalidSpec)
+	}
+	sessSnap, ok := m.registry.GetSession(sessionID)
+	if !ok {
+		return fmt.Errorf("%w: workspace session %q", instance.ErrNotFound, sessionID)
+	}
+	unlock, err := m.lockWorkspace(ctx, sessSnap.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	sess, ok := m.registry.GetSession(sessionID)
+	if !ok {
+		return fmt.Errorf("%w: workspace session %q", instance.ErrNotFound, sessionID)
+	}
+	if err := m.checkProfileMatch(sess.Backend, sess.Namespace, sess.StorageProfileID); err != nil {
+		return err
+	}
+	slb, hasLifecycle := m.sessionLifecycleBackend()
+	if !hasLifecycle {
+		if sess.State == SessionQuarantined || isProtectedSyncState(sess.SyncState) {
+			return fmt.Errorf("%w: workspace session %q is in state %s", instance.ErrWorkspaceProtected, sessionID, sess.State)
+		}
+		if sess.State != SessionActive && sess.State != SessionDraining {
+			return fmt.Errorf("%w: workspace session %q is %s", instance.ErrWorkspaceBusy, sessionID, sess.State)
+		}
+		return nil
+	}
+	return m.flushSessionLocked(ctx, sessionID, slb, false)
+}
+
+func (m *Manager) flushSessionLocked(ctx context.Context, sessionID string, slb SessionLifecycleBackend, closing bool) error {
+	sess, ok := m.registry.GetSession(sessionID)
+	if !ok {
+		return fmt.Errorf("%w: workspace session %q", instance.ErrNotFound, sessionID)
+	}
+	if err := m.checkProfileMatch(sess.Backend, sess.Namespace, sess.StorageProfileID); err != nil {
+		return err
+	}
+	if sess.State == SessionQuarantined || isProtectedSyncState(sess.SyncState) {
+		return fmt.Errorf("%w: workspace session %q is in protected state %s/%s", instance.ErrWorkspaceProtected, sessionID, sess.State, sess.SyncState)
+	}
+	if sess.State == SessionHydrating || !sess.MaterializationComplete {
+		return fmt.Errorf("%w: refusing flush for session %q with incomplete materialization", instance.ErrWorkspaceProtected, sessionID)
+	}
+	if !sess.WritePossible && sess.PendingCommit == nil {
+		return nil
+	}
+
+	rec, ok := m.registry.GetWorkspace(sess.WorkspaceID)
+	if !ok || rec.ActiveSessionID != sessionID {
+		_ = m.registry.TransactFull(context.WithoutCancel(ctx), func(_ map[string]*Binding, _ map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
+			if cur, exists := sessions[sessionID]; exists {
+				cur.State = SessionQuarantined
+				cur.SyncState = SyncStateFenced
+				cur.UpdatedAt = m.now()
+			}
+			return nil
+		})
+		return fmt.Errorf("%w: workspace session %q fenced before flush", instance.ErrWorkspaceProtected, sessionID)
+	}
+
+	if err := m.registry.TransactFull(ctx, func(_ map[string]*Binding, _ map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
+		cur, exists := sessions[sessionID]
+		if !exists {
+			return fmt.Errorf("%w: workspace session %q", instance.ErrNotFound, sessionID)
+		}
+		if closing {
+			cur.State = SessionDraining
+		}
+		cur.SyncState = SyncStateSyncing
+		cur.UpdatedAt = m.now()
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	sessCopy, _ := m.registry.GetSession(sessionID)
+	recCopy, _ := m.registry.GetWorkspace(sess.WorkspaceID)
+	hooks := CommitHooks{
+		PersistPendingCommit: func(hctx context.Context, pending PendingCommit) error {
+			return m.registry.TransactFull(hctx, func(_ map[string]*Binding, _ map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
+				cur, exists := sessions[sessionID]
+				if !exists {
+					return fmt.Errorf("%w: workspace session %q", instance.ErrNotFound, sessionID)
+				}
+				pc := pending
+				cur.PendingCommit = &pc
+				cur.UpdatedAt = m.now()
+				return nil
+			})
+		},
+	}
+
+	if err := slb.FlushSession(ctx, &sessCopy, &recCopy, hooks); err != nil {
+		nextSync := SyncStateCommitPending
+		quarantine := false
+		switch {
+		case errors.Is(err, ErrConflict):
+			nextSync = SyncStateConflict
+			quarantine = true
+		case errors.Is(err, ErrQuarantined):
+			nextSync = SyncStateQuarantined
+			quarantine = true
+		}
+		_ = m.registry.TransactFull(context.WithoutCancel(ctx), func(_ map[string]*Binding, _ map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
+			if cur, exists := sessions[sessionID]; exists {
+				cur.SyncState = nextSync
+				if quarantine {
+					cur.State = SessionQuarantined
+				}
+				cur.UpdatedAt = m.now()
+			}
+			return nil
+		})
+		if quarantine {
+			return fmt.Errorf("%w: %w", instance.ErrWorkspaceProtected, err)
+		}
+		return err
+	}
+
+	return m.registry.TransactFull(ctx, func(_ map[string]*Binding, workspaces map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
+		cur, exists := sessions[sessionID]
+		if !exists {
+			return fmt.Errorf("%w: workspace session %q", instance.ErrNotFound, sessionID)
+		}
+		now := m.now()
+		flushedAt := now
+		cur.BaseRevision = sessCopy.BaseRevision
+		cur.BaseETag = sessCopy.BaseETag
+		cur.SnapshotDigest = sessCopy.SnapshotDigest
+		cur.ChunkManifestID = sessCopy.ChunkManifestID
+		cur.PendingCommit = nil
+		cur.LastFlushedAt = &flushedAt
+		cur.SyncState = SyncStateCommitted
+		cur.MaterializationComplete = true
+		hasWritableMember := false
+		for _, mem := range cur.Members {
+			if mem.State != MemberRemoved && !mem.ReadOnly {
+				hasWritableMember = true
+				break
+			}
+		}
+		cur.WritePossible = hasWritableMember
+		cur.UpdatedAt = now
+		if w, exists := workspaces[cur.WorkspaceID]; exists {
+			w.Initialized = recCopy.Initialized
+			w.RemoteObserved = w.RemoteObserved || recCopy.RemoteObserved || recCopy.Initialized
+			w.LastCommitID = recCopy.LastCommitID
+			w.LastETag = recCopy.LastETag
+		}
+		return nil
+	})
+}
+
 // CloseSession releases WorkspaceSession ownership ONLY if zero active,
 // reserved, removing, or outcome_unknown members remain (P0-01 invariant 6).
+// For multi-slot cloud backends, any session with WritePossible=true (or an
+// unconfirmed PendingCommit) is durably flushed first; scratch and chunk pins
+// are removed ONLY after the remote commit succeeds.
 func (m *Manager) CloseSession(ctx context.Context, sessionID string) error {
 	if sessionID == "" {
 		return nil
@@ -402,23 +753,70 @@ func (m *Manager) CloseSession(ctx context.Context, sessionID string) error {
 	}
 	defer unlock()
 
+	sess, ok := m.registry.GetSession(sessionID)
+	if !ok {
+		return nil
+	}
+	for _, mem := range sess.Members {
+		if mem.State != MemberRemoved {
+			return fmt.Errorf("%w: member %q (%s) is still %s", ErrSessionActiveMembers, mem.SlotID, mem.CapabilityID, mem.State)
+		}
+	}
+	if err := m.checkProfileMatch(sess.Backend, sess.Namespace, sess.StorageProfileID); err != nil {
+		return fmt.Errorf("%w: %w", instance.ErrWorkspaceProtected, err)
+	}
+	if sess.State == SessionQuarantined || isProtectedSyncState(sess.SyncState) {
+		return fmt.Errorf("%w: workspace session %q in state %s/%s must not be automatically closed",
+			instance.ErrWorkspaceProtected, sessionID, sess.State, sess.SyncState)
+	}
+
+	if slb, hasLifecycle := m.sessionLifecycleBackend(); hasLifecycle {
+		if sess.WritePossible || sess.PendingCommit != nil {
+			if err := m.flushSessionLocked(ctx, sessionID, slb, true); err != nil {
+				return err
+			}
+			sess, ok = m.registry.GetSession(sessionID)
+			if !ok {
+				return nil
+			}
+		}
+		if err := slb.CleanupSessionScratch(ctx, sess); err != nil {
+			return fmt.Errorf("cleanup workspace session scratch: %w", err)
+		}
+	}
+
 	return m.registry.TransactFull(ctx, func(_ map[string]*Binding, workspaces map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
-		sess, exists := sessions[sessionID]
+		cur, exists := sessions[sessionID]
 		if !exists {
 			return nil
 		}
-		for _, mem := range sess.Members {
+		for _, mem := range cur.Members {
 			if mem.State != MemberRemoved {
 				return fmt.Errorf("%w: member %q (%s) is still %s", ErrSessionActiveMembers, mem.SlotID, mem.CapabilityID, mem.State)
 			}
 		}
-		if rec, ok := workspaces[sess.WorkspaceID]; ok && rec.ActiveSessionID == sessionID {
+		if rec, ok := workspaces[cur.WorkspaceID]; ok && rec.ActiveSessionID == sessionID {
 			rec.ActiveSessionID = ""
 			rec.LastDetachedAt = m.now()
 		}
 		delete(sessions, sessionID)
 		return nil
 	})
+}
+
+func (m *Manager) sessionLifecycleBackend() (SessionLifecycleBackend, bool) {
+	if m == nil || m.backend == nil {
+		return nil, false
+	}
+	slb, ok := m.backend.(SessionLifecycleBackend)
+	if !ok || !slb.SupportsMultiSlotSession() {
+		return nil, false
+	}
+	return slb, true
+}
+
+func isProtectedSyncState(s SyncState) bool {
+	return s == SyncStateConflict || s == SyncStateFenced || s == SyncStateQuarantined
 }
 
 // SupportsPhysicalPurge reports whether the active storage backend supports
@@ -556,16 +954,21 @@ func (m *Manager) VerifyWorkspaceStorageAbsent(ctx context.Context, tenantID, lo
 
 func sessionSyntheticBinding(s WorkspaceSession) Binding {
 	return Binding{
-		InstanceID:       s.SessionID,
-		WorkspaceID:      s.WorkspaceID,
-		Namespace:        s.Namespace,
-		VolumeName:       s.VolumeName,
-		Backend:          s.Backend,
-		StorageProfileID: s.StorageProfileID,
-		FormatVersion:    s.FormatVersion,
-		AttachmentID:     s.SessionID,
-		Generation:       s.Generation,
-		Fence:            s.Fence,
+		InstanceID:              s.SessionID,
+		WorkspaceID:             s.WorkspaceID,
+		Namespace:               s.Namespace,
+		VolumeName:              s.VolumeName,
+		Backend:                 s.Backend,
+		StorageProfileID:        s.StorageProfileID,
+		FormatVersion:           s.FormatVersion,
+		AttachmentID:            s.SessionID,
+		Generation:              s.Generation,
+		Fence:                   s.Fence,
+		BaseRevision:            s.BaseRevision,
+		BaseETag:                s.BaseETag,
+		SnapshotDigest:          s.SnapshotDigest,
+		MaterializationComplete: s.MaterializationComplete,
+		WritePossible:           s.WritePossible,
 	}
 }
 

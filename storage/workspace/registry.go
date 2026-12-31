@@ -348,7 +348,7 @@ func ValidateRegistrySnapshot(bindings map[string]*Binding, workspaces map[strin
 
 // ValidateRegistrySnapshotWithSessions enforces all binding, workspace, and
 // multi-slot WorkspaceSession invariants (including strict exclusivity between
-// ActiveInstanceID and ActiveSessionID, and S3 session prohibition).
+// ActiveInstanceID and ActiveSessionID, and strict S3 session metadata checks).
 func ValidateRegistrySnapshotWithSessions(bindings map[string]*Binding, workspaces map[string]*WorkspaceRecord, sessions map[string]*WorkspaceSession) error {
 	for wsID, w := range workspaces {
 		if w == nil || w.WorkspaceID == "" || w.WorkspaceID != wsID || w.Namespace == "" || !IsValidBackendKind(w.Backend) {
@@ -497,14 +497,74 @@ func ValidateRegistrySnapshotWithSessions(bindings map[string]*Binding, workspac
 		if s == nil || s.SessionID == "" || s.SessionID != sessID || s.WorkspaceID == "" || s.Namespace == "" || s.VolumeName == "" || s.TenantID == "" {
 			return errors.New("invalid persisted workspace session")
 		}
-		if s.Backend != BackendDockerVolume && s.Backend != BackendPOSIX {
+		if !IsValidBackendKind(s.Backend) {
 			return fmt.Errorf("persisted session %q uses unsupported multi-slot backend %q", s.SessionID, s.Backend)
 		}
 		if !IsValidSessionState(s.State) || s.FormatVersion != FormatVersionV1 {
 			return fmt.Errorf("persisted session %q has invalid state/format", s.SessionID)
 		}
+		if s.SyncState != "" && !IsValidSyncState(s.SyncState) {
+			return fmt.Errorf("persisted session %q has invalid sync_state %q", s.SessionID, s.SyncState)
+		}
 		if DeriveWorkspaceID(s.Namespace, s.VolumeName) != s.WorkspaceID {
 			return fmt.Errorf("persisted session %q workspace hash mismatch", s.SessionID)
+		}
+		if s.BaseETag != "" {
+			if err := s3client.ValidateStrongETag(s.BaseETag); err != nil {
+				return fmt.Errorf("persisted session %q has invalid base_etag", s.SessionID)
+			}
+		}
+		if s.SnapshotDigest != "" && !isValidSHA256Prefixed(s.SnapshotDigest) {
+			return fmt.Errorf("persisted session %q has invalid snapshot_digest", s.SessionID)
+		}
+		if s.ChunkManifestID != "" {
+			if len(s.ChunkManifestID) > 128 || strings.ContainsAny(s.ChunkManifestID, "/\\\x00") || strings.Contains(s.ChunkManifestID, "..") {
+				return fmt.Errorf("persisted session %q has invalid chunk_manifest_id", s.SessionID)
+			}
+		}
+		if s.PendingCommit != nil {
+			if s.Backend != BackendS3 {
+				return fmt.Errorf("persisted session %q with non-S3 backend %s must not carry pending_commit", s.SessionID, s.Backend)
+			}
+			pc := s.PendingCommit
+			if pc.CommitID == "" || strings.ContainsAny(pc.CommitID, "/\\\x00.") ||
+				pc.ManifestKey == "" || strings.Contains(pc.ManifestKey, "..") || strings.Contains(pc.ManifestKey, "//") ||
+				!isValidSHA256Prefixed(pc.ArchiveDigest) {
+				return fmt.Errorf("persisted session %q has malformed pending_commit", s.SessionID)
+			}
+			expectedSuffix := DeriveScopeHash(s.Namespace) + "/" + s.WorkspaceID + "/manifests/" + pc.CommitID + ".json"
+			if pc.ManifestKey != expectedSuffix && !strings.HasSuffix(pc.ManifestKey, "/"+expectedSuffix) {
+				return fmt.Errorf("persisted session %q pending_commit manifest_key is outside workspace scope", s.SessionID)
+			}
+			if pc.ExpectedBaseETag != "" {
+				if err := s3client.ValidateStrongETag(pc.ExpectedBaseETag); err != nil {
+					return fmt.Errorf("persisted session %q pending_commit has invalid expected_base_etag", s.SessionID)
+				}
+			}
+			if pc.ExpectedBaseETag != s.BaseETag {
+				return fmt.Errorf("persisted session %q pending_commit expected_base_etag disagrees with session base_etag", s.SessionID)
+			}
+		}
+		if s.Backend == BackendS3 {
+			switch s.State {
+			case SessionHydrating:
+				if s.MaterializationComplete || s.WritePossible || s.PendingCommit != nil {
+					return fmt.Errorf("s3 session %q in state hydrating requires MaterializationComplete=false, WritePossible=false, and no pending_commit", s.SessionID)
+				}
+			case SessionActive, SessionDraining:
+				if s.SyncState != SyncStateConflict && s.SyncState != SyncStateFenced && s.SyncState != SyncStateQuarantined {
+					if !s.MaterializationComplete {
+						return fmt.Errorf("s3 session %q in state %s requires MaterializationComplete=true", s.SessionID, s.State)
+					}
+					if (s.PendingCommit != nil || s.SyncState == SyncStateCommitPending) && !s.WritePossible {
+						return fmt.Errorf("s3 session %q with pending commit requires WritePossible=true", s.SessionID)
+					}
+				}
+			case SessionReleased:
+				if s.WritePossible || s.PendingCommit != nil {
+					return fmt.Errorf("released s3 session %q requires WritePossible=false and no pending_commit", s.SessionID)
+				}
+			}
 		}
 		for memberKey, mem := range s.Members {
 			if mem == nil || mem.SlotID == "" || mem.SlotID != memberKey || mem.CapabilityID == "" || mem.SlotGeneration == 0 || !IsValidSessionMemberState(mem.State) {
@@ -673,6 +733,14 @@ func cloneSession(in *WorkspaceSession) *WorkspaceSession {
 		return nil
 	}
 	cp := *in
+	if in.PendingCommit != nil {
+		pc := *in.PendingCommit
+		cp.PendingCommit = &pc
+	}
+	if in.LastFlushedAt != nil {
+		ts := *in.LastFlushedAt
+		cp.LastFlushedAt = &ts
+	}
 	cp.Members = make(map[string]*SessionMember, len(in.Members))
 	for k, v := range in.Members {
 		if v != nil {
