@@ -1,0 +1,76 @@
+name: Feature Request
+description: Propose a new capability, runtime improvement, SDK/MCP enhancement, or operational feature
+title: "[Feature]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For custom on-demand sandbox capabilities, check `docs/capability-plugin-standard.md` first — many tools can be packaged directly as `sandbox.capability/v1` plugins without modifying core runtime code.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target Area
+      description: Where does this proposal belong?
+      options:
+        - Sandbox Core & Composable Runtime (driver/, podruntime/, internal/composable/)
+        - Capability Plugin Standard or Built-in Profile (capabilities/, profiles/)
+        - Provider / Product Contract & Control Plane (contract/, product-contract/, provider/, product/)
+        - Streaming Gateway, Live Takeover & Recording (gateway/, sdk/viewer/)
+        - Egress Governance, Security & Isolation Tiers (internal/egress*, Kubernetes RuntimeClass)
+        - Optional Fleet Console & Federation (server/fleet/, internal/fleet/)
+        - SDKs & MCP Server (sdk/python/, sdk/typescript/, cmd/mcp-server)
+        - Documentation, Examples & Developer Experience
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What developer, agent, or operator pain point does this solve?
+      placeholder: I am trying to ... but currently ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the CLI, API, capability schema, SDK, or operational behavior you have in mind.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: boundary_impact
+    attributes:
+      label: Architecture & Contract Impact
+      description: Sandbox keeps Core standalone (`-tags nofleet`), Provider/Product contracts locked, and production gates fail-closed.
+      options:
+        - Sandbox Core / local composable only (no contract break)
+        - Capability plugin (`sandbox.capability/v1`) or profile image
+        - Optional Addon (default-off and `-tags nofleet` safe)
+        - Provider or Product contract extension
+        - SDK / MCP / CI / documentation only
+        - Unsure
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered & Additional Context
+      description: Any workarounds, trade-offs, security considerations, or related ADRs.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Alignment Checklist
+      options:
+        - label: I checked existing documentation, ADRs (`docs/adr/`), and issues to avoid duplicates.
+          required: true
+        - label: The proposal preserves fail-closed production boundaries and does not leak host paths or secrets into stable APIs.
+          required: false

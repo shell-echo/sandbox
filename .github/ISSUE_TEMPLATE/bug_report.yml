@@ -1,0 +1,77 @@
+name: Bug Report
+description: Report a reproducible bug, regression, or unexpected failure in Sandbox
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search existing issues before opening a new one.
+        **Security vulnerabilities:** Do not report unpatched security issues publicly — follow `SECURITY.md` instead.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Area
+      description: Which part of Sandbox is affected?
+      options:
+        - Sandbox Core & Composable Runtime (sandbox serve, /instances, /composable/*)
+        - Provider Execution API (sandbox provider serve, contract/)
+        - Product Control Plane (sandbox product serve, product-contract/)
+        - Streaming Gateway, WebRTC / RFB & Recording (gateway/, sandbox-viewer)
+        - Transparent Egress Gateway & Security Posture (internal/egress*, verify-posture)
+        - Optional Fleet Console & Web UIs (server/fleet/, productweb/)
+        - SDKs & MCP Server (sdk/python/, sdk/typescript/, cmd/mcp-server)
+        - Runtime Drivers & Profiles (Docker, Kubernetes, Apple Container, profiles/)
+        - Documentation, Examples & Benchmarks
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What Happened?
+      description: Concise summary of the bug and how it differs from expected behavior.
+      placeholder: Describe what you expected vs. what actually happened.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal commands, config snippets, or SDK calls to reproduce the issue.
+      placeholder: |
+        1. Run `./sandbox serve --config ...`
+        2. Call `...`
+        3. Observe error `...`
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, CPU architecture, Go version, container runtime (Docker / K8s / Apple Container), and Python/Node version if using SDKs.
+      placeholder: "macOS 15 arm64 / Ubuntu 24.04 amd64, Go 1.26.8, Docker 28.x"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or Output
+      description: Paste sanitized logs or error output. Redact all bearer tokens, secrets, private keys, and host credentials.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission Checks
+      options:
+        - label: I have confirmed this is not an unpatched security vulnerability (or I will report privately per SECURITY.md).
+          required: true
+        - label: I have redacted tokens, credentials, private keys, and sensitive data from all pasted output.
+          required: true
